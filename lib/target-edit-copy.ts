@@ -8,6 +8,7 @@ import type {DetailLanguage} from "./target-detail-copy";
 export type EditCopy={
   readOnly:string;
   checking:string;
+  checkingTask:string;
   offline:string;
   offlineBlocked:string;
   editTitle:string;
@@ -68,6 +69,7 @@ export const editCopy:Record<DetailLanguage,EditCopy>={
   cs:{
     readOnly:"Tuto položku můžete jen číst.",
     checking:"Ověřuji, zda ji můžete upravit…",
+    checkingTask:"Ověřuji, zda můžete úkol upravit…",
     offline:"Jste offline. Úpravy jsou vypnuté a nic se neodesílá.",
     offlineBlocked:"Změna nebyla odeslána, protože nejste online. Napsaný text zůstal zachován.",
     editTitle:"Upravit název",
@@ -134,6 +136,7 @@ export const editCopy:Record<DetailLanguage,EditCopy>={
   en:{
     readOnly:"You can only read this item.",
     checking:"Checking whether you can edit it…",
+    checkingTask:"Checking whether you can edit the task…",
     offline:"You are offline. Editing is off and nothing is sent.",
     offlineBlocked:"The change was not sent because you are offline. Your text was kept.",
     editTitle:"Edit title",

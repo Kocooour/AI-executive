@@ -90,15 +90,18 @@ for(const width of [390,1280]){
     await expect(page.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(0);
     // Observe the actual fresh read made by creation Undo, not a mocked
     // response or a permissive assertion accepting an unrelated refusal.
-    const preview=page.waitForResponse(response=>{
-      const url=new URL(response.url());
-      return response.request().method()==="GET"&&
-        url.pathname==="/api/target-staging/task-temporal/detail"&&url.searchParams.get("taskId")===id;
-    },{timeout:20_000});
+    // Buffer the real server response before forwarding it to Chromium. CDP
+    // can discard Network.getResponseBody after the app consumes the response.
+    let witness:{status:number;body:unknown}|null=null;
+    await page.route(url=>url.pathname==="/api/target-staging/task-temporal/detail"&&
+      url.searchParams.get("taskId")===id,async route=>{
+      const actual=await route.fetch();
+      witness={status:actual.status(),body:await actual.json()};
+      await route.fulfill({response:actual});
+    },{times:1});
     await notice.getByTestId("target-private-task-undo").click();
-    const seen=await preview;
-    expect(seen.status(),"Creation Undo must read the completed task").toBe(200);
-    expect((await seen.json()).task).toMatchObject({id,status:"completed"});
+    await expect.poll(()=>witness,{timeout:20_000,message:"Creation Undo must read the completed task"})
+      .toMatchObject({status:200,body:{task:{id,status:"completed"}}});
     await expect(notice.getByTestId("target-private-task-undo-result"))
       .toContainText("Úkol se mezitím změnil",{timeout:20_000});
     expect(writes.filter(p=>p.endsWith("/tasks/"+id+"/delete"))).toHaveLength(0);

@@ -53,7 +53,7 @@ import "./target-details.css";
 type State=
   |{kind:"idle"}
   |{kind:"loading"}
-  |{kind:"ready";content:TargetDetailContent;more:boolean}
+  |{kind:"ready";content:TargetDetailContent;more:boolean;refreshingTask?:boolean}
   |{kind:"error";reason:TargetDetailFailure|"hidden"};
 
 const humanDate=(day:string,locale:string)=>{
@@ -139,7 +139,8 @@ function UnavailablePanel({language,onPrivateCapture}:{language:DetailLanguage;o
   </Shell>;
 }
 
-function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit,createTask,onCommitted,onCreated,onAccessRefused,language}:{
+function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit,createTask,onCommitted,onCreated,onAccessRefused,language,refreshingTask}:{
+  refreshingTask:boolean;
   content:TargetDetailContent;route:TargetDetailRoute;copy:DetailCopy;gates:TargetDetailGates;
   more:boolean;onMore:()=>void;edit:DetailEditApi|null;
   noteEdit:boolean;projectEdit:boolean;createTask:boolean;onCommitted:()=>void;onCreated:()=>void;onAccessRefused:()=>void;language:DetailLanguage;
@@ -147,7 +148,8 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
   const area=(kind:"private"|"shared")=>kind==="shared"?copy.areaShared:copy.areaPrivate;
   if(content.kind==="task"){
     const {task}=content;
-    return <article className="targetDetailContent" data-area-kind={task.areaKind}>
+    return <article className="targetDetailContent" data-area-kind={task.areaKind} aria-busy={refreshingTask||undefined}>
+      {!refreshingTask&&<>
       <p className="eyebrow">{copy.kindTask} · {area(task.areaKind)}</p>
       <h2>{task.title}</h2>
       <p>{task.status==="completed"?copy.statusCompleted:copy.statusOpen}</p>
@@ -162,6 +164,7 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
               {content.parentTitle}</button>
           :<strong>{content.parentTitle}</strong>}
       </p>}
+      </>}
       {edit&&<TaskEdits api={edit} task={task} expectedRevision={content.expectedRevision??null}/>}
     </article>;
   }
@@ -311,12 +314,17 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
   // content is replaced only by the complete new result; any failure removes it
   // (a 404 becomes the calm not-available state).
   const editRef=useRef<DetailEditApi|null>(null);
-  const revalidate=useCallback(()=>{
+  const revalidate=useCallback((afterTaskCommit=false)=>{
     const current=stateRef.current;
     const live=sessionRef.current;
     if(current.kind!=="ready"||current.more||!live)return;
     // A deleted item is gone: never re-read it (that would replace the confirmation by a 404).
     if(deletedRef.current||editRef.current?.deleted)return;
+    // A committed write supersedes every older read and conceals the old task
+    // fields until the fresh authorized response arrives. Keep the edit owner
+    // mounted only for non-content feedback; no old write controls remain live.
+    if(afterTaskCommit&&current.content.kind==="task")
+      setState(old=>old.kind==="ready"&&old.content.kind==="task"?{...old,refreshingTask:true}:old);
     const id=++epoch.current;
     const wanted=current.content.kind==="project"?current.content.page.tasks.length:0;
     void (async()=>{
@@ -368,7 +376,8 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
   }
 
   const content=state.kind==="ready"?state.content:null;
-  const title=content?.kind==="task"?content.task.title:content?.kind==="note"?content.note.title
+  const refreshingTask=state.kind==="ready"&&state.refreshingTask===true;
+  const title=refreshingTask?null:content?.kind==="task"?content.task.title:content?.kind==="note"?content.note.title
     :content?.kind==="project"?content.page.project.title:null;
   // The accessible name follows what is shown: title, loading, or the sentence of the error/hidden state.
   const label=title!==null?copy.panelLabel(kindLabel,title)
@@ -376,7 +385,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
     :copy.panelLabelLoading(kindLabel);
 
   const edit=useDetailEdits({
-    route,language,edits,content,sessionKey:session,
+    route,language,edits,content,sessionKey:session,refreshingTask,
     removed:state.kind==="error"?state.reason:null,
     readFetch,onRefusal,revalidate,
     onDeleted:()=>{deletedRef.current=true;epoch.current++;},
@@ -401,7 +410,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
     {gateView}
     {!gateView&&<>
       <p role="status" className="targetDetailStatus">
-        {state.kind==="loading"||state.kind==="idle"?copy.loading
+        {state.kind==="loading"||state.kind==="idle"||refreshingTask?copy.loading
           :state.kind==="error"&&state.reason==="hidden"?copy.hidden
           :state.kind==="ready"?copy.loaded:""}
       </p>
@@ -412,7 +421,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
         <button type="button" onClick={reload}>{copy.retry}</button>}
       {content&&state.kind==="ready"&&
         <Content content={content} route={route} copy={copy} gates={gates}
-          more={state.more} onMore={()=>{void more();}} edit={edit}
+          more={state.more} onMore={()=>{void more();}} edit={edit} refreshingTask={refreshingTask}
           noteEdit={noteEdit} projectEdit={projectEdit} createTask={createTask} onCommitted={reload} onCreated={revalidate} onAccessRefused={invalidateAndReload}
           language={language}/>}
       {content&&!(noteEdit&&content.kind==="note")&&!(projectEdit&&content.kind==="project")&&!(edit&&kindHasEdits(content.kind,edits))&&

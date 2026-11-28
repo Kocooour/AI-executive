@@ -85,11 +85,12 @@ export function useDetailEdits(params:{
   removed:null|string;
   readFetch:typeof fetch;
   onRefusal:()=>void;
-  revalidate:()=>void;
+  revalidate:(afterTaskCommit?:boolean)=>void;
+  refreshingTask:boolean;
   onDeleted:()=>void;
   onClose:()=>void;
 }):DetailEditApi|null{
-  const {route,language,edits,content,sessionKey,removed,readFetch}=params;
+  const {route,language,edits,content,sessionKey,removed,readFetch,refreshingTask}=params;
   const enabled=kindHasEdits(route.kind,edits);
   const flags=edits??NO_EDITS;
   const copy=editCopy[language];
@@ -105,10 +106,11 @@ export function useDetailEdits(params:{
       // The open detail is queued FIRST (the user is looking at it); the lists follow.
       if(info.deleted)current.onDeleted();
       else {
-        // A committed deadline must not leave the old editable snapshot live
-        // while the authoritative detail and its ACL probes are reloaded.
-        if(info.write==="taskDueOn")setVerifiedContent(null);
-        current.revalidate();
+        // All task writes invalidate the previous proof, not only deadlines.
+        // The panel supersedes any older read and hides stale task fields.
+        const taskWrite=current.route.kind==="task";
+        if(taskWrite)setVerifiedContent(null);
+        current.revalidate(taskWrite);
       }
       emitTargetChange({
         kind:current.route.kind==="note"?"note":"task",id:current.route.id,
@@ -126,7 +128,7 @@ export function useDetailEdits(params:{
   // This also hides stale controls synchronously on a new read, before effects run.
   const [verifiedContent,setVerifiedContent]=useState<TargetDetailContent|null>(null);
   const currentContent=enabled&&content&&(content.kind==="task"||content.kind==="note");
-  const checked=verifiedContent===content&&currentContent;
+  const checked=!refreshingTask&&verifiedContent===content&&currentContent;
   const shownCapability:Capability=checked?capability:currentContent?"checking":"off";
   const shownAbilities=checked?abilities:NO_ABILITIES;
 
@@ -153,8 +155,10 @@ export function useDetailEdits(params:{
     if(!enabled||!content||(content.kind!=="task"&&content.kind!=="note")){
       setVerifiedContent(null);setCapability("off");setAbilities(NO_ABILITIES);return;
     }
-    const abort=new AbortController();
     setVerifiedContent(null);setAbilities(NO_ABILITIES);setCapability("checking");
+    // Never queue a writer probe against the pre-commit snapshot.
+    if(refreshingTask)return;
+    const abort=new AbortController();
     const probes:Promise<{context:boolean;when:boolean;dueOn:boolean;signedOut:boolean;whenOn:string|null}>[]=[];
     const signal=abort.signal;
     const outcome=(kind:"context"|"when"|"dueOn",whenOn:string|null=null)=>(r:{ok:boolean;reason?:string})=>({
@@ -183,7 +187,7 @@ export function useDetailEdits(params:{
     }).catch(()=>{if(!signal.aborted){setAbilities(NO_ABILITIES);setCapability("readonly");setVerifiedContent(content);}});
     return ()=>abort.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[enabled,content,routed,flags.taskTitle,flags.taskStatus,flags.taskDelete,flags.taskWhen,flags.taskDueOn]);
+  },[enabled,content,routed,refreshingTask,flags.taskTitle,flags.taskStatus,flags.taskDelete,flags.taskWhen,flags.taskDueOn]);
 
   // Conflict: reload the authorized detail (the user's text stays visible in the draft);
   // commit of a title/note edit closes the editor.
@@ -213,7 +217,7 @@ const NO_EDITS:TargetUiEdits={
 
 const busy=(state:WriteState)=>state.kind==="pending"||state.kind==="uncertain";
 
-function Feedback({api}:{api:DetailEditApi}){
+function Feedback({api,checking=false}:{api:DetailEditApi;checking?:boolean}){
   const {copy,state,online}=api;
   let polite="";
   let alert="";
@@ -232,11 +236,11 @@ function Feedback({api}:{api:DetailEditApi}){
     {state.kind==="uncertain"&&<p className="targetDetailMuted">{copy.uncertainBlocked}</p>}
     <div className="targetDetailEditActions">
       {state.kind==="committed"&&state.undoable&&
-        <button type="button" data-testid="target-detail-edit-undo" disabled={!online}
+        <button type="button" data-testid="target-detail-edit-undo" disabled={!online||checking}
           onClick={api.undo}>{copy.undo}</button>}
       {state.kind==="uncertain"&&
         <button type="button" data-testid="target-detail-edit-check"
-          disabled={state.checking||!online} onClick={api.reconcile}>
+          disabled={state.checking||!online||checking} onClick={api.reconcile}>
           {state.checking?copy.uncertainChecking:copy.uncertainCheck}</button>}
       {(state.kind==="committed"||state.kind==="error"||state.kind==="offline"||(state.kind==="conflict"&&!api.draft.kept))&&
         <button type="button" data-testid="target-detail-edit-dismiss"
@@ -390,8 +394,7 @@ export function TaskEdits({api,task,expectedRevision}:{
   };
   if(api.deleted)
     return <DeletedNotice api={api} text={copy.deletedTask}/>;
-  if(capability==="checking"||capability==="off")
-    return <p className="targetDetailMuted" role="status" data-testid="target-detail-edit-checking">{copy.checking}</p>;
+  if(capability==="off")return null;
   if(capability==="readonly")
     return <div className="targetDetailMuted" data-testid="target-detail-edit-readonly">
       <p>{copy.readOnly}</p>{api.flags.taskDueOn&&<small>{copy.dueEditable}</small>}
@@ -406,6 +409,7 @@ export function TaskEdits({api,task,expectedRevision}:{
         if(target!==null)api.run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:target});
       }}>{label}</button>;
   return <div className="targetDetailEdit" data-testid="target-detail-edit">
+    {checking?<p className="targetDetailMuted" role="status" data-testid="target-detail-edit-checking">{copy.checkingTask}</p>:<>
     {!(state.kind==="conflict"&&api.draft.kept)&&<div className="targetDetailEditRow">
       {flags.taskTitle&&<TitleEditor api={api} task={task}/>}
       {flags.taskStatus&&<button type="button" data-testid="target-detail-edit-status-toggle" disabled={off}
@@ -436,7 +440,8 @@ export function TaskEdits({api,task,expectedRevision}:{
       onDelete={(base,baseRevision)=>{
         if(baseRevision!==null)api.run({kind:"taskDelete",taskId:base.id,areaId:base.areaId,base,baseRevision});
       }}/>}
-    <Feedback api={api}/>
+    </>}
+    <Feedback api={api} checking={checking}/>
   </div>;
 }
 
