@@ -114,7 +114,7 @@ test("review regressions: delete carries the visible snapshot, revocation invali
   assert.match(edit,/const approved=confirmation;/);
   assert.match(write,/sameDeleteSnapshot\(seen\.task,input\.base\)/);
   assert.match(write,/sameDeleteSnapshot\(seen\.note,input\.base\)/);
-  assert.match(edit,/const checked=verifiedContent===content&&currentContent/);
+  assert.match(edit,/const checked=!refreshingTask&&verifiedContent===content&&currentContent/);
   assert.match(edit,/setVerifiedContent\(null\);setAbilities\(NO_ABILITIES\);setCapability\("checking"\)/);
   assert.match(panel,/onDeleted:\(\)=>\{deletedRef\.current=true;epoch\.current\+\+;\}/);
   assert.match(panel,/if\(epoch\.current!==id\|\|deletedRef\.current\)return;/);
