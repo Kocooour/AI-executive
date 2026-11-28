@@ -164,6 +164,28 @@ for(const width of [390,1280]){
     await expect(panel.getByTestId("target-push-device-state")).toHaveText("Toto zařízení zatím upozornění nedostává.");
     // The legacy attention switch is hidden while target alerts own them.
     await expect(page.getByText("Upozornit na urgentní termíny",{exact:true})).toHaveCount(0);
+    const planning=page.getByTestId("legacy-planning-preferences");
+    await expect(planning.getByRole("heading",{name:"Pracovní doba a časové pásmo"})).toBeVisible();
+    await expect(planning.getByTestId("legacy-notification-device-actions")).toHaveCount(0);
+    await expect(planning.getByText("Posílat naplánované připomínky",{exact:true})).toHaveCount(0);
+    await expect(planning.getByLabel("Časové pásmo",{exact:true})).toBeEnabled();
+    await expect(planning.getByLabel("Konec pracovního dne",{exact:true})).toBeEnabled();
+    await expect(planning.getByText("Pracovní dny",{exact:true})).toBeVisible();
+    const start=planning.getByLabel("Začátek pracovního dne",{exact:true});
+    const oldPreferences=(await (await page.request.get("/api/notifications")).json()).preferences;
+    const changeStart=async(value:string)=>{
+      const saved=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/notifications"&&r.request().method()==="POST");
+      await start.fill(value);
+      const reply=await saved;
+      expect(reply.status()).toBe(200);
+      expect(reply.request().postDataJSON()).toEqual({action:"preferences",preferences:{
+        timezone:oldPreferences.timezone,workdayStart:value,workdayEnd:oldPreferences.workdayEnd,workdays:oldPreferences.workdays}});
+      await expect(planning.getByText("Pracovní doba a časové pásmo uloženy.")).toBeVisible();
+      const actual=(await (await page.request.get("/api/notifications")).json()).preferences;
+      expect(actual).toEqual({...oldPreferences,workdayStart:value});
+    };
+    await changeStart(oldPreferences.workdayStart==="09:15"?"09:30":"09:15");
+    await changeStart(oldPreferences.workdayStart);
     await expect(panel.getByTestId("target-push-zone")).toHaveValue(width===390?"UTC":zone);
     // Interrupt the settings write after successful device registration.
     // Reload must show the partial state and offer an idempotent retry.

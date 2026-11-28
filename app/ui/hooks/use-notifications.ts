@@ -122,9 +122,9 @@ export function useNotifications({ tr, language, writesBlocked = () => false }: 
           body: JSON.stringify({ action: "preferences", preferences: payload }),
         });
         if (!response.ok) throw new Error();
-        setNotificationStatus(tr("reminderSaved"));
+        setNotificationStatus(tr(workingHoursOnly ? "workingHoursSaved" : "reminderSaved"));
       })
-      .catch(() => setNotificationStatus(tr("reminderSaveFailed")));
+      .catch(() => setNotificationStatus(tr(workingHoursOnly ? "workingHoursSaveFailed" : "reminderSaveFailed")));
     await notificationSettingsQueue.current;
   }
 

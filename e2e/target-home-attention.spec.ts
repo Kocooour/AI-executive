@@ -400,5 +400,16 @@ for(const width of [390,1280]){
     await expect(page.locator(".appShell")).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
     expect(requests).toEqual([]);
+    // A confirmed disabled target panel keeps the legacy preferences intact.
+    await page.goto("/?view=Settings");
+    await page.getByRole("navigation",{name:"Sekce nastavení"}).getByRole("button",{name:"Oznámení"}).click();
+    const reminders=page.getByTestId("legacy-planning-preferences");
+    await expect(reminders.getByRole("heading",{name:"Připomínky"})).toBeVisible();
+    await expect(reminders.getByTestId("legacy-notification-device-actions")).toBeVisible();
+    await expect(reminders.getByRole("button",{name:"Povolit na tomto zařízení"})).toBeVisible();
+    await expect(reminders.getByRole("button",{name:"Poslat test"})).toBeVisible();
+    await expect(reminders.getByRole("button",{name:"Zakázat na tomto zařízení"})).toBeVisible();
+    await expect(reminders.getByLabel("Posílat naplánované připomínky")).toBeVisible();
+    await expect(reminders.getByLabel("Začátek pracovního dne",{exact:true})).toBeEnabled();
   });
 }

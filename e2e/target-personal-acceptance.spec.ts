@@ -406,11 +406,31 @@ for(const width of [390,1280]){
     await expect(detail.getByText("Dokončeno",{exact:true})).toHaveCount(0);
     // Regression: detail completion must bind the actor's real planned day,
     // and its Undo must restore that day through the real status route.
-    await detail.getByTestId("target-detail-edit-status-toggle").click();
-    await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Stav úkolu je uložen.");
+    // Delay the real post-commit GET, never its writer or response data.
+    // The previous status must be concealed while receipt feedback survives.
+    const committedDetail=async(action:string,message:string,oldStatus:string,newStatus:string)=>{
+      let release!:()=>void;
+      const gate=new Promise<void>(resolve=>{release=resolve;});
+      await page.route(url=>url.pathname==="/api/target-staging/task-temporal/detail"&&
+        url.searchParams.get("taskId")===seed.taskId,async route=>{await gate;await route.continue();},{times:1});
+      try{
+        await detail.getByTestId(action).click();
+        await expect(detail.getByTestId("target-detail-edit-status")).toContainText(message);
+        await expect(detail.getByTestId("target-detail-edit-checking")).toHaveText("Ověřuji, zda můžete úkol upravit…");
+        await expect(detail.getByText(oldStatus,{exact:true})).toHaveCount(0);
+        await expect(detail.getByTestId("target-detail-edit-status-toggle")).toHaveCount(0);
+        if(action==="target-detail-edit-status-toggle"){
+          await expect(detail.getByTestId("target-detail-edit-undo")).toBeVisible();
+          await expect(detail.getByTestId("target-detail-edit-undo")).toBeDisabled();
+        }
+      }finally{release();}
+      await expect(detail.getByText(newStatus,{exact:true})).toBeVisible();
+      await expect(detail.getByTestId("target-detail-edit-status-toggle")).toBeEnabled();
+      await expect(detail.getByTestId("target-detail-edit-status")).toContainText(message);
+    };
+    await committedDetail("target-detail-edit-status-toggle","Stav úkolu je uložen.","Otevřeno","Dokončeno");
     await expect(detail.getByTestId("target-detail-edit-undo")).toBeVisible();
-    await detail.getByTestId("target-detail-edit-undo").click();
-    await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Úkol je znovu otevřen.");
+    await committedDetail("target-detail-edit-undo","Úkol je znovu otevřen.","Dokončeno","Otevřeno");
     await closeDetail();
     await openMyPlan();
     await expect(planRow(seed.taskTitle)).toHaveCount(1);

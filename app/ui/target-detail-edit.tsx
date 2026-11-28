@@ -408,7 +408,7 @@ export function TaskEdits({api,task,expectedRevision}:{
         const target=myPlanWhenTarget(today,choice);
         if(target!==null)api.run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:target});
       }}>{label}</button>;
-  return <div className="targetDetailEdit" data-testid="target-detail-edit">
+  return <div className="targetDetailEdit" data-testid={checking?undefined:"target-detail-edit"}>
     {checking?<p className="targetDetailMuted" role="status" data-testid="target-detail-edit-checking">{copy.checkingTask}</p>:<>
     {!(state.kind==="conflict"&&api.draft.kept)&&<div className="targetDetailEditRow">
       {flags.taskTitle&&<TitleEditor api={api} task={task}/>}

@@ -148,7 +148,7 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
   const area=(kind:"private"|"shared")=>kind==="shared"?copy.areaShared:copy.areaPrivate;
   if(content.kind==="task"){
     const {task}=content;
-    return <article className="targetDetailContent" data-area-kind={task.areaKind} aria-busy={refreshingTask||undefined}>
+    return <article className="targetDetailContent" data-area-kind={task.areaKind} data-refreshing-task={refreshingTask?"true":undefined}>
       {!refreshingTask&&<>
       <p className="eyebrow">{copy.kindTask} · {area(task.areaKind)}</p>
       <h2>{task.title}</h2>

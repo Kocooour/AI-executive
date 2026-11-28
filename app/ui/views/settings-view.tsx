@@ -352,7 +352,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
               <section hidden={settingsSection !== "notifications"}>
                 <TargetPushSettings language={language} onActive={setTargetPushActive} />
               </section>
-              <section hidden={settingsSection !== "notifications"}>
+              <section hidden={settingsSection !== "notifications"} data-testid="legacy-planning-preferences">
                 <div className="sectionHeading">
                   <div>
                     <h2>{tr(legacyPush ? "reminders" : "workingHoursAndZone")}</h2>
