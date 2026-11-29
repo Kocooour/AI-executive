@@ -323,6 +323,15 @@ for(const width of [390,1280]){
     await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
     await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Termín „Kdy“ je uložen.");
     await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
+    // Both shortcuts restore focus before their initiating controls disappear.
+    for(const [choice,expected] of [["today",day(now)],["tomorrow",day(now+DAY)]] as const){
+      await expect(whenInput).toHaveAttribute("data-confirmed-date",future,{timeout:30_000});
+      await detail.getByTestId("target-detail-edit-when-"+choice).click();
+      await expect(whenInput).toHaveAttribute("data-confirmed-date",expected,{timeout:30_000});
+      await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
+      await detail.getByTestId("target-detail-edit-undo").click();
+      await expect(whenInput).toHaveAttribute("data-confirmed-date",future,{timeout:30_000});
+    }
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const row=page.locator('[data-detail-row="task:'+id+'"]');
     await expect(plan).toBeVisible();
@@ -524,6 +533,43 @@ for(const width of [390,1280]){
       origin:new URL(page.url()).origin,"x-lumi-target-protocol":"1"
     },data:{...command,taskId:viewerId,writeAreaId:viewer.areaId,commandId:crypto.randomUUID()}});
     expect(forged.status()).toBe(404);
+    // A real committed deadline can be followed by a membership downgrade
+    // before re-reading the task. The read-only panel keeps its receipt feedback.
+    const setRole=(role:"editor"|"viewer")=>{
+      const d=db();try{
+        expect(d.prepare("UPDATE area_members SET role=? WHERE area_id=? AND user_id=?")
+          .run(role,viewer.areaId,store().ownerUserId).changes).toBe(1);
+      }finally{d.close();}
+    };
+    setRole("editor");
+    try{
+      await page.reload();
+      await expect(dueInput).toBeEnabled({timeout:30_000});
+      await dueInput.fill(day(past+DAY));
+      const dueRoute=(url:URL)=>url.pathname===duePath;
+      await page.route(dueRoute,async route=>{
+        if(route.request().method()!=="PATCH"){await route.fallback();return;}
+        const actual=await route.fetch();
+        expect(actual.status()).toBe(200);
+        setRole("viewer");
+        await route.fulfill({response:actual});
+      });
+      try{
+        await dueInput.locator("..").getByRole("button",{name:"Uložit: Termín",exact:true}).click();
+        await expect(detail.getByTestId("target-detail-edit-readonly")).toBeVisible({timeout:30_000});
+        await expect(detail.getByTestId("target-detail-edit-status")).toHaveText("Termín je uložen.");
+        await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
+        await expect(dueInput).toHaveCount(0);
+      }finally{await page.unroute(dueRoute);}
+    }finally{setRole("viewer");}
+    // An assigned shared viewer can write personal When, but not the deadline.
+    const assign=db();try{
+      expect(assign.prepare("UPDATE tasks SET assignee_user_id=? WHERE id=?").run(store().ownerUserId,viewerId).changes).toBe(1);
+    }finally{assign.close();}
+    await page.reload();
+    await expect(whenInput).toBeEnabled({timeout:30_000});
+    await expect(dueInput).toHaveCount(0);
+    await expect(detail.getByText("Termín může upravit vlastník nebo člen Oblasti s právem úprav.",{exact:true})).toBeVisible();
     const again=await openNotifications(page);
     await again.getByTestId("target-push-disable").click();
     await expect(again.getByTestId("target-push-device-state")).toHaveText("Toto zařízení zatím upozornění nedostává.");

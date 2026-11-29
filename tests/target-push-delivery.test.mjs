@@ -259,9 +259,11 @@ test("push settings reads time out even if fetch or its body ignores cancellatio
     const entered=new Promise(resolve=>{started=resolve;});
     const mock=t.mock.method(globalThis,"fetch",async(_url,init)=>{
       seen=init.signal;
-      started();
-      if(phase==="headers")return new Promise(resolve=>seen.addEventListener("abort",()=>resolve(new Response(null,{status:503})),{once:true}));
-      return {status:200,json:()=>new Promise(()=>{})};
+      if(phase==="headers")return new Promise(resolve=>{
+        seen.addEventListener("abort",()=>resolve(new Response(null,{status:503})),{once:true});
+        started();
+      });
+      return {status:200,json:()=>{started();return new Promise(()=>{});}};
     });
     try{
       const pending=readTargetNotificationSettings();

@@ -68,6 +68,9 @@
 .targetDetailEditFeedback{display:grid;gap:6px;}
 .targetDetailEditFeedback p{min-height:0;}
 .targetDetailEditFeedback p:empty{display:none;}
+/* The live status is the focus destination before a write starts. An empty
+   status must already be focusable, including before the pending message. */
+.targetDetailEditFeedback [data-testid="target-detail-edit-status"]:empty{display:block;min-height:1px;margin:0;padding:0;}
 .targetDetailEditFeedback [role="alert"]{color:#8a1c12;font-weight:600;}
 :root[data-theme="dark"] .targetDetail button.targetDetailEditDanger{color:#ff9d92;border-color:#ff9d92;}
 :root[data-theme="dark"] .targetDetailEditFeedback [role="alert"]{color:#ffb4aa;}

@@ -400,10 +400,31 @@ for(const width of [390,1280]){
     await expect(page.locator(".appShell")).toBeVisible();
     await expect(panel(page)).toHaveCount(0);
     expect(requests).toEqual([]);
-    // A confirmed disabled target panel keeps the legacy preferences intact.
-    await page.goto("/?view=Settings");
-    await page.getByRole("navigation",{name:"Sekce nastavení"}).getByRole("button",{name:"Oznámení"}).click();
+    // While the profile is unknown, do not flash the target-only heading or
+    // expose legacy device actions. A temporary error isn't proof of ownership.
+    const settingsPath="**/api/target-staging/notifications/settings";
+    let release!:()=>void;
+    const gate=new Promise<void>(resolve=>{release=resolve;});
+    await page.route(settingsPath,async route=>{
+      await gate;
+      await route.fulfill({status:width===390?503:401,contentType:"application/json",body:'{"error":"unavailable"}'});
+    },{times:1});
     const reminders=page.getByTestId("legacy-planning-preferences");
+    try{
+      await page.goto("/?view=Settings");
+      await page.getByRole("navigation",{name:"Sekce nastavení"}).getByRole("button",{name:"Oznámení"}).click();
+      await expect(reminders.getByRole("heading",{name:"Připomínky"})).toBeVisible();
+      await expect(reminders.getByRole("heading",{name:"Pracovní doba a časové pásmo"})).toHaveCount(0);
+      await expect(reminders.getByTestId("legacy-notification-device-actions")).toHaveCount(0);
+    }finally{release();}
+    const targetSettings=page.getByTestId("target-push-settings");
+    await expect(targetSettings.getByRole("alert")).toBeVisible();
+    await expect(reminders.getByRole("heading",{name:"Připomínky"})).toBeVisible();
+    await expect(reminders.getByTestId("legacy-notification-device-actions")).toHaveCount(0);
+    await expect(reminders.getByLabel("Začátek pracovního dne",{exact:true})).toBeEnabled();
+    // Retry really reaches the disabled endpoint, restoring the legacy controls.
+    await targetSettings.getByRole("button",{name:"Zkusit znovu"}).click();
+    await expect(targetSettings).toHaveCount(0);
     await expect(reminders.getByRole("heading",{name:"Připomínky"})).toBeVisible();
     await expect(reminders.getByTestId("legacy-notification-device-actions")).toBeVisible();
     await expect(reminders.getByRole("button",{name:"Povolit na tomto zařízení"})).toBeVisible();
