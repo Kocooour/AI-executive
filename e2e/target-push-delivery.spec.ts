@@ -562,14 +562,46 @@ for(const width of [390,1280]){
         await expect(dueInput).toHaveCount(0);
       }finally{await page.unroute(dueRoute);}
     }finally{setRole("viewer");}
-    // An assigned shared viewer can write personal When, but not the deadline.
+    // Viewers cannot be assigned or write When under the R1 ACL contract.
+    // Prove this rather than weakening a schema guard to construct a fixture.
+    await expect(whenInput).toHaveCount(0);
+    const whenDenied=await page.request.get(whenPath+"?taskId="+encodeURIComponent(viewerId));
+    expect(whenDenied.status()).toBe(404);
     const assign=db();try{
-      expect(assign.prepare("UPDATE tasks SET assignee_user_id=? WHERE id=?").run(store().ownerUserId,viewerId).changes).toBe(1);
+      expect(()=>assign.prepare("UPDATE tasks SET assignee_user_id=? WHERE id=?")
+        .run(store().ownerUserId,viewerId)).toThrow(/assignee must be a shared-area editor or admin/);
     }finally{assign.close();}
-    await page.reload();
-    await expect(whenInput).toBeEnabled({timeout:30_000});
-    await expect(dueInput).toHaveCount(0);
-    await expect(detail.getByText("Termín může upravit vlastník nebo člen Oblasti s právem úprav.",{exact:true})).toBeVisible();
+    // A valid assigned editor can have a successful When preflight while the
+    // independent deadline preflight is temporarily unavailable. Inject only
+    // that read failure, never an authorization grant or a write response.
+    // This exercises the same mixed-capability UI branch in a legal store.
+    setRole("editor");
+    const unavailableDue=(url:URL)=>url.pathname===duePath&&url.searchParams.get("taskId")===viewerId;
+    try{
+      const assigned=db();try{
+        expect(assigned.prepare("UPDATE tasks SET assignee_user_id=? WHERE id=?")
+          .run(store().ownerUserId,viewerId).changes).toBe(1);
+      }finally{assigned.close();}
+      expect((await page.request.get(duePath+"?taskId="+encodeURIComponent(viewerId))).status()).toBe(200);
+      await page.route(unavailableDue,async route=>{
+        if(route.request().method()!=="GET"){await route.fallback();return;}
+        await route.fulfill({status:503,contentType:"application/json",body:'{"error":"unavailable"}'});
+      });
+      try{
+        await page.reload();
+        await expect(whenInput).toBeEnabled({timeout:30_000});
+        await expect(dueInput).toHaveCount(0);
+        await expect(detail.getByText("Termín může upravit vlastník nebo člen Oblasti s právem úprav.",{exact:true})).toBeVisible();
+      }finally{await page.unroute(unavailableDue);}
+      // Recovery restores the deadline control on the next authorized read.
+      await page.reload();
+      await expect(dueInput).toBeEnabled({timeout:30_000});
+    }finally{
+      const unassign=db();try{
+        unassign.prepare("UPDATE tasks SET assignee_user_id=NULL WHERE id=?").run(viewerId);
+      }finally{unassign.close();}
+      setRole("viewer");
+    }
     const again=await openNotifications(page);
     await again.getByTestId("target-push-disable").click();
     await expect(again.getByTestId("target-push-device-state")).toHaveText("Toto zařízení zatím upozornění nedostává.");
