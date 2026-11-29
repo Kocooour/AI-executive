@@ -104,21 +104,27 @@ export function useNotifications({ tr, language, writesBlocked = () => false }: 
       setNotificationStatus(error instanceof Error ? error.message : tr("notifTestFailed"));
     }
   }
-  async function saveNotificationSettings(preferences: NotificationPreferences) {
-    if (writesBlocked()) return;
-    setNotificationState((current) => current ? { ...current, preferences } : current);
+  async function saveNotificationSettings(preferences: NotificationPreferences, workingHoursOnly = false) {
+    // Owner-approved planning preferences use the existing preferences action,
+    // not legacy device/reminder writes. Never submit enabled/attentionPush in this mode.
+    if (!workingHoursOnly) { if (writesBlocked()) return; }
+    const payload = workingHoursOnly ? {
+      timezone: preferences.timezone, workdayStart: preferences.workdayStart,
+      workdayEnd: preferences.workdayEnd, workdays: preferences.workdays,
+    } : preferences;
+    setNotificationState((current) => current ? { ...current, preferences: { ...current.preferences, ...payload } } : current);
     notificationSettingsQueue.current = notificationSettingsQueue.current
       .catch(() => undefined)
       .then(async () => {
         const response = await fetch("/api/notifications", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ action: "preferences", preferences }),
+          body: JSON.stringify({ action: "preferences", preferences: payload }),
         });
         if (!response.ok) throw new Error();
-        setNotificationStatus(tr("reminderSaved"));
+        setNotificationStatus(tr(workingHoursOnly ? "workingHoursSaved" : "reminderSaved"));
       })
-      .catch(() => setNotificationStatus(tr("reminderSaveFailed")));
+      .catch(() => setNotificationStatus(tr(workingHoursOnly ? "workingHoursSaveFailed" : "reminderSaveFailed")));
     await notificationSettingsQueue.current;
   }
 

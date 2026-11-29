@@ -73,7 +73,7 @@ test("Esc leaves the edit or confirm before the panel closes; confirm focuses th
 
 test("live regions: a persistent polite status and a separate alert for conflict / uncertain / error",()=>{
   const source=read("app/ui/target-detail-edit.tsx");
-  assert.match(source,/<p role="status" aria-live="polite" data-testid="target-detail-edit-status">/);
+  assert.match(source,/<p role="status" aria-live="polite" data-testid="target-detail-edit-status" ref=\{statusRef\} tabIndex=\{-1\}>/);
   assert.match(source,/<p role="alert" data-testid="target-detail-edit-alert">/);
 });
 
@@ -114,7 +114,7 @@ test("review regressions: delete carries the visible snapshot, revocation invali
   assert.match(edit,/const approved=confirmation;/);
   assert.match(write,/sameDeleteSnapshot\(seen\.task,input\.base\)/);
   assert.match(write,/sameDeleteSnapshot\(seen\.note,input\.base\)/);
-  assert.match(edit,/const checked=verifiedContent===content&&currentContent/);
+  assert.match(edit,/const checked=!refreshingTask&&verifiedContent===content&&currentContent/);
   assert.match(edit,/setVerifiedContent\(null\);setAbilities\(NO_ABILITIES\);setCapability\("checking"\)/);
   assert.match(panel,/onDeleted:\(\)=>\{deletedRef\.current=true;epoch\.current\+\+;\}/);
   assert.match(panel,/if\(epoch\.current!==id\|\|deletedRef\.current\)return;/);

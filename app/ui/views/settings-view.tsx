@@ -16,8 +16,12 @@ const settingsTabLabels: Record<string, string> = {
 };
 
 export function SettingsView({ app }: { app: LumiApp }) {
-  // E-2: while target task alerts are on, the legacy attention switch would do nothing.
-  const [targetPushActive, setTargetPushActive] = useState(false);
+  // Unknown is not proof of either profile. Do not expose legacy push
+  // actions until a confirmed 404; only a confirmed settings read changes
+  // the heading. On errors, planning-only saves remain available.
+  const [targetPushActive, setTargetPushActive] = useState<boolean|"unavailable"|null>(null);
+  const legacyPush = targetPushActive === false;
+  const targetConfirmed = targetPushActive === true;
   const {
     setSettingsSection,
     settingsSection: requestedSection,
@@ -349,28 +353,28 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 </section>
               )}
               <section hidden={settingsSection !== "notifications"}>
-                <TargetPushSettings language={language} onActive={setTargetPushActive} />
+                <TargetPushSettings language={language} onActive={next=>setTargetPushActive(old=>next==="unavailable"&&old===true?true:next)} />
               </section>
-              <section hidden={settingsSection !== "notifications"}>
+              <section hidden={settingsSection !== "notifications"} data-testid="legacy-planning-preferences">
                 <div className="sectionHeading">
                   <div>
-                    <h2>{tr("reminders")}</h2>
-                    <p>{tr("reminderInfo")}</p>
+                    <h2>{tr(targetConfirmed ? "workingHoursAndZone" : "reminders")}</h2>
+                    <p>{tr(legacyPush ? "reminderInfo" : "workingHoursAndZoneInfo")}</p>
                   </div>
-                  <span className={`installStatus ${notificationState?.subscriptionCount ? "installed" : ""}`}>
+                  {legacyPush && <span className={`installStatus ${notificationState?.subscriptionCount ? "installed" : ""}`}>
                     {notificationState?.subscriptionCount
                       ? `${notificationState.subscriptionCount} ${tr("devices")}`
                       : tr("noDevice")}
-                  </span>
+                  </span>}
                 </div>
-                <div className="notificationActions">
+                {legacyPush && <div className="notificationActions" data-testid="legacy-notification-device-actions">
                   <button className="primaryAction" onClick={enableNotifications}>{tr("enableDevice")}</button>
                   <button onClick={testNotification}>{tr("sendTest")}</button>
                   <button onClick={disableNotifications}>{tr("disableDevice")}</button>
-                </div>
+                </div>}
                 {notificationState && (
                   <div className="preferenceGrid">
-                    <label className="preferenceToggle">
+                    {legacyPush && <label className="preferenceToggle">
                       <input
                         type="checkbox"
                         checked={notificationState.preferences.enabled}
@@ -380,8 +384,8 @@ export function SettingsView({ app }: { app: LumiApp }) {
                         })}
                       />
                       {tr("scheduledReminders")}
-                    </label>
-                    {!targetPushActive && <label className="preferenceToggle">
+                    </label>}
+                    {legacyPush && <label className="preferenceToggle">
                       <input
                         type="checkbox"
                         checked={notificationState.preferences.attentionPush !== false}
@@ -401,7 +405,8 @@ export function SettingsView({ app }: { app: LumiApp }) {
                           ...notificationState,
                           preferences: { ...notificationState.preferences, timezone: event.target.value },
                         })}
-                        onBlur={() => saveNotificationSettings(notificationState.preferences)}
+                        disabled={targetPushActive===null}
+                        onBlur={() => saveNotificationSettings(notificationState.preferences, !legacyPush)}
                       />
                     </label>
                     <label>
@@ -409,10 +414,11 @@ export function SettingsView({ app }: { app: LumiApp }) {
                       <input
                         type="time"
                         value={notificationState.preferences.workdayStart}
+                        disabled={targetPushActive===null}
                         onChange={(event) => saveNotificationSettings({
                           ...notificationState.preferences,
                           workdayStart: event.target.value,
-                        })}
+                        }, !legacyPush)}
                       />
                     </label>
                     <label>
@@ -420,10 +426,11 @@ export function SettingsView({ app }: { app: LumiApp }) {
                       <input
                         type="time"
                         value={notificationState.preferences.workdayEnd}
+                        disabled={targetPushActive===null}
                         onChange={(event) => saveNotificationSettings({
                           ...notificationState.preferences,
                           workdayEnd: event.target.value,
-                        })}
+                        }, !legacyPush)}
                       />
                     </label>
                     <fieldset>
@@ -433,11 +440,12 @@ export function SettingsView({ app }: { app: LumiApp }) {
                           <input
                             type="checkbox"
                             checked={notificationState.preferences.workdays.includes(day)}
+                            disabled={targetPushActive===null}
                             onChange={() => {
                               const workdays = notificationState.preferences.workdays.includes(day)
                                 ? notificationState.preferences.workdays.filter((value) => value !== day)
                                 : [...notificationState.preferences.workdays, day].sort();
-                              saveNotificationSettings({ ...notificationState.preferences, workdays });
+                              saveNotificationSettings({ ...notificationState.preferences, workdays }, !legacyPush);
                             }}
                           />
                           {label}

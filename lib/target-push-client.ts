@@ -29,13 +29,30 @@ function failure(status:number):TargetPushFailure {
   if(status===429)return "limited";
   return "unavailable";
 }
+export const TARGET_PUSH_CALL_TIMEOUT_MS=20_000;
 async function call(url:string,init:RequestInit,signal?:AbortSignal):Promise<{status:number;body:unknown}|null> {
-  try{
-    const response=await targetAppFetch(url,{...init,cache:"no-store",credentials:"same-origin",redirect:"error",signal});
-    let body:unknown=null;
-    try{body=await response.json();}catch{body=null;}
-    return {status:response.status,body};
-  }catch{return null;}
+  const controller=new AbortController();
+  const combined=signal?AbortSignal.any([signal,controller.signal]):controller.signal;
+  if(combined.aborted)return null;
+  const timer=setTimeout(()=>controller.abort(),TARGET_PUSH_CALL_TIMEOUT_MS);
+  let stop=()=>{};
+  const cancelled=new Promise<null>(resolve=>{
+    stop=()=>resolve(null);
+    combined.addEventListener("abort",stop,{once:true});
+  });
+  const work=(async()=>{
+    try{
+      const response=await targetAppFetch(url,{...init,cache:"no-store",credentials:"same-origin",redirect:"error",signal:combined});
+      if(combined.aborted)return null;
+      let body:unknown=null;
+      try{body=await response.json();}catch{body=null;}
+      return combined.aborted?null:{status:response.status,body};
+    }catch{return null;}
+  })();
+  // Covers queue admission, response headers AND body even if the transport
+  // ignores cancellation. A timed-out write is not replayed automatically.
+  try{return await Promise.race([work,cancelled]);}
+  finally{clearTimeout(timer);combined.removeEventListener("abort",stop);}
 }
 const write=(method:"PATCH"|"POST",body:unknown):RequestInit=>({method,
   headers:{"content-type":"application/json",accept:"application/json","x-lumi-target-protocol":"1"},
