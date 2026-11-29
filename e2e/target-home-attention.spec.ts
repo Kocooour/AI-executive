@@ -83,29 +83,37 @@ for(const width of [390,1280]){
     // a new real session verification and a real attention read, not cached rows.
     const startupPath=/\/api\/target-staging\/attention\?.*$/;
     let refused=false,verifiedAfterRefusal=false,retriedAfterVerification=false;
+    const startupBodies:unknown[]=[];
     const witness=(response:import("@playwright/test").Response)=>{
       if(refused&&isPath(response.url(),session)&&response.status()===200)verifiedAfterRefusal=true;
     };
     const transient=async(route:Route)=>{
-      if(!refused){
+      if(width===390&&!refused){
         refused=true;
         await route.fulfill({status:503,contentType:"application/json",
           headers:{"cache-control":"no-store"},body:JSON.stringify({error:"Staging unavailable"})});
         return;
       }
       retriedAfterVerification=verifiedAfterRefusal;
-      await route.continue();
+      // Read the real server body before Chromium consumes/evicts its CDP
+      // resource. Forward the same response, not reconstructed fixture data.
+      const actual=await route.fetch({maxRedirects:0});
+      if(actual.status()===200)startupBodies.push(await actual.json());
+      await route.fulfill({response:actual});
     };
-    if(width===390){page.on("response",witness);await page.route(startupPath,transient);}
-    await page.goto("/?view=Home&scope=personal");
-    const first=await (await firstRead).json();
-    if(width===390){
+    if(width===390)page.on("response",witness);
+    await page.route(startupPath,transient);
+    try{
+      await page.goto("/?view=Home&scope=personal");
+      await firstRead;
+      expect(startupBodies[0]).toMatchObject({evaluatedAtMs:now,timeZone:zone});
+      if(width===390){
+        expect(refused).toBe(true);
+        expect(retriedAfterVerification).toBe(true);
+      }
+    }finally{
       await page.unroute(startupPath,transient);page.off("response",witness);
-      expect(refused).toBe(true);
-      expect(retriedAfterVerification).toBe(true);
     }
-    expect(first.evaluatedAtMs).toBe(now);
-    expect(first.timeZone).toBe(zone);
     await expect(panel(page)).toBeVisible({timeout:30_000});
     await expect(items(page)).toHaveCount(5);
     await expect(items(page).locator("strong")).toHaveText(titles.slice(0,5));
@@ -221,11 +229,23 @@ for(const width of [390,1280]){
       // The timed-out browser request can already have been cancelled.
       await route.fulfill({response}).catch(()=>{});
     };
+    const receiptPath="/api/target-staging/attention/command/receipt";
+    const receiptPattern="**"+receiptPath;
+    const receiptBodies:Array<{request:string|null;body:unknown}>=[];
+    const captureReceipt=async(route:Route)=>{
+      if(route.request().method()!=="POST"){await route.fallback();return;}
+      // Preserve the actual committed receipt before allowing the browser
+      // to process it and immediately initiate its authoritative reread.
+      const actual=await route.fetch({maxRedirects:0});
+      if(actual.status()===200)receiptBodies.push({request:route.request().postData(),body:await actual.json()});
+      await route.fulfill({response:actual});
+    };
     await page.route(pattern,hold);
+    await page.route(receiptPattern,captureReceipt);
     try{
       await row(page,titles[0]).getByRole("button",{name:"Skrýt",exact:true}).click();
       await expect.poll(()=>committed).toBe(true);
-      const receipt=page.waitForResponse(r=>isPath(r.url(),"/api/target-staging/attention/command/receipt")&&r.status()===200);
+      const receipt=page.waitForResponse(r=>isPath(r.url(),receiptPath)&&r.request().method()==="POST"&&r.status()===200);
       // Ticks are deferred while the command settles, so the next page GET is
       // the authoritative post-commit re-read. The row leaves before it lands;
       // wait for it so the next fake-clock jump cannot expire it mid-flight.
@@ -234,14 +254,18 @@ for(const width of [390,1280]){
       await poll(page);
       const reply=await receipt;
       expect(reply.request().postData()).toBe(original);
-      expect(await reply.json()).toEqual({status:"committed"});
+      expect(receiptBodies[0]).toEqual({request:original,body:{status:"committed"}});
       await expect(row(page,titles[0])).toHaveCount(0);
       await reread;
       await expect(row(page,titles[0])).toHaveCount(0);
       await expect(panel(page).getByRole("button",{name:/^Zpět: (skrytí|odložení) úkolu /})).toBeVisible();
       expect(patches).toBe(1);
       release();
-    }finally{release();await page.unroute(pattern,hold);}
+    }finally{
+      release();
+      await page.unroute(receiptPattern,captureReceipt);
+      await page.unroute(pattern,hold);
+    }
     // A further successful poll after acknowledgement cannot erase Undo.
     await poll(page);
     await expect(panel(page).getByRole("button",{name:/^Zpět: (skrytí|odložení) úkolu /})).toBeVisible();
