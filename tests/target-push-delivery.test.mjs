@@ -250,6 +250,29 @@ test("cancelled or timed-out preparation can never start a late transport",async
   assert.equal(calls,0);
 });
 
+test("push settings reads time out even if fetch or its body ignores cancellation",async t=>{
+  const {readTargetNotificationSettings,TARGET_PUSH_CALL_TIMEOUT_MS}=await import("../lib/target-push-client.ts");
+  t.mock.timers.enable({apis:["setTimeout"]});
+  for(const phase of ["headers","body"]){
+    let seen;
+    let started;
+    const entered=new Promise(resolve=>{started=resolve;});
+    const mock=t.mock.method(globalThis,"fetch",async(_url,init)=>{
+      seen=init.signal;
+      started();
+      if(phase==="headers")return new Promise(resolve=>seen.addEventListener("abort",()=>resolve(new Response(null,{status:503})),{once:true}));
+      return {status:200,json:()=>new Promise(()=>{})};
+    });
+    try{
+      const pending=readTargetNotificationSettings();
+      await entered;
+      t.mock.timers.tick(TARGET_PUSH_CALL_TIMEOUT_MS);
+      assert.deepEqual(await pending,{ok:false,reason:"unavailable"});
+      assert.equal(seen.aborted,true);
+    }finally{mock.mock.restore();}
+  }
+});
+
 test("logout remains bounded when browser unsubscribe hangs after confirmed server revocation",async()=>{
   const {silenceTargetPushOnThisDevice}=await import("../lib/target-push-client.ts");
   const targetId="pt_"+"1".repeat(32),other="pt_"+"2".repeat(32);

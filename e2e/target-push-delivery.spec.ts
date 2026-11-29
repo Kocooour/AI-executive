@@ -3,7 +3,10 @@
  * LOOPBACK fake push service. Only the browser's PushManager/Notification
  * permission is stubbed (headless Chromium has no push service); every
  * notification the fake service receives is decrypted with the synthetic
- * browser keys to prove exactly what a device would show. */
+ * browser keys to prove exactly what a device would show.
+ * Run in TWO fresh Playwright invocations (see docs/DEVELOPMENT.md):
+ * --grep-invert 'F-1:' and --grep 'F-1:'. Combining them accumulates
+ * fixed-clock advances past the seven-day owner session lifetime. */
 import {test,expect,persistOwnerSession} from "./fixtures";
 import {execFile,spawn} from "node:child_process";
 import {settingsSections,signIn} from "./helpers";
@@ -317,8 +320,9 @@ for(const width of [390,1280]){
     await expect(detail).toContainText(title);
     const whenInput=detail.getByTestId("target-detail-edit-when-date");
     await whenInput.fill(future);
-    await whenInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
     await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Termín „Kdy“ je uložen.");
+    await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const row=page.locator('[data-detail-row="task:'+id+'"]');
     await expect(plan).toBeVisible();
@@ -358,11 +362,12 @@ for(const width of [390,1280]){
       await expect(dueInput).toBeEnabled();
       await dueInput.fill(date);
       const pending=page.waitForResponse(r=>new URL(r.url()).pathname===duePath&&r.request().method()==="PATCH",{timeout:30_000});
-      await dueInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
+      await dueInput.locator("..").getByRole("button",{name:"Uložit: Termín",exact:true}).click();
       const reply=await pending;
       expect(reply.status()).toBe(200);
       expect(reply.request().postDataJSON().dueOn).toBe(date);
       await expect(detail.getByTestId("target-detail-edit-status")).toHaveText("Termín je uložen.");
+      await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
       await expect(dueInput).toHaveAttribute("data-confirmed-date",date,{timeout:30_000});
       await expect(dueInput).toHaveValue(date);
       await expect(dueInput).toBeEnabled();
@@ -395,7 +400,7 @@ for(const width of [390,1280]){
     const draftAfter=day(now+10*DAY),dueDraft=day(now+11*DAY);
     await dueInput.fill(dueDraft);
     await whenInput.fill(draftAfter);
-    await whenInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
     await expect(whenInput.locator("..").getByRole("alert")).toBeVisible();
     await recheckDetail();
     await expect(whenInput).toHaveValue(draftAfter);
@@ -423,7 +428,7 @@ for(const width of [390,1280]){
     const detailRaceDeadline=day(now+7*DAY);
     await whenInput.fill(changedDeadline);
     await shortenDuringPreview(detailRaceDeadline);
-    await whenInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
     await expect(detail.getByTestId("target-detail-edit-alert")).toContainText("Položka se mezitím změnila jinde",{timeout:30_000});
     await expect(dueInput).toHaveAttribute("data-confirmed-date",detailRaceDeadline,{timeout:30_000});
     await expect(whenInput).toHaveAttribute("data-confirmed-date",future);
@@ -446,12 +451,14 @@ for(const width of [390,1280]){
     await expect(whenInput).toHaveAttribute("data-confirmed-date",future);
     const after=day(now+7*DAY);
     await whenInput.fill(after);
-    await whenInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
     await expect(whenInput.locator("..").getByRole("alert")).toContainText("Vybraný den je po termínu");
-    await whenInput.locator("..").getByRole("button",{name:"Zrušit potvrzení",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Zrušit potvrzení: Kdy to udělám",exact:true}).click();
+    await expect(whenInput).toBeFocused();
     await expect(whenInput).toHaveAttribute("data-confirmed-date",future);
-    await whenInput.locator("..").getByRole("button",{name:"Uložit",exact:true}).click();
-    await whenInput.locator("..").getByRole("button",{name:"Naplánovat po termínu",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Uložit: Kdy to udělám",exact:true}).click();
+    await whenInput.locator("..").getByRole("button",{name:"Naplánovat po termínu: Kdy to udělám",exact:true}).click();
+    await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
     await expect(whenInput).toHaveAttribute("data-confirmed-date",after,{timeout:30_000});
     await detail.getByRole("button",{name:"Vrátit zpět",exact:true}).click();
     await expect(whenInput).toHaveAttribute("data-confirmed-date",future,{timeout:30_000});
@@ -496,6 +503,7 @@ for(const width of [390,1280]){
     expect(removed.request().postDataJSON().dueOn).toBeNull();
     await expect(dueInput).toHaveAttribute("data-confirmed-date","",{timeout:30_000});
     await expect(dueInput).toHaveValue("");
+    await expect(detail.getByTestId("target-detail-edit-status")).toBeFocused();
     const attentionRead=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/target-staging/attention"&&r.status()===200);
     await page.goto("/?view=Home&scope=personal");
     await attentionRead;

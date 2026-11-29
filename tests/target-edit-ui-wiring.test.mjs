@@ -73,7 +73,7 @@ test("Esc leaves the edit or confirm before the panel closes; confirm focuses th
 
 test("live regions: a persistent polite status and a separate alert for conflict / uncertain / error",()=>{
   const source=read("app/ui/target-detail-edit.tsx");
-  assert.match(source,/<p role="status" aria-live="polite" data-testid="target-detail-edit-status">/);
+  assert.match(source,/<p role="status" aria-live="polite" data-testid="target-detail-edit-status" ref=\{statusRef\} tabIndex=\{-1\}>/);
   assert.match(source,/<p role="alert" data-testid="target-detail-edit-alert">/);
 });
 

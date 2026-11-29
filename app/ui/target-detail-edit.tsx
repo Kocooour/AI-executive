@@ -217,7 +217,7 @@ const NO_EDITS:TargetUiEdits={
 
 const busy=(state:WriteState)=>state.kind==="pending"||state.kind==="uncertain";
 
-function Feedback({api,checking=false}:{api:DetailEditApi;checking?:boolean}){
+function Feedback({api,checking=false,statusRef}:{api:DetailEditApi;checking?:boolean;statusRef?:React.RefObject<HTMLParagraphElement|null>}){
   const {copy,state,online}=api;
   let polite="";
   let alert="";
@@ -231,13 +231,13 @@ function Feedback({api,checking=false}:{api:DetailEditApi;checking?:boolean}){
   else if(!online)polite=copy.offline;
   return <div className="targetDetailEditFeedback" data-testid="target-detail-edit-feedback"
     data-write-state={state.kind}>
-    <p role="status" aria-live="polite" data-testid="target-detail-edit-status">{polite}</p>
+    <p role="status" aria-live="polite" data-testid="target-detail-edit-status" ref={statusRef} tabIndex={-1}>{polite}</p>
     {alert&&<p role="alert" data-testid="target-detail-edit-alert">{alert}</p>}
     {state.kind==="uncertain"&&<p className="targetDetailMuted">{copy.uncertainBlocked}</p>}
     <div className="targetDetailEditActions">
       {state.kind==="committed"&&state.undoable&&
         <button type="button" data-testid="target-detail-edit-undo" disabled={!online||checking}
-          onClick={api.undo}>{copy.undo}</button>}
+          onClick={()=>{statusRef?.current?.focus({preventScroll:true});api.undo();}}>{copy.undo}</button>}
       {state.kind==="uncertain"&&
         <button type="button" data-testid="target-detail-edit-check"
           disabled={state.checking||!online||checking} onClick={api.reconcile}>
@@ -380,6 +380,11 @@ export function TaskEdits({api,task,expectedRevision}:{
   const generation=useTargetGeneration(),scope=useTargetScope();
   const identity=JSON.stringify([generation,scope,task.id,task.areaId]);
   const checking=capability==="checking";
+  const readonly=capability==="readonly";
+  // Move focus before a write can unmount its initiating control. This live
+  // region remains mounted through refresh and an authorized read-only result.
+  const statusRef=useRef<HTMLParagraphElement|null>(null);
+  const run=(input:WriteInput)=>{statusRef.current?.focus({preventScroll:true});api.run(input);};
   const whenDraft=useRetainedDateDraft({identity,
     snapshot:JSON.stringify([abilities.whenOn,task.dueOn]),value:abilities.whenOn,
     allowed:checking?null:capability==="writable"&&api.flags.taskWhen&&abilities.when});
@@ -395,10 +400,6 @@ export function TaskEdits({api,task,expectedRevision}:{
   if(api.deleted)
     return <DeletedNotice api={api} text={copy.deletedTask}/>;
   if(capability==="off")return null;
-  if(capability==="readonly")
-    return <div className="targetDetailMuted" data-testid="target-detail-edit-readonly">
-      <p>{copy.readOnly}</p>{api.flags.taskDueOn&&<small>{copy.dueEditable}</small>}
-    </div>;
   const off=busy(state)||!online;
   const when=flags.taskWhen&&(task.areaKind==="private"||task.assignedToMe===true);
   const today=localMyPlanDate();
@@ -406,14 +407,16 @@ export function TaskEdits({api,task,expectedRevision}:{
     myPlanWhenTarget(today,choice)===abilities.whenOn?null:<button type="button" data-testid={`target-detail-edit-when-${choice}`} disabled={off}
       onClick={()=>{
         const target=myPlanWhenTarget(today,choice);
-        if(target!==null)api.run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:target});
+        if(target!==null)run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:target});
       }}>{label}</button>;
-  return <div className="targetDetailEdit" data-testid={checking?undefined:"target-detail-edit"}>
-    {checking?<p className="targetDetailMuted" role="status" data-testid="target-detail-edit-checking">{copy.checkingTask}</p>:<>
+  return <div className="targetDetailEdit" data-testid={checking||readonly?undefined:"target-detail-edit"}>
+    {readonly?<div className="targetDetailMuted" data-testid="target-detail-edit-readonly">
+      <p>{copy.readOnly}</p>{api.flags.taskDueOn&&<small>{copy.dueEditable}</small>}
+    </div>:checking?<p className="targetDetailMuted" role="status" data-testid="target-detail-edit-checking">{copy.checkingTask}</p>:<>
     {!(state.kind==="conflict"&&api.draft.kept)&&<div className="targetDetailEditRow">
-      {flags.taskTitle&&<TitleEditor api={api} task={task}/>}
+      {flags.taskTitle&&<TitleEditor api={{...api,run}} task={task}/>}
       {flags.taskStatus&&<button type="button" data-testid="target-detail-edit-status-toggle" disabled={off}
-        onClick={()=>api.run({kind:"taskStatus",taskId:task.id,areaId:task.areaId,
+        onClick={()=>run({kind:"taskStatus",taskId:task.id,areaId:task.areaId,
           status:task.status==="completed"?"open":"completed"})}>
         {task.status==="completed"?copy.restore:copy.complete}</button>}
     </div>}
@@ -421,19 +424,20 @@ export function TaskEdits({api,task,expectedRevision}:{
       <span className="targetDetailEditLabel" aria-hidden="true">{copy.whenGroup}:</span>
       {whenButton("today",copy.whenToday)}{whenButton("tomorrow",copy.whenTomorrow)}
       <TargetDateControls key={task.id+":"+abilities.whenOn+":"+task.dueOn} value={abilities.whenOn}
-        label={copy.whenDate} save={copy.save} remove={copy.whenRemove} disabled={off}
+        label={copy.whenDate} save={copy.save} remove={copy.whenRemove} actionContext={copy.whenGroup} disabled={off}
         testId="target-detail-edit-when-date" retained={whenDraft} changedNotice={copy.dateDraftChanged}
         deadlineWarning={{dueOn:task.dueOn,message:copy.whenAfterDeadline,confirm:copy.whenConfirmAfterDeadline,cancel:copy.whenCancelAfterDeadline}}
-        onChange={whenOn=>api.run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn,expectedDueOn:task.dueOn})}/>
+        onChange={whenOn=>run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn,expectedDueOn:task.dueOn})}/>
     </div>}
     {flags.taskDueOn&&<div className="targetDetailEditRow" role="group" aria-label={copy.dueGroup}>
-      <span className="targetDetailEditLabel">{copy.dueGroup}:</span>
+      <span className="targetDetailEditLabel" aria-hidden="true">{copy.dueGroup}:</span>
       <TargetDateControls key={task.id+":"+task.dueOn} value={task.dueOn}
-        label={copy.dueDate} save={copy.save} remove={copy.dueRemove} disabled={off}
+        label={copy.dueDate} save={copy.save} remove={copy.dueRemove} actionContext={copy.dueGroup} disabled={off}
         testId="target-detail-edit-due-date" retained={dueDraft} changedNotice={copy.dateDraftChanged}
-        onChange={dueOn=>api.run({kind:"taskDueOn",taskId:task.id,areaId:task.areaId,dueOn,baseDueOn:task.dueOn})}/>
+        onChange={dueOn=>run({kind:"taskDueOn",taskId:task.id,areaId:task.areaId,dueOn,baseDueOn:task.dueOn})}/>
       <small>{copy.dueEditable}</small>
     </div>}
+    {api.flags.taskDueOn&&!flags.taskDueOn&&<small>{copy.dueEditable}</small>}
     <ConflictKept api={api} kind="title" current={{title:task.title,body:""}}/>
     {flags.taskDelete&&expectedRevision!==null&&<DeleteControl api={api} label={copy.deleteTask}
       confirmText={copy.confirmDeleteTask(task.title)} base={task} revision={expectedRevision}
@@ -441,7 +445,7 @@ export function TaskEdits({api,task,expectedRevision}:{
         if(baseRevision!==null)api.run({kind:"taskDelete",taskId:base.id,areaId:base.areaId,base,baseRevision});
       }}/>}
     </>}
-    <Feedback api={api} checking={checking}/>
+    <Feedback api={api} checking={checking||readonly} statusRef={statusRef}/>
   </div>;
 }
 

@@ -16,9 +16,12 @@ const settingsTabLabels: Record<string, string> = {
 };
 
 export function SettingsView({ app }: { app: LumiApp }) {
-  // Keep legacy device actions hidden until the target endpoint confirms it is disabled.
-  const [targetPushActive, setTargetPushActive] = useState<boolean|null>(null);
+  // Unknown is not proof of either profile. Do not expose legacy push
+  // actions until a confirmed 404; only a confirmed settings read changes
+  // the heading. On errors, planning-only saves remain available.
+  const [targetPushActive, setTargetPushActive] = useState<boolean|"unavailable"|null>(null);
   const legacyPush = targetPushActive === false;
+  const targetConfirmed = targetPushActive === true;
   const {
     setSettingsSection,
     settingsSection: requestedSection,
@@ -350,12 +353,12 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 </section>
               )}
               <section hidden={settingsSection !== "notifications"}>
-                <TargetPushSettings language={language} onActive={setTargetPushActive} />
+                <TargetPushSettings language={language} onActive={next=>setTargetPushActive(old=>next==="unavailable"&&old===true?true:next)} />
               </section>
               <section hidden={settingsSection !== "notifications"} data-testid="legacy-planning-preferences">
                 <div className="sectionHeading">
                   <div>
-                    <h2>{tr(legacyPush ? "reminders" : "workingHoursAndZone")}</h2>
+                    <h2>{tr(targetConfirmed ? "workingHoursAndZone" : "reminders")}</h2>
                     <p>{tr(legacyPush ? "reminderInfo" : "workingHoursAndZoneInfo")}</p>
                   </div>
                   {legacyPush && <span className={`installStatus ${notificationState?.subscriptionCount ? "installed" : ""}`}>
@@ -403,7 +406,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                           preferences: { ...notificationState.preferences, timezone: event.target.value },
                         })}
                         disabled={targetPushActive===null}
-                        onBlur={() => saveNotificationSettings(notificationState.preferences, targetPushActive===true)}
+                        onBlur={() => saveNotificationSettings(notificationState.preferences, !legacyPush)}
                       />
                     </label>
                     <label>
@@ -415,7 +418,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                         onChange={(event) => saveNotificationSettings({
                           ...notificationState.preferences,
                           workdayStart: event.target.value,
-                        }, targetPushActive===true)}
+                        }, !legacyPush)}
                       />
                     </label>
                     <label>
@@ -427,7 +430,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                         onChange={(event) => saveNotificationSettings({
                           ...notificationState.preferences,
                           workdayEnd: event.target.value,
-                        }, targetPushActive===true)}
+                        }, !legacyPush)}
                       />
                     </label>
                     <fieldset>
@@ -442,7 +445,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                               const workdays = notificationState.preferences.workdays.includes(day)
                                 ? notificationState.preferences.workdays.filter((value) => value !== day)
                                 : [...notificationState.preferences.workdays, day].sort();
-                              saveNotificationSettings({ ...notificationState.preferences, workdays }, targetPushActive===true);
+                              saveNotificationSettings({ ...notificationState.preferences, workdays }, !legacyPush);
                             }}
                           />
                           {label}

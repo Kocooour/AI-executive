@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {displayedDateDraft,initialDateDraft,reconcileDateDraft,type DateDraft,type DateDraftContext,type DateDraftRecord} from "../../lib/target-date-draft";
 import {validMyPlanWhenDate} from "../../lib/target-staging-my-plan-when-client";
 
@@ -29,28 +29,36 @@ export function TargetDateControls({value,label,save,remove,disabled=false,onCha
   deadlineWarning?:DeadlineWarning;retained?:RetainedDateDraft;changedNotice?:string;
 }){
   const [local,setLocal]=useState(()=>initialDateDraft(value));
+  const inputRef=useRef<HTMLInputElement|null>(null);
+  const cancelRef=useRef<HTMLButtonElement|null>(null);
+  const focusConfirmation=useRef(false);
   const {value:draft,confirming}=retained?.draft??local;
   const setDraft=(next:string,confirm=false)=>(retained?.setDraft??setLocal)({value:next,confirming:confirm});
   const submit=(next:string|null)=>{retained?.clear();onChange(next);};
   const valid=draft!==""&&validMyPlanWhenDate(draft)&&draft!==value;
   const afterDeadline=valid&&deadlineWarning?.dueOn!=null&&draft>deadlineWarning.dueOn;
   const actionName=(name:string)=>actionContext?name+": "+actionContext:name;
+  useEffect(()=>{
+    if(confirming&&afterDeadline&&focusConfirmation.current){
+      focusConfirmation.current=false;cancelRef.current?.focus();
+    }
+  },[confirming,afterDeadline]);
   return <div className="targetDateControls">
-    <input type="date" aria-label={label} data-testid={testId}
+    <input ref={inputRef} type="date" aria-label={label} data-testid={testId}
       data-confirmed-date={value??""}
       value={draft} min="0001-01-01" max="9999-12-31" disabled={disabled}
       onChange={event=>setDraft(event.currentTarget.value)}/>
     {retained?.resetNotice&&changedNotice&&<p role="status">{changedNotice}</p>}
     <button type="button" aria-label={actionName(save)} disabled={disabled||!valid||confirming}
-      onClick={()=>{if(valid){if(afterDeadline)setDraft(draft,true);else submit(draft);}}}>{save}</button>
+      onClick={()=>{if(valid){if(afterDeadline){focusConfirmation.current=true;setDraft(draft,true);}else submit(draft);}}}>{save}</button>
     {value!==null&&<button type="button" aria-label={actionName(remove)} disabled={disabled||confirming}
       onClick={()=>submit(null)}>{remove}</button>}
     {confirming&&afterDeadline&&deadlineWarning&&<>
       <p role="alert">{deadlineWarning.message}</p>
       <button type="button" aria-label={actionName(deadlineWarning.confirm)} disabled={disabled}
         onClick={()=>{setDraft(draft);submit(draft);}}>{deadlineWarning.confirm}</button>
-      <button type="button" aria-label={actionName(deadlineWarning.cancel)} disabled={disabled}
-        onClick={()=>setDraft(draft)}>{deadlineWarning.cancel}</button>
+      <button type="button" ref={cancelRef} aria-label={actionName(deadlineWarning.cancel)} disabled={disabled}
+        onClick={()=>{inputRef.current?.focus();setDraft(draft);}}>{deadlineWarning.cancel}</button>
     </>}
   </div>;
 }
