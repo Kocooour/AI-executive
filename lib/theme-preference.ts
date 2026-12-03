@@ -34,11 +34,23 @@ export function migrateThemePreference(getStorage: () => Pick<Storage, "getItem"
   return theme;
 }
 
+// Neither Next metadata nor React JSX owns these dynamic head nodes.
+// Create once and update in place. The bootstrap mirrors this operation.
+function setThemeHead(doc: Document, selector: string, tag: "meta" | "link",
+  key: string, keyValue: string, attribute: string, value: string): void {
+  const nodes = doc.head.querySelectorAll(selector);
+  const node = nodes[0] ?? doc.createElement(tag);
+  node.setAttribute(key, keyValue);
+  if (node.getAttribute(attribute) !== value) node.setAttribute(attribute, value);
+  if (!nodes.length) doc.head.appendChild(node);
+  for (const duplicate of Array.from(nodes).slice(1)) duplicate.remove();
+}
+
 export function applyThemePreference(theme: ThemeMode, doc: Document): void {
   doc.documentElement.dataset.theme = theme;
   doc.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
-  doc.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[theme]);
-  doc.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.setAttribute("href", THEME_MANIFEST[theme]);
+  setThemeHead(doc, 'meta[name="theme-color"]', "meta", "name", "theme-color", "content", THEME_COLOR[theme]);
+  setThemeHead(doc, 'link[rel="manifest"]', "link", "rel", "manifest", "href", THEME_MANIFEST[theme]);
 }
 
 // Kept as standalone JS because this runs before React hydration. Only fixed
@@ -60,7 +72,15 @@ export const themeBootstrapScript = `
     } catch {}
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors[theme]);
-    document.querySelector('link[rel="manifest"]')?.setAttribute("href", manifests[theme]);
+    const setHead = (selector, tag, key, keyValue, attribute, value) => {
+      const nodes = document.head.querySelectorAll(selector);
+      const node = nodes[0] || document.createElement(tag);
+      node.setAttribute(key, keyValue);
+      if (node.getAttribute(attribute) !== value) node.setAttribute(attribute, value);
+      if (!nodes.length) document.head.appendChild(node);
+      for (const duplicate of Array.from(nodes).slice(1)) duplicate.remove();
+    };
+    setHead('meta[name="theme-color"]', "meta", "name", "theme-color", "content", colors[theme]);
+    setHead('link[rel="manifest"]', "link", "rel", "manifest", "href", manifests[theme]);
   })();
 `;

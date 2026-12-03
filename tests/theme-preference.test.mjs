@@ -14,8 +14,30 @@ const EXPECTED_MANIFEST = { night: "/manifest.webmanifest", light: "/manifest-li
 function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = false, noMeta = false, noManifest = false, systemDark = false } = {}) {
   let value = saved;
   let writes = 0;
-  let metaColor;
-  let manifestHref;
+  const nodes = [];
+  function createElement(tag) {
+    const attrs = new Map();
+    const node = {tag, getAttribute: name => attrs.get(name) ?? null,
+      setAttribute: (name, value) => attrs.set(name, value),
+      remove() { const i = nodes.indexOf(node); if (i >= 0) nodes.splice(i, 1); }};
+    return node;
+  }
+  function seed(tag, key, keyValue, attr, value) {
+    const node = createElement(tag);
+    node.setAttribute(key, keyValue);
+    node.setAttribute(attr, value);
+    nodes.push(node);
+  }
+  if (!noMeta) seed("meta", "name", "theme-color", "content", "#140A2A");
+  if (!noManifest) seed("link", "rel", "manifest", "href", "/manifest.webmanifest");
+  const head = {
+    appendChild(node) { nodes.push(node); return node; },
+    querySelectorAll(selector) {
+      const match = /^(meta|link)\[(name|rel)="([^"]+)"\]$/.exec(selector);
+      assert.ok(match, selector);
+      return nodes.filter(node => node.tag === match[1] && node.getAttribute(match[2]) === match[3]);
+    },
+  };
   const mediaQueries = [];
   const storage = {
     getItem(key) {
@@ -36,17 +58,7 @@ function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = fal
   };
   const document = {
     documentElement: { dataset: {}, style: {} },
-    querySelector(selector) {
-      if (selector === 'link[rel="manifest"]') return noManifest ? null : { setAttribute(name, href) {
-        assert.equal(name, "href");
-        manifestHref = href;
-      } };
-      assert.equal(selector, 'meta[name="theme-color"]');
-      return noMeta ? null : { setAttribute(name, color) {
-        assert.equal(name, "content");
-        metaColor = color;
-      } };
-    },
+    head, createElement,
   };
   const context = {
     document,
@@ -57,7 +69,7 @@ function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = fal
     },
   };
   context.window = context;
-  return { document, context, getStorage, mediaQueries, get value() { return value; }, get writes() { return writes; }, get metaColor() { return metaColor; }, get manifestHref() { return manifestHref; } };
+  return { document, context, getStorage, mediaQueries, get value() { return value; }, get writes() { return writes; }, get metaColor() { return head.querySelectorAll('meta[name="theme-color"]')[0]?.getAttribute("content"); }, get manifestHref() { return head.querySelectorAll('link[rel="manifest"]')[0]?.getAttribute("href"); } };
 }
 
 // Runtime helpers execute in the Node module realm, not the bootstrap VM.
@@ -83,21 +95,23 @@ function withBrowserGlobals(f, callback) {
   }
 }
 
-function runRuntime(f, saved, expected, noMeta = false) {
+function runRuntime(f, saved, expected) {
   withBrowserGlobals(f, () => {
     assert.equal(normalizeThemePreference(saved), expected);
     const mode = migrateThemePreference(f.getStorage);
     assert.equal(mode, expected);
     applyThemePreference(mode, f.document);
   });
-  assertApplied(f, expected, noMeta);
+  assertApplied(f, expected);
 }
 
-function assertApplied(f, expected, noMeta = false, noManifest = false) {
+function assertApplied(f, expected) {
   assert.equal(f.document.documentElement.dataset.theme, expected);
   assert.equal(f.document.documentElement.style.colorScheme, expected === "night" ? "dark" : "light");
-  assert.equal(f.metaColor, noMeta ? undefined : EXPECTED_THEME_COLOR[expected]);
-  assert.equal(f.manifestHref, noManifest ? undefined : EXPECTED_MANIFEST[expected]);
+  assert.equal(f.metaColor, EXPECTED_THEME_COLOR[expected]);
+  assert.equal(f.manifestHref, EXPECTED_MANIFEST[expected]);
+  assert.equal(f.document.head.querySelectorAll('meta[name="theme-color"]').length, 1);
+  assert.equal(f.document.head.querySelectorAll('link[rel="manifest"]').length, 1);
   // Assert outside the bootstrap try/catch: a thrown mock assertion could be swallowed.
   assert.deepEqual(f.mediaQueries, [], "V2 theme must not consult system preference");
 }
@@ -145,13 +159,13 @@ for (const [saved, options, expected] of [
       const boot = fixture(saved, { ...options, systemDark });
       const runtime = fixture(saved, { ...options, systemDark });
       runInNewContext(themeBootstrapScript, boot.context);
-      assertApplied(boot, expected, options.noMeta, options.noManifest);
+      assertApplied(boot, expected);
       withBrowserGlobals(runtime, () => {
         const mode = migrateThemePreference(runtime.getStorage);
         assert.equal(mode, expected);
         applyThemePreference(mode, runtime.document);
       });
-      assertApplied(runtime, expected, options.noMeta, options.noManifest);
+      assertApplied(runtime, expected);
     }
   });
 }
@@ -181,3 +195,24 @@ for (const lookup of [() => matchMedia, () => window.matchMedia, () => globalThi
     assert.deepEqual(f.mediaQueries, ["(prefers-color-scheme: dark)"]);
   });
 }
+
+test("bootstrap creates metadata without JSX; runtime updates the same nodes and repairs duplicates", () => {
+  const f = fixture("light", {noMeta:true, noManifest:true});
+  runInNewContext(themeBootstrapScript, f.context);
+  assertApplied(f,"light");
+  const meta = f.document.head.querySelectorAll('meta[name="theme-color"]')[0];
+  const manifest = f.document.head.querySelectorAll('link[rel="manifest"]')[0];
+  for (const [tag,key,value] of [["meta","name","theme-color"],["link","rel","manifest"]]) {
+    const duplicate = f.document.createElement(tag);
+    duplicate.setAttribute(key,value);
+    f.document.head.appendChild(duplicate);
+  }
+  applyThemePreference("night",f.document);
+  assertApplied(f,"night");
+  assert.equal(f.document.head.querySelectorAll('meta[name="theme-color"]')[0],meta);
+  assert.equal(f.document.head.querySelectorAll('link[rel="manifest"]')[0],manifest);
+  applyThemePreference("light",f.document);
+  assertApplied(f,"light");
+  runInNewContext(themeBootstrapScript, f.context);
+  assertApplied(f,"light");
+});

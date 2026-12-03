@@ -191,7 +191,7 @@ for (const width of [390, 1280]) {
 
       const witnesses = [
         await renderedContrast(page, page.locator(".pageTitleRow h1"), 3, "text"),
-        await renderedContrast(page, accent, 3, "gradient"),
+        await renderedContrast(page, accent, 3, "gradient", testInfo),
         await renderedContrast(page, task, 4.5, "text"),
         await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
         await renderedContrast(page, switcher.locator('[aria-checked="true"]'), 3, "border"),
@@ -269,6 +269,9 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #bad {color:#aaa}
     #gradient {background-image:linear-gradient(90deg in srgb,#000 0%,#000 38%,#eee 50%,#000 62%,#000 100%);
       background-clip:text;-webkit-background-clip:text;color:transparent}
+    #good-gradient {width:299.5px;transform:translate(0.25px,0.25px);
+      background-image:linear-gradient(90deg in srgb,#000,#333);
+      background-clip:text;-webkit-background-clip:text;color:transparent}
     #edge {width:100px;height:60px;border:4px solid #aaa;background:#fff;margin:12px}
     #missing {width:100px;height:60px;border:0;margin:12px}
     #outside-bad {width:100px;height:60px;border:4px solid #fff;background:#000;margin:12px}
@@ -276,7 +279,7 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #both-good {width:100px;height:60px;border:4px solid #000;background:#fff;margin:12px}
   </style>
   <p id="good">Readable</p><p id="bad">Unreadable</p>
-  <p id="gradient">Text   gradient</p><div id="edge"></div><div id="missing"></div>
+  <p id="gradient">Text   gradient</p><p id="good-gradient">Text gradient</p><div id="edge"></div><div id="missing"></div>
   <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div>`);
   const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
   const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
@@ -296,9 +299,27 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect(insideBad.minimum).toBe(1);
   expect(bothGood.minimum).toBeGreaterThan(20);
   for(const witness of [outsideBad,insideBad,bothGood]) expect(witness.sideCounts.every(n=>n>0)).toBe(true);
-  expect(gradient.gradientPixels).toBeGreaterThanOrEqual(gradient.width);
+  const goodGradient=await renderedContrast(page,page.locator("#good-gradient"),3,"gradient");
+  expect(goodGradient.glyphMinimum).toBeGreaterThan(10);
+  expect(goodGradient.gradientMinimum).toBeGreaterThan(10);
+  expect(goodGradient.gradientPixels).toBe(goodGradient.width*goodGradient.height);
+  expect(goodGradient.gradientWorst).not.toBeNull();
+  expect(gradient.gradientPixels).toBe(gradient.width*gradient.height);
   expect(gradient.gradientMinimum).not.toBeNull();
   expect(gradient.minimum).toBeLessThan(3);
   await expect(renderedContrast(page,page.locator("#missing"),3,"border")).rejects.toThrow("No opaque rendered border pixels");
   await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
 });
+
+for (const theme of ["night", "light"] as const) {
+  test("theme head is correct before framework hydration: " + theme, async ({browser,baseURL}) => {
+    const ctx=await browser.newContext({baseURL,serviceWorkers:"block"});
+    try {
+      await ctx.addInitScript(({key,theme})=>localStorage.setItem(key,theme),{key,theme});
+      await ctx.route("**/_next/static/**",route=>route.request().resourceType()==="script"?route.abort():route.continue());
+      const page=await ctx.newPage();
+      await page.goto("/offline");
+      await expectTheme(page,theme);
+    } finally {await ctx.close();}
+  });
+}

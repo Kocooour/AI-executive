@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, TestInfo } from "@playwright/test";
 
 type Kind = "text" | "gradient" | "outline" | "border";
 
@@ -16,7 +16,7 @@ type Kind = "text" | "gradient" | "outline" | "border";
  * All coordinates use CSS pixels and the same clip. A zero-pixel probe fails.
  * The mask styles are screenshot-only and never change persistent state.
  */
-export async function renderedContrast(page: Page, element: Locator, required: number, kind: Kind) {
+export async function renderedContrast(page: Page, element: Locator, required: number, kind: Kind, evidence?: TestInfo) {
   await element.scrollIntoViewIfNeeded();
   await page.evaluate(async () => { await document.fonts.ready; });
   const marker = "data-v2-rendered-contrast";
@@ -29,31 +29,40 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     (kind === "gradient" ? "background-image:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") +
     (kind === "text" ? "text-shadow:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") + "}";
   const contour = kind === "border" || kind === "outline";
+  const fixedClip = contour || kind === "gradient";
   const capture = async (css?: string) => {
-    if (!contour) return (await element.screenshot({animations: "disabled", scale: "css", style: css})).toString("base64");
-    if (!clip) throw Error("Missing expanded contour clip");
+    if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "css", style: css})).toString("base64");
+    if (!clip) throw Error("Missing fixed pixel clip");
     // Prevent silent cropping or drift between the mask captures.
     const box = await element.boundingBox();
     const reference = originalBox;
     if (!box || !reference || (["x","y","width","height"] as const).some(field =>
       Math.abs(box[field]-reference[field])>0.1
-    )) throw Error("Contour clip changed during measurement");
+    )) throw Error("Pixel clip changed during measurement");
+    const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
+    if (!originalScroll||scroll.x!==originalScroll.x||scroll.y!==originalScroll.y) throw Error("Viewport scroll changed during measurement");
     return (await page.screenshot({clip, animations:"disabled", scale:"css", style:css})).toString("base64");
   };
   let clip: {x:number;y:number;width:number;height:number}|undefined;
   let originalBox: {x:number;y:number;width:number;height:number}|null = null;
+  let originalScroll: {x:number;y:number}|null = null;
   try {
-    if (contour) {
+    if (fixedClip) {
       await element.evaluate(el=>el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}));
       await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       originalBox=await element.boundingBox();
+      originalScroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
       const viewport=page.viewportSize();
       if (!originalBox||!viewport) throw Error("Contour has no measurable viewport box");
+      // Contours need both neighboring surfaces. Gradients have no contour:
+      // sample every complete CSS pixel INSIDE the actual title box, rather
+      // than rounding outward into unrelated unpainted background pixels.
       const margin=4;
-      const x=Math.floor(originalBox.x)-margin,y=Math.floor(originalBox.y)-margin;
-      const right=Math.ceil(originalBox.x+originalBox.width)+margin;
-      const bottom=Math.ceil(originalBox.y+originalBox.height)+margin;
-      if(x<0||y<0||right>viewport.width||bottom>viewport.height)throw Error("Expanded contour clip is outside viewport");
+      const x=contour?Math.floor(originalBox.x)-margin:Math.ceil(originalBox.x);
+      const y=contour?Math.floor(originalBox.y)-margin:Math.ceil(originalBox.y);
+      const right=contour?Math.ceil(originalBox.x+originalBox.width)+margin:Math.floor(originalBox.x+originalBox.width);
+      const bottom=contour?Math.ceil(originalBox.y+originalBox.height)+margin:Math.floor(originalBox.y+originalBox.height);
+      if(x<0||y<0||right>viewport.width||bottom>viewport.height||right<=x||bottom<=y)throw Error("Fixed pixel clip is outside viewport or empty");
       clip={x,y,width:right-x,height:bottom-y};
     }
     const original = await capture();
@@ -63,6 +72,16 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     const gradient = kind === "gradient"
       ? await capture(selector + "{background-clip:border-box!important;-webkit-background-clip:border-box!important;color:transparent!important;-webkit-text-fill-color:transparent!important;}")
       : null;
+    // Persist raw layers on synthetic acceptance runs for diagnosis.
+    if (kind === "gradient" && evidence) {
+      for (const [name,data] of [["original",original],["background",background],["black-mask",black],["white-mask",white],["full-gradient",gradient]] as const) {
+        if(data!==null) await evidence.attach("gradient-"+name,{body:Buffer.from(data,"base64"),contentType:"image/png"});
+      }
+      await evidence.attach("gradient-geometry",{body:JSON.stringify({clip,originalBox,originalScroll,css:await element.evaluate(el=>{
+        const s=getComputedStyle(el);return {backgroundImage:s.backgroundImage,backgroundClip:s.backgroundClip,
+          backgroundSize:s.backgroundSize,backgroundPosition:s.backgroundPosition,font:s.font};
+      })}),contentType:"application/json"});
+    }
     const measured = await page.evaluate(async ({original, background, black, white, gradient, contour}) => {
       async function decode(data: string) {
         const image = new Image();
@@ -92,6 +111,7 @@ export async function renderedContrast(page: Page, element: Locator, required: n
         xMin=Math.min(xMin,x);xMax=Math.max(xMax,x);
         count++;
       }
+      const glyphMinimum=minimum;
       // Measure normal crossings of the painted contour. On each scanline the
       // first/last connected mask run represent the opposing sides. Sample the
       // nearest unchanged neighbor on either side of the entire antialiased
@@ -144,21 +164,26 @@ export async function renderedContrast(page: Page, element: Locator, required: n
       }
       let gradientMinimum: number | null = null;
       let gradientPixels=0;
+      let gradientWorst: {x:number;y:number;foreground:number[];background:number[]}|null=null;
       if (gradient !== null) {
         const full=await decode(gradient);
         if (full.width!==fg.width||full.height!==fg.height) throw Error("Gradient clip changed during measurement");
         gradientMinimum=Infinity;
         for(let i=0;i<full.pixels.length;i+=4) {
           const a=lum(full.pixels,i), b=lum(bg.pixels,i);
-          gradientMinimum=Math.min(gradientMinimum,(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05));
+          const ratio=(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+          if(ratio<gradientMinimum){
+            gradientMinimum=ratio;
+            gradientWorst={x:(i/4)%fg.width,y:Math.floor(i/4/fg.width),foreground:Array.from(full.pixels.slice(i,i+3)),background:Array.from(bg.pixels.slice(i,i+3))};
+          }
           gradientPixels++;
         }
         minimum=Math.min(minimum,gradientMinimum);
       }
-      return {count, minimum, xMin, xMax, width:fg.width, gradientMinimum, gradientPixels, insideMinimum, outsideMinimum, sideCounts};
+      return {count, minimum, glyphMinimum, xMin, xMax, width:fg.width, height:fg.height, gradientMinimum, gradientPixels, gradientWorst, insideMinimum, outsideMinimum, sideCounts};
     }, {original, background, black, white, gradient, contour});
     if (measured.count === 0 || !Number.isFinite(measured.minimum)) throw Error("No opaque rendered " + kind + " pixels");
-    if (kind === "gradient" && (measured.gradientPixels < measured.width || measured.gradientMinimum === null || !Number.isFinite(measured.gradientMinimum)))
+    if (kind === "gradient" && (measured.gradientPixels !== measured.width*measured.height || measured.gradientMinimum === null || !Number.isFinite(measured.gradientMinimum)))
       throw Error("Missing full-length rendered gradient witness");
     return {kind, required, ...measured};
   } finally {

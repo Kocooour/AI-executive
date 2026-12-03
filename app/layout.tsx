@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
-import { DEFAULT_THEME, THEME_COLOR, themeBootstrapScript } from "../lib/theme-preference";
+import { DEFAULT_THEME, themeBootstrapScript } from "../lib/theme-preference";
 import "./globals.css";
 import "./lumi-fonts.css";
 // Runtime uses the same generated tokens as the design-system previews.
@@ -92,9 +92,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="cs" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <head>
-        {/* Theme metadata is owned by this layout, not Next metadata reconciliation. */}
-        <meta name="theme-color" content={THEME_COLOR[DEFAULT_THEME]} suppressHydrationWarning />
-        <link rel="manifest" href="/manifest.webmanifest" suppressHydrationWarning />
+        {/* Mutable theme metadata is created by the bootstrap, outside React's
+            hoisted metadata tree. Do not render JSX meta/link for these tags. */}
         <link rel="preload" href="/fonts/v2/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/fonts/v2/figtree-latin-ext-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         {/* Parser-blocking: apply the stored preference before the body is painted. */}
