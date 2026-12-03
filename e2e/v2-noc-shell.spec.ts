@@ -1,7 +1,8 @@
-/** V2 foundation: real personal-v1 browser theme migration. Further font,
- * pixel contrast, My Plan and offline evidence must extend this same spec. */
+/** V2: real personal-v1 browser theme migration and first visual witness.
+ * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
+import { renderedContrast } from "./v2-rendered-contrast";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
   "requires isolated synthetic personal-v1 fixture");
@@ -88,12 +89,16 @@ const fontAssets = ["/fonts/v2/figtree-latin-ext-wght-normal.woff2","/fonts/v2/f
 
 for (const width of [390, 1280]) {
   for (const theme of ["night", "light"] as const) {
-    test("local fonts and capture styling at " + width + "px in " + theme, async ({ page }) => {
+    test("local fonts and capture styling at " + width + "px in " + theme, async ({ page, context, baseURL }, testInfo) => {
+      test.setTimeout(180_000);
+      if (!baseURL) throw Error("isolated base URL required");
+      const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as { seed: { areaTitle: string } } | null;
+      if (!store) throw Error("real synthetic store required");
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);
       const externalFonts: string[] = [];
       page.on("request", (request) => {
-        if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(page.url()).origin) externalFonts.push(request.url());
+        if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(baseURL).origin) externalFonts.push(request.url());
       });
       await page.goto("/?view=MyPlanPreview&scope=personal");
       const plan = page.getByTestId("target-my-plan");
@@ -110,18 +115,123 @@ for (const width of [390, 1280]) {
       expect(loaded.count).toBeGreaterThanOrEqual(2);
       expect(loaded.loaded).toBe(true);
       for (const path of fontAssets.filter(path => path.includes("figtree"))) expect(loaded.paths).toContain(path);
+      const fab = page.locator('[data-target-private-capture-fab="' + (width === 390 ? "mobile" : "desktop") + '"]');
       if (theme === "night") {
-        const fab = page.locator('[data-target-private-capture-fab="' + (width === 390 ? "mobile" : "desktop") + '"]');
         await expect(fab).toBeVisible();
         await expect(fab).toHaveCSS("width", "56px");
         await expect(fab).toHaveCSS("height", "56px");
         await expect(fab).toHaveCSS("background-color", "rgb(140, 123, 255)");
         await expect(fab).toHaveCSS("color", "rgb(21, 10, 51)");
       }
+      // Create and plan an actual authorized synthetic task through the same
+      // UI as the real-store acceptance suite. No fabricated response or DOM.
+      const title = "V2 vzhled " + width + " " + theme;
+      await fab.click();
+      await page.getByTestId("target-capture-task-kind").click();
+      await page.getByTestId("target-private-task-area").selectOption({label: store.seed.areaTitle});
+      await page.getByTestId("target-private-task-form").getByRole("textbox", {name: "Název úkolu"}).fill(title);
+      const created = page.waitForResponse(response => response.request().method() === "POST" &&
+        new URL(response.url()).pathname === "/api/target-staging/tasks");
+      await page.getByTestId("target-private-task-save").click();
+      expect((await created).status()).toBe(201);
+      await expect(page.getByTestId("target-private-task-created")).toBeVisible();
+      await page.getByRole("button", {name: "Skrýt"}).click();
+      await page.getByRole("button", {name: "Naplánovat osobně na dnešek: " + title}).click();
+      const today = plan.getByRole("region", {name: /^Dnes a dřívější/});
+      const task = today.getByText(title, {exact: true});
+      await expect(task).toBeVisible();
+      const accent = page.getByTestId("v2-plan-title-accent");
+      await expect(accent).toBeVisible();
+      await expect(accent).toHaveCSS("font-family", /^["']?Source Serif 4/);
+      expect(parseFloat(await accent.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
+      const serif = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return { faces: [...document.fonts].filter(face => face.family.replace(/["']/g, "") === "Source Serif 4")
+            .map(face => face.status),
+          paths: performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname) };
+      });
+      // The title contains both ASCII and Czech extended glyphs, so both faces
+      // must already have been loaded by actual rendering (not fonts.load()).
+      expect(serif.faces).toEqual(["loaded", "loaded"]);
+      for (const path of fontAssets.filter(path => path.includes("source-serif-4"))) expect(serif.paths).toContain(path);
+
+      const switcher = page.getByTestId("target-scope-switcher");
+      for (const scope of ["all", "shared", "personal"]) {
+        const radio = switcher.locator('[data-scope-option="' + scope + '"]');
+        await radio.click();
+        await expect(radio).toHaveAttribute("aria-checked", "true");
+        await expect(page.locator('.v2ReadScope[data-read-scope="' + scope + '"]')).toHaveCount(1);
+        if (theme === "night") {
+          const expected = {all: "167, 139, 250", personal: "74, 222, 128", shared: "96, 165, 250"}[scope];
+          await expect(page.locator(".topbar")).toHaveCSS("background-image", new RegExp("rgb\\(" + expected + "\\)"));
+          await expect(page.locator(".topbar")).toHaveCSS("background-size", "100% 3px");
+        }
+      }
+      await expect(task).toBeVisible();
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: testInfo.outputPath("my-plan-" + theme + "-" + width + ".png"), animations: "disabled" });
+
+      const witnesses = [
+        await renderedContrast(page, page.locator(".pageTitleRow h1"), 3, "text"),
+        await renderedContrast(page, accent, 3, "gradient"),
+        await renderedContrast(page, task, 4.5, "text"),
+        await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
+        await renderedContrast(page, switcher.locator('[aria-checked="true"]'), 3, "border"),
+      ];
+      const selectedScope = switcher.locator('[aria-checked="true"]');
+      await selectedScope.focus();
+      // Keyboard navigation exercises the actual focus-visible style.
+      await selectedScope.press("ArrowRight");
+      await expect(switcher.locator('[aria-checked="true"]')).toBeFocused();
+      if (theme === "night") await expect(switcher.locator('[aria-checked="true"]')).toHaveCSS("outline-color", "rgb(155, 231, 255)");
+      if (width === 390) {
+        await page.locator('[aria-controls="mobile-more-dialog"]').click();
+        await expect(page.locator(".mobileMore")).toBeVisible();
+        if (theme === "night") await expect(page.locator(".mobileMore")).toHaveCSS("background-color", "rgb(36, 18, 74)");
+        await page.locator(".mobileMoreClose").click();
+      } else {
+        await expect(page.locator(".appShell > aside")).toBeVisible();
+      }
+      await switcher.locator('[data-scope-option="personal"]').click();
+      await expect(task).toBeVisible();
+      await task.click();
+      await expect(page.getByTestId("target-detail")).toBeVisible();
+      if (width === 1280) {
+        await page.screenshot({path: testInfo.outputPath("my-plan-inspector-" + theme + ".png"), animations: "disabled"});
+      }
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("target-detail")).toHaveCount(0);
+
       await page.goto("/?view=Settings");
-      await expect(page.getByLabel("Vzhled", { exact: true })).toBeVisible();
+      const appearance = page.getByLabel("Vzhled", { exact: true });
+      await expect(appearance).toBeVisible();
       await expect(page.locator(".settingsPanel")).toHaveCSS("font-family", /^Figtree/);
+      await page.mouse.move(0, 0);
+      await page.screenshot({path: testInfo.outputPath("settings-" + theme + "-" + width + ".png"), animations: "disabled"});
+      witnesses.push(await renderedContrast(page, page.locator(".settingsPanel section:not([hidden]) h2"), 4.5, "text"));
+      witnesses.push(await renderedContrast(page, appearance, 3, "border"));
+      await testInfo.attach("rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
+      expect(witnesses.filter(w => w.minimum < w.required)).toEqual([]);
       expect(externalFonts).toEqual([]);
+
+      // Prove only the static assets can be fetched offline via the installed
+      // service worker. This deliberately does NOT claim gate 6 (private data
+      // on offline reload), which needs an explicit owner decision.
+      await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+      await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+      await expect.poll(() => page.evaluate(async paths => {
+        const cache = await caches.open("ai-executive-shell-v13");
+        return (await Promise.all(paths.map(path => cache.match(path)))).every(Boolean);
+      }, fontAssets)).toBe(true);
+      await context.setOffline(true);
+      try {
+        const cached = await page.evaluate(async paths => Promise.all(paths.map(async path => {
+          const response = await fetch(path, {cache: "no-store"});
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          return response.ok && String.fromCharCode(...bytes.slice(0, 4)) === "wOF2";
+        })), fontAssets);
+        expect(cached).toEqual([true, true, true, true]);
+      } finally { await context.setOffline(false); }
     });
   }
 }

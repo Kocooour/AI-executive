@@ -22,6 +22,13 @@ on:
       - "e2e/target-personal-native-bfcache.spec.ts"
       - "e2e/target-personal-native-bfcache-gate.ts"
       - "e2e/target-personal-my-plan.spec.ts"
+      - "e2e/v2-noc-shell.spec.ts"
+      - "e2e/v2-rendered-contrast.ts"
+      - "app/lumi-fonts.css"
+      - "public/fonts/v2/**"
+      - "public/sw.js"
+      - "docs/design-system/tokens.json"
+      - "docs/design-system/tokens.css"
       - "e2e/target-personal-search-open.spec.ts"
       - "e2e/target-personal-create.spec.ts"
       - "e2e/target-personal-capture-undo.spec.ts"
@@ -109,6 +116,11 @@ jobs:
         run: |
           set -o pipefail
           pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
+      - name: V2 Night shell and real My Plan (390/1280, isolated SQLite)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/v2-noc-shell.spec.ts --project=desktop --output=test-results/v2-noc 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         env:

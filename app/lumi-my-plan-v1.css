@@ -129,3 +129,19 @@ html[data-theme="night"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
 .appShell[data-my-plan-preview="true"] [data-plan-proposal-reject] {
   min-height: 44px;
 }
+
+/* V2 Night proposal: the existing sibling card is directly on the plan
+   background, never nested in a tinted Area. Do not change review behavior. */
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .todaySuggestion {
+  border: 1px dashed var(--v1-proposal-stroke);
+  background: var(--v2-proposal-gradient);
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .todaySuggestion .proposalOrigin {
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .myPlanV1ProposalImpact {
+  border-color: var(--v1-proposal-stroke);
+  color: var(--text);
+  background: transparent;
+}
