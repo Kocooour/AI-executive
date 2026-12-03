@@ -17,8 +17,10 @@ sudo bash -c 'set -Eeuo pipefail; cd /opt/ai-executive; target="$1"; [[ "$target
 The public HTTPS check uses the server's own Tailscale name: before any
 service, repository or data change the script reads `tailscale status --json`
 and checks `https://<Self.DNSName>:8443`. If the name cannot be read or is not
-a `*.ts.net` name, the deployment stops with the service unchanged. No host
-name is stored in this public repository.
+a `*.ts.net` name within 15 seconds, the deployment stops with the service
+unchanged. This also applies to `--recover-stopped` and
+`--recover-first-consent`: Tailscale must be running and logged in before a
+deployment or recovery. No host name is stored in this public repository.
 
 The launcher first checks that `origin/main` matches the **exact SHA**. The
 pinned script then performs its normal root-owned deployment lock, clean/main

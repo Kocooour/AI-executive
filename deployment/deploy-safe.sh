@@ -129,7 +129,7 @@ fix_build_permissions() {
 # Resolve before any service, repository or data change; fail closed.
 resolve_https_base() {
   local name
-  name="$(tailscale status --json 2>/dev/null | /usr/bin/node -e '
+  name="$(timeout 15 tailscale status --json 2>/dev/null | /usr/bin/node -e '
 let raw="";process.stdin.setEncoding("utf8");
 process.stdin.on("data",chunk=>{raw+=chunk;}).on("end",()=>{
   try{
