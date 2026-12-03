@@ -3407,7 +3407,7 @@ h3 {
 
 .agentRunList .runSummary {
   overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-sans);
 }
 
 .runStatus {

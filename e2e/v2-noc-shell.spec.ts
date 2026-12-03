@@ -83,3 +83,45 @@ for (const width of [390, 1280]) {
     } finally { await restarted.close(); }
   });
 }
+
+const fontAssets = ["/fonts/v2/figtree-latin-ext-wght-normal.woff2","/fonts/v2/figtree-latin-wght-normal.woff2","/fonts/v2/source-serif-4-latin-ext-400-normal.woff2","/fonts/v2/source-serif-4-latin-400-normal.woff2"];
+
+for (const width of [390, 1280]) {
+  for (const theme of ["night", "light"] as const) {
+    test("local fonts and capture styling at " + width + "px in " + theme, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);
+      const externalFonts: string[] = [];
+      page.on("request", (request) => {
+        if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(page.url()).origin) externalFonts.push(request.url());
+      });
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      const plan = page.getByTestId("target-my-plan");
+      await expect(plan).toBeVisible();
+      await expectTheme(page, theme);
+      await expect(page.locator(".appShell")).toHaveCSS("font-family", /^Figtree/);
+      await expect(plan).toHaveCSS("font-family", /^Figtree/);
+      const loaded = await page.evaluate(async () => {
+        const faces = await document.fonts.load('400 17px Figtree', 'Lumi Příliš žluťoučký kůň');
+        await document.fonts.ready;
+        return { count: faces.length, loaded: faces.every(face => face.status === "loaded"),
+          paths: performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname) };
+      });
+      expect(loaded.count).toBeGreaterThanOrEqual(2);
+      expect(loaded.loaded).toBe(true);
+      for (const path of fontAssets.filter(path => path.includes("figtree"))) expect(loaded.paths).toContain(path);
+      if (theme === "night") {
+        const fab = page.locator('[data-target-private-capture-fab="' + (width === 390 ? "mobile" : "desktop") + '"]');
+        await expect(fab).toBeVisible();
+        await expect(fab).toHaveCSS("width", "56px");
+        await expect(fab).toHaveCSS("height", "56px");
+        await expect(fab).toHaveCSS("background-color", "rgb(140, 123, 255)");
+        await expect(fab).toHaveCSS("color", "rgb(21, 10, 51)");
+      }
+      await page.goto("/?view=Settings");
+      await expect(page.getByLabel("Vzhled", { exact: true })).toBeVisible();
+      await expect(page.locator(".settingsPanel")).toHaveCSS("font-family", /^Figtree/);
+      expect(externalFonts).toEqual([]);
+    });
+  }
+}

@@ -71,7 +71,7 @@
 .v2PlanAccentHost:empty { display: none; }
 .v2PlanTitleAccent {
   margin: 4px 0 0;
-  font-family: var(--font-accent, "Source Serif 4", serif);
+  font-family: var(--font-accent);
   font-size: clamp(26px, 3.2vw, 42px);
   font-weight: 400;
   line-height: 1.25;

@@ -26,7 +26,6 @@
   --danger: #FF8FA3;
   --danger-soft: #4a2229;
   --warning: #FFC36B;
-  --warning-soft: #46351c;
   --success: #5FE0A0;
   --success-soft: #1f3b2a;
   --on-success-soft: #5FE0A0;
@@ -103,8 +102,9 @@
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-pill: 999px;
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: Figtree, sans-serif;
+  --font-mono: Figtree, sans-serif;
+  --font-accent: 'Source Serif 4', serif;
   color-scheme: dark;
 }
 
@@ -134,7 +134,6 @@
   --danger: #d70f2c;
   --danger-soft: #fde4e8;
   --warning: #a35a00;
-  --warning-soft: #fff1dc;
   --success: #1a7a35;
   --success-soft: #e0f5e6;
   --on-success-soft: #17692f;
