@@ -99,7 +99,7 @@
   .appShell .taskRowList .v1ProjectRow[data-project-tone="complete"] .v1ProjectCircle {
     border-color: var(--v1-completed-fill);
     background: var(--v1-completed-fill);
-    color: var(--v1-on-accent);
+    color: var(--v2-completed-check);
   }
   .appShell .taskRowList .v1ProjectRow .v1ProjectMain {
     display: flex;

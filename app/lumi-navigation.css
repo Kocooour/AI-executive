@@ -526,9 +526,9 @@ html[data-theme="night"] .appShell {
   background-image: radial-gradient(ellipse at bottom right, var(--v2-glow-functional) 0%, transparent 36%), var(--v2-app-gradient);
   background-attachment: fixed;
 }
-html[data-theme="night"] .appShell[data-read-scope="all"] { --v2-scope-line-color: var(--v1-scope-all-base); }
-html[data-theme="night"] .appShell[data-read-scope="personal"] { --v2-scope-line-color: var(--v1-scope-personal-base); }
-html[data-theme="night"] .appShell[data-read-scope="shared"] { --v2-scope-line-color: var(--v1-scope-shared-base); }
+html[data-theme="night"] .appShell:has(> .v2ReadScope[data-read-scope="all"]) { --v2-scope-line-color: var(--v1-scope-all-base); }
+html[data-theme="night"] .appShell:has(> .v2ReadScope[data-read-scope="personal"]) { --v2-scope-line-color: var(--v1-scope-personal-base); }
+html[data-theme="night"] .appShell:has(> .v2ReadScope[data-read-scope="shared"]) { --v2-scope-line-color: var(--v1-scope-shared-base); }
 html[data-theme="night"] .appShell > .appPane > .topbar {
   background-color: var(--v2-nav-bar);
 }
@@ -550,3 +550,7 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
     border-radius: 18px;
   }
 }
+
+html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="all"]) { --v2-scope-line-color: var(--v1-scope-all-base); }
+html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="personal"]) { --v2-scope-line-color: var(--v1-scope-personal-base); }
+html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="shared"]) { --v2-scope-line-color: var(--v1-scope-shared-base); }

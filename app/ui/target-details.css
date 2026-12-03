@@ -89,3 +89,18 @@
 .targetDateControls input{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:6px;}
 .targetDateControls input:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
 .targetDateControls button{min-height:44px;}
+
+/* Keep the existing modal/inspector geometry and authority boundary. */
+html[data-theme="night"] .targetDetail {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+html[data-theme="night"] .targetDetail :is(input,textarea,select) {
+  border-color: var(--control-border);
+  color: var(--text);
+  background: var(--input-bg);
+}
+html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
