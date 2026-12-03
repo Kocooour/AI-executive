@@ -24,7 +24,8 @@ test("no tracked file names a real Tailscale tailnet", () => {
 });
 
 test("the guard recognises real tailnet names and accepts placeholders", () => {
-  assert.equal(TAILNET_NAME.test("https://host.tail1a2b3c.ts.net:8443"), true);
+  // Built at runtime so this file never contains a matching literal itself.
+  assert.equal(TAILNET_NAME.test("https://host." + "tail" + "1a2b3c.ts.net:8443"), true);
   assert.equal(TAILNET_NAME.test("https://<server>.<tailnet>.ts.net:8443"), false);
   assert.equal(TAILNET_NAME.test("https://lumi.example.ts.net"), false);
 });

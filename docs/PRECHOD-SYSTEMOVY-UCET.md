@@ -538,7 +538,7 @@ want "/api/store bez relace" "$(code http://127.0.0.1:3000/api/store)" 401
 want "/api/auth/status" "$(code http://127.0.0.1:3000/api/auth/status)" 200
 want "prihlasovaci stranka /" "$(code http://127.0.0.1:3000/)" 200
 echo "== HTTPS pres Tailscale Serve (stejne tri kontroly)"
-H="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).Self.DNSName.replace(/[.]$/,"")))'):8443"
+H="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=String(JSON.parse(s).Self?.DNSName??"").replace(/[.]$/,"");if(!/^[a-z0-9-]+([.][a-z0-9-]+)+[.]ts[.]net$/.test(n))process.exit(1);process.stdout.write(n)})'):8443"
 want "HTTPS /api/store bez relace" "$(code $H/api/store)" 401
 want "HTTPS /api/auth/status" "$(code $H/api/auth/status)" 200
 want "HTTPS prihlasovaci stranka /" "$(code $H/)" 200
@@ -674,7 +674,7 @@ code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$1"; }
 want() { [ "$2" = "$3" ] && echo "OK    $1 ($2)" || { echo "SELHANI $1 (je $2, ma byt $3)"; exit 1; }; }
 want "/api/store bez relace" "$(code http://127.0.0.1:3000/api/store)" 401
 want "/api/auth/status" "$(code http://127.0.0.1:3000/api/auth/status)" 200
-H="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).Self.DNSName.replace(/[.]$/,"")))'):8443"
+H="https://$(tailscale status --json | /usr/bin/node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const n=String(JSON.parse(s).Self?.DNSName??"").replace(/[.]$/,"");if(!/^[a-z0-9-]+([.][a-z0-9-]+)+[.]ts[.]net$/.test(n))process.exit(1);process.stdout.write(n)})'):8443"
 want "HTTPS /api/store bez relace" "$(code "$H/api/store")" 401
 runuser -u "$OLD_USER" -- /usr/bin/node "$OLD_DIR/scripts/check-data.mjs" "$OLD_DATA/store.sqlite" | tee "$BK/fakta-po-navratu.json"
 cmp_tables "$BK/fakta-original.json" "$BK/fakta-po-navratu.json" "$VOLATILE" "$IGNORED"
