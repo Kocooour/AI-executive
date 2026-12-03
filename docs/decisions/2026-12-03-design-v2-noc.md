@@ -45,6 +45,9 @@ Duhový přechod se nikdy nepoužívá jako výplň plochy ani tlačítka a v te
 - **A2 — Dnes a seznam úkolů v Kalendáři sledují globální filtr Vše / Osobní / Sdílené.** Při Vše zahrnují i oprávněné cizí a nepřidělené sdílené úkoly s uvedeným řešitelem. **Jediným osobním pohledem zůstává Můj plán.**
 - **C6 — jiskra ✦** smí označovat i logo Lumi a tlačítko Lumi Chat (mění [rozhodnutí 2026-11-05](2026-11-05-ui-revize-a-vertikalni-rez.md) bod 1). Návrh Lumi zůstává rozlišitelný přerušovanou fialovou plochou, textem „Návrh Lumi“ a „Posoudit“.
 
+- **Paleta světlého titulku potvrzena vlastníkem 3. 12. 2026:** `#0E7490 → #4F46E5 → #7C3AED → #C026D3`; minima kontrastu a měření celé délky přechodu zůstávají závazná.
+- **Rozpočet V2:** vlastník delegoval jeho navýšení dle odhadu; nový limit šest PR celkem včetně tohoto dokumentačního PR #522. [Matice požadavků a akceptace A1–C6](../proposals/2026-12-03-v2-prototype-acceptance.md) eviduje rozsah, otevřené podklady i rozdělení implementace. Úplná akceptace zůstává blokována do doplnění všech ID.
+
 ## Vzorové obrazovky
 
 Můj plán (iPhone, výchozí), Domů / Denní brief, Kalendář (jeden den, bublinky), Projekty, Detail úkolu (celostránkový), Schválení Návrhu Lumi (sheet), Můj plán s inspektorem (počítač). Plátno je soukromé; při rozporu mezi plátnem a textem platí tento dokument, [UX-UI.md](../UX-UI.md) a cílové tokeny.
