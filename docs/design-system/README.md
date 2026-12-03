@@ -2,8 +2,11 @@
 
 > **Závazný cílový design: Lumi Design v1.0, schváleno 4. 11. 2026.** Referenční pravidla určují [UX-UI.md](../UX-UI.md#lumi-design-v10--závazné-grafické-principy-schváleno-2026-11-04), [PRODUCT.md](../PRODUCT.md#lumi-fr-013) a [textový návrh obrazovek](../proposals/2026-11-jednoduche-obrazovky.md). Vizuální kontrakt je **cílový**, nikoli již implementovaný. Staré popisy pracovních/rodinných *prostorů* a mobilního kořenového menu jsou **nahrazené** novějšími rozhodnutími.
 
+> **Vizuální styl Lumi Design v2 „Noc“, schváleno 3. 12. 2026** ([rozhodnutí](../decisions/2026-12-03-design-v2-noc.md)): tmavá vizuální vrstva nad v1.0. Struktura, navigace, rozsahy, Oblasti, stavové ikony a Návrh Lumi zůstávají podle v1.0; mění se plochy, barvy v Noci, písmo (Figtree, lokálně hostované) a výchozí motiv (Noc vždy, světlý motiv volbou v Nastavení). Bod „Vizuální styl“ v1.0 a typografie „SF Pro / systémové fonty“ níže tím jsou nahrazené; ostatní invarianty platí. Cíl, nikoli runtime.
+
 ## Zdroj pravdy, verze a implementační hranice
 
+- [lumi-v2-noc-target-tokens.json](lumi-v2-noc-target-tokens.json): **schválený cílový vzhled v2 „Noc“** (výchozí motiv); rozšiřuje v1 cílové tokeny, které zůstávají zdrojem světlého motivu a všech stavových invariant.
 - [lumi-v1-target-tokens.json](lumi-v1-target-tokens.json): **schválená cílová referenční paleta a stavové invarianty**, oddělená od kódu. Je výchozím podkladem pro implementační PR a kontrastní testy.
 - [tokens.json](tokens.json): **runtime tokeny včetně schválených `v1-*` barev a typografických tříd**, vedle původních legacy tokenů. Nová paleta se aplikuje jen na existující vývojový náhled (`NEXT_PUBLIC_LUMI_DESIGN_V1_PREVIEW=1`, atribut `data-design-system="lumi-v1"`); běžné legacy obrazovky se nemění. Barvy prostoru/práce/rodiny ve staré navigaci zatím neznamenají cílové ACL.
 - [tokens.css](tokens.css): **vygenerovaný výstup** příkazem `node scripts/design-tokens.mjs`; **nikdy neupravovat ručně**. UI-T doplnilo v1 semantiku (světlé schválené hodnoty a kontrastně ověřenou prozatímní tmavou paletu), `app/lumi-v1-runtime.css` ji omezuje na opt-in náhled. Kompletní cílové UI, ovladače stavů a aktivace R3 jsou samostatné iterace.
