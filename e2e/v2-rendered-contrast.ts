@@ -34,10 +34,10 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     if (!clip) throw Error("Missing expanded contour clip");
     // Prevent silent cropping or drift between the mask captures.
     const box = await element.boundingBox();
-    if (!box || !originalBox || ["x","y","width","height"].some(key => {
-      const field=key as keyof typeof box;
-      return Math.abs(box[field]-originalBox[field])>0.1;
-    })) throw Error("Contour clip changed during measurement");
+    const reference = originalBox;
+    if (!box || !reference || (["x","y","width","height"] as const).some(field =>
+      Math.abs(box[field]-reference[field])>0.1
+    )) throw Error("Contour clip changed during measurement");
     return (await page.screenshot({clip, animations:"disabled", scale:"css", style:css})).toString("base64");
   };
   let clip: {x:number;y:number;width:number;height:number}|undefined;
