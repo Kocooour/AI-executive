@@ -54,6 +54,39 @@ function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = fal
   return { document, context, getStorage, mediaQueries, get value() { return value; }, get writes() { return writes; }, get metaColor() { return metaColor; } };
 }
 
+// Runtime helpers execute in the Node module realm, not the bootstrap VM.
+// Install the same recording browser globals for synchronous calls, then
+// restore the original descriptors (including any native storage getter).
+function withBrowserGlobals(f, callback) {
+  const keys = ["window", "document", "localStorage", "matchMedia", "self"];
+  const previous = new Map(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const installed = [];
+  try {
+    for (const key of keys) {
+      const descriptor = Object.getOwnPropertyDescriptor(f.context, key === "self" ? "window" : key);
+      Object.defineProperty(globalThis, key, { ...descriptor, configurable: true });
+      installed.push(key);
+    }
+    return callback();
+  } finally {
+    for (const key of installed.reverse()) {
+      const descriptor = previous.get(key);
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+}
+
+function runRuntime(f, saved, expected, noMeta = false) {
+  withBrowserGlobals(f, () => {
+    assert.equal(normalizeThemePreference(saved), expected);
+    const mode = migrateThemePreference(f.getStorage);
+    assert.equal(mode, expected);
+    applyThemePreference(mode, f.document);
+  });
+  assertApplied(f, expected, noMeta);
+}
+
 function assertApplied(f, expected, noMeta = false) {
   assert.equal(f.document.documentElement.dataset.theme, expected);
   assert.equal(f.document.documentElement.style.colorScheme, expected === "night" ? "dark" : "light");
@@ -67,19 +100,18 @@ for (const [saved, expected] of [
   ["garbage", "night"], ["", "night"], ["night", "night"], ["light", "light"],
 ]) {
   test(`V2 bootstrap and runtime migrate ${JSON.stringify(saved)} to ${expected}`, () => {
-    assert.equal(normalizeThemePreference(saved), expected);
     const boots = [false, true].map((systemDark) => {
       const boot = fixture(saved, { systemDark });
       runInNewContext(themeBootstrapScript, boot.context);
       assertApplied(boot, expected);
       return boot;
     });
-    const runtime = fixture(saved);
-    const mode = migrateThemePreference(runtime.getStorage);
-    assert.equal(mode, expected);
-    applyThemePreference(mode, runtime.document);
-    assertApplied(runtime, expected);
-    for (const f of [...boots, runtime]) {
+    const runtimes = [false, true].map((systemDark) => {
+      const runtime = fixture(saved, { systemDark });
+      runRuntime(runtime, saved, expected);
+      return runtime;
+    });
+    for (const f of [...boots, ...runtimes]) {
       assert.equal(f.value, expected);
       assert.equal(f.writes, saved === expected ? 0 : 1);
       // Fresh context with the persisted value, not just an in-memory re-render.
@@ -101,14 +133,18 @@ for (const [saved, options, expected] of [
   ["light", { noMeta: true }, "light"],
 ]) {
   test(`bootstrap and runtime remain usable with ${JSON.stringify(options)} (${saved})`, () => {
-    const boot = fixture(saved, options);
-    const runtime = fixture(saved, options);
-    runInNewContext(themeBootstrapScript, boot.context);
-    const mode = migrateThemePreference(runtime.getStorage);
-    applyThemePreference(mode, runtime.document);
-    assert.equal(mode, expected);
-    assertApplied(boot, expected, options.noMeta);
-    assertApplied(runtime, expected, options.noMeta);
+    for (const systemDark of [false, true]) {
+      const boot = fixture(saved, { ...options, systemDark });
+      const runtime = fixture(saved, { ...options, systemDark });
+      runInNewContext(themeBootstrapScript, boot.context);
+      assertApplied(boot, expected, options.noMeta);
+      withBrowserGlobals(runtime, () => {
+        const mode = migrateThemePreference(runtime.getStorage);
+        assert.equal(mode, expected);
+        applyThemePreference(mode, runtime.document);
+      });
+      assertApplied(runtime, expected, options.noMeta);
+    }
   });
 }
 
@@ -120,5 +156,20 @@ for (const lookup of ["matchMedia", "window.matchMedia"]) {
     runInNewContext(themeBootstrapScript, f.context);
     runInNewContext(`try { ${lookup}("(prefers-color-scheme: dark)"); throw new Error("swallowed"); } catch {}`, f.context);
     assert.throws(() => assertApplied(f, "night"), /must not consult system preference/);
+  });
+}
+
+// Exercise the real module realm, including browser guards and swallowed errors.
+for (const lookup of [() => matchMedia, () => window.matchMedia, () => globalThis.matchMedia, () => self.matchMedia]) {
+  test("runtime fixture records browser-global consultation and restores globals", () => {
+    const f = fixture("night");
+    const keys = ["window", "document", "localStorage", "matchMedia", "self"];
+    const before = keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key));
+    assert.throws(() => withBrowserGlobals(f, () => {
+      try { lookup()("(prefers-color-scheme: dark)"); throw new Error("swallowed"); } catch {}
+      throw new Error("callback failed");
+    }), /callback failed/);
+    assert.deepEqual(keys.map((key) => Object.getOwnPropertyDescriptor(globalThis, key)), before);
+    assert.deepEqual(f.mediaQueries, ["(prefers-color-scheme: dark)"]);
   });
 }
