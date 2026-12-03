@@ -67,7 +67,7 @@
 .stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanWarning {
   color: var(--warning); border-color: var(--v1-attention-orange); background: var(--surface-raised);
 }
-.view-today:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 32px; font-weight: 600; }
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 32px; font-weight: 600; }
 .v2PlanAccentHost:empty { display: none; }
 .v2PlanTitleAccent {
   margin: 4px 0 0;

@@ -238,3 +238,32 @@ for (const width of [390, 1280]) {
     });
   }
 }
+
+// Calibration of the measurement tool itself, not acceptance evidence for the
+// application. Known good and known bad rendered colors must be distinguished.
+test("V2 pixel witness detects weak text, borders, and intermediate gradient stops", async ({page}) => {
+  await page.setContent(`<style>
+    body { background:#fff; color:#000; }
+    p { margin:12px; font-size:32px; font-weight:700; line-height:1.5; width:300px; }
+    #good {color:#000}
+    #bad {color:#aaa}
+    #gradient {background-image:linear-gradient(90deg in srgb,#000 0%,#000 38%,#eee 50%,#000 62%,#000 100%);
+      background-clip:text;-webkit-background-clip:text;color:transparent}
+    #edge {width:100px;height:60px;border:4px solid #aaa;background:#fff;margin:12px}
+    #missing {width:100px;height:60px;border:0;margin:12px}
+  </style>
+  <p id="good">Readable</p><p id="bad">Unreadable</p>
+  <p id="gradient">Text   gradient</p><div id="edge"></div><div id="missing"></div>`);
+  const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
+  const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
+  const edge=await renderedContrast(page,page.locator("#edge"),3,"border");
+  const gradient=await renderedContrast(page,page.locator("#gradient"),3,"gradient");
+  expect(good.minimum).toBeGreaterThan(20);
+  expect(bad.minimum).toBeLessThan(4.5);
+  expect(edge.minimum).toBeLessThan(3);
+  expect(gradient.gradientPixels).toBeGreaterThanOrEqual(gradient.width);
+  expect(gradient.gradientMinimum).not.toBeNull();
+  expect(gradient.minimum).toBeLessThan(3);
+  await expect(renderedContrast(page,page.locator("#missing"),3,"border")).rejects.toThrow("No opaque rendered border pixels");
+  await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
+});
