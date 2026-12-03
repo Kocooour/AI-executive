@@ -12,7 +12,7 @@ after(()=>{
 });
 
 const internal="http://127.0.0.1:3000/api/target-staging/tasks";
-const publicOrigin="https://vm13861.tail412944.ts.net";
+const publicOrigin="https://lumi.example.ts.net";
 const req=(origin,site)=>new Request(internal,{method:"POST",headers:{
   ...(origin===undefined?{}:{origin}),
   ...(site===undefined?{}:{"sec-fetch-site":site}),
@@ -30,19 +30,19 @@ test("target writes allow exact internal and configured HTTPS origins",()=>{
 
 test("target writes reject missing, opaque, malformed and non-canonical origins",()=>{
   process.env.AI_EXECUTIVE_ALLOWED_ORIGINS=publicOrigin+",null,*";
-  for(const origin of [undefined,"null","*","https://user@vm13861.tail412944.ts.net",
-    publicOrigin+"/path",publicOrigin+"/","ftp://vm13861.tail412944.ts.net",
-    "https://vm13861.tail412944.ts.net:443"]){
+  for(const origin of [undefined,"null","*","https://user@lumi.example.ts.net",
+    publicOrigin+"/path",publicOrigin+"/","ftp://lumi.example.ts.net",
+    "https://lumi.example.ts.net:443"]){
     denied(req(origin,"same-origin"));
   }
 });
 
 test("target writes require exact scheme, port, hostname and no prefix matches",()=>{
   process.env.AI_EXECUTIVE_ALLOWED_ORIGINS=publicOrigin;
-  for(const origin of ["http://vm13861.tail412944.ts.net",
-    "https://vm13861.tail412944.ts.net:8443",
-    "https://vm13861.tail412944.ts.net.evil.invalid",
-    "https://vm13861.tail412944.ts.ne",
+  for(const origin of ["http://lumi.example.ts.net",
+    "https://lumi.example.ts.net:8443",
+    "https://lumi.example.ts.net.evil.invalid",
+    "https://lumi.example.ts.ne",
     "https://unlisted.invalid"]){
     denied(req(origin,"same-origin"));
   }

@@ -354,7 +354,7 @@ test("create-recovery child DTO is exact and content-free",()=>{
 
 test("reverse proxy: public allowlisted Origin can preview notes with loopback request URL",async()=>{
   const fx=fixture();
-  const publicOrigin="https://vm13861.tail412944.ts.net";
+  const publicOrigin="https://lumi.example.ts.net";
   const before=process.env.AI_EXECUTIVE_ALLOWED_ORIGINS;
   process.env.AI_EXECUTIVE_ALLOWED_ORIGINS=publicOrigin;
   const proxied=(origin)=>new Request(
