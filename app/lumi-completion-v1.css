@@ -51,7 +51,7 @@
 .appShell[data-design-system="lumi-v1"] .taskRowList .v1ProjectRow[data-project-tone="complete"] .lumiCompletionShape {
   border-color: var(--v1-completed-fill);
   background: var(--v1-completed-fill);
-  color: var(--v1-on-accent);
+  color: var(--v2-completed-check);
   box-shadow: none;
 }
 .appShell[data-design-system="lumi-v1"] .lumiCompletionControl:disabled {
@@ -59,7 +59,7 @@
   opacity: 0.65;
 }
 .appShell[data-design-system="lumi-v1"] .lumiCompletionControl:focus-visible {
-  outline: 2px solid var(--v1-accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .appShell[data-design-system="lumi-v1"] [data-completion-tone="complete"] + .taskRowMain strong,
@@ -82,7 +82,7 @@
   cursor: pointer;
 }
 .appShell[data-design-system="lumi-v1"] .v1ReorderToggle:focus-visible {
-  outline: 2px solid var(--v1-accent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
@@ -223,12 +223,7 @@
   .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-a"] { --v1-area-color: var(--v1-area-extra-a); }
   .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-b"] { --v1-area-color: var(--v1-area-extra-b); }
   .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-c"] { --v1-area-color: var(--v1-area-extra-c); }
-  html[data-theme="dark"] .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
-    background: color-mix(in srgb, var(--v1-area-color) 82%, var(--v1-muted) 18%);
-  }
-  @media (prefers-color-scheme: dark) {
-    html:not([data-theme]) .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
-      background: color-mix(in srgb, var(--v1-area-color) 82%, var(--v1-muted) 18%);
-    }
+  html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
+    background: var(--v1-area-color);
   }
 }

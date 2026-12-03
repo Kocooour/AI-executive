@@ -1,31 +1,7 @@
 import type { MetadataRoute } from "next";
+import { lumiManifest } from "../lib/lumi-manifest";
+import { DEFAULT_THEME } from "../lib/theme-preference";
 
 export default function manifest(): MetadataRoute.Manifest {
-  return {
-    name: "Lumi",
-    short_name: "Lumi",
-    description: "A proactive personal AI Executive for tasks, projects and context.",
-    id: "/",
-    start_url: "/",
-    scope: "/",
-    display: "standalone",
-    background_color: "#f8f8fb",
-    theme_color: "#6557e8",
-    orientation: "any",
-    icons: [
-      { src: "/icons/lumi-icon-v3-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-      {
-        src: "/icons/lumi-icon-v3-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "any",
-      },
-      {
-        src: "/icons/lumi-icon-v3-maskable-512.png",
-        sizes: "512x512",
-        type: "image/png",
-        purpose: "maskable",
-      },
-    ],
-  };
+  return lumiManifest(DEFAULT_THEME);
 }

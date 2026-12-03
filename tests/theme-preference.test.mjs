@@ -9,11 +9,13 @@ import {
 // Assert the approved contract independently of implementation constants.
 const STORAGE_KEY = "ai-executive-theme";
 const EXPECTED_THEME_COLOR = { night: "#140A2A", light: "#FFFFFF" };
+const EXPECTED_MANIFEST = { night: "/manifest.webmanifest", light: "/manifest-light.webmanifest" };
 
-function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = false, noMeta = false, systemDark = false } = {}) {
+function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = false, noMeta = false, noManifest = false, systemDark = false } = {}) {
   let value = saved;
   let writes = 0;
   let metaColor;
+  let manifestHref;
   const mediaQueries = [];
   const storage = {
     getItem(key) {
@@ -35,6 +37,10 @@ function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = fal
   const document = {
     documentElement: { dataset: {}, style: {} },
     querySelector(selector) {
+      if (selector === 'link[rel="manifest"]') return noManifest ? null : { setAttribute(name, href) {
+        assert.equal(name, "href");
+        manifestHref = href;
+      } };
       assert.equal(selector, 'meta[name="theme-color"]');
       return noMeta ? null : { setAttribute(name, color) {
         assert.equal(name, "content");
@@ -51,7 +57,7 @@ function fixture(saved, { denyRead = false, denyWrite = false, denyStorage = fal
     },
   };
   context.window = context;
-  return { document, context, getStorage, mediaQueries, get value() { return value; }, get writes() { return writes; }, get metaColor() { return metaColor; } };
+  return { document, context, getStorage, mediaQueries, get value() { return value; }, get writes() { return writes; }, get metaColor() { return metaColor; }, get manifestHref() { return manifestHref; } };
 }
 
 // Runtime helpers execute in the Node module realm, not the bootstrap VM.
@@ -87,10 +93,11 @@ function runRuntime(f, saved, expected, noMeta = false) {
   assertApplied(f, expected, noMeta);
 }
 
-function assertApplied(f, expected, noMeta = false) {
+function assertApplied(f, expected, noMeta = false, noManifest = false) {
   assert.equal(f.document.documentElement.dataset.theme, expected);
   assert.equal(f.document.documentElement.style.colorScheme, expected === "night" ? "dark" : "light");
   assert.equal(f.metaColor, noMeta ? undefined : EXPECTED_THEME_COLOR[expected]);
+  assert.equal(f.manifestHref, noManifest ? undefined : EXPECTED_MANIFEST[expected]);
   // Assert outside the bootstrap try/catch: a thrown mock assertion could be swallowed.
   assert.deepEqual(f.mediaQueries, [], "V2 theme must not consult system preference");
 }
@@ -131,19 +138,20 @@ for (const [saved, options, expected] of [
   ["dark", { denyWrite: true }, "night"],
   ["light", { denyWrite: true }, "light"],
   ["light", { noMeta: true }, "light"],
+  ["light", { noManifest: true }, "light"],
 ]) {
   test(`bootstrap and runtime remain usable with ${JSON.stringify(options)} (${saved})`, () => {
     for (const systemDark of [false, true]) {
       const boot = fixture(saved, { ...options, systemDark });
       const runtime = fixture(saved, { ...options, systemDark });
       runInNewContext(themeBootstrapScript, boot.context);
-      assertApplied(boot, expected, options.noMeta);
+      assertApplied(boot, expected, options.noMeta, options.noManifest);
       withBrowserGlobals(runtime, () => {
         const mode = migrateThemePreference(runtime.getStorage);
         assert.equal(mode, expected);
         applyThemePreference(mode, runtime.document);
       });
-      assertApplied(runtime, expected, options.noMeta);
+      assertApplied(runtime, expected, options.noMeta, options.noManifest);
     }
   });
 }

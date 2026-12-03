@@ -7,6 +7,7 @@ import { useLumiApp } from "./use-lumi-app";
 import { closeTargetDetail, expectFocusReturn, focusPendingRow, useTargetSearch } from "./target-detail-state";
 import { writeTargetReadingScope } from "../../lib/target-reading-scope-nav";
 import { scopeFromSearch } from "../../lib/view-url";
+import { useTargetScope } from "./target-scope-state";
 import { detailActivation, detailRouteKey, isParentOf, isTargetAddress, viewOfSearch, type DetailActivation } from "../../lib/target-detail-route";
 import { activeTargetViewFor, detailsActive, targetViewsFor, targetShellNavigationFor } from "../../lib/target-shell-views";
 import { detailCopy } from "../../lib/target-detail-copy";
@@ -68,6 +69,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
   // Owner decision 2026-11-09: with target scopes on, the single global scope governs the
   // sidebar projects, the inspector and quick capture (see docs/R3-FE-04A-DETAILS.md).
   const scopesOn = Boolean(targetScopes?.enabled);
+  const readingScope = useTargetScope();
   // All staging, Area and write flags must be on before the global FAB opens
   // the R3 private-note creator; no implicit legacy-write fallback.
   const targetCapture=Boolean(scopesOn&&targetScopes?.notes&&targetPrivateNoteAreas&&
@@ -234,6 +236,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
   return (
     <LegacyWritesContext.Provider value={{ disabled: app.legacyWritesDisabled, hint: app.legacyReadOnlyHint }}>
     <main className={`appShell view-${view.toLowerCase()}${legacyInspector || detailPanel ? " inspectorOpen" : ""}${view === "Projects" && app.openProject ? " projectPageOpen" : ""}`} data-design-system={mobileDesignV1Preview ? "lumi-v1" : undefined} data-workspace-tone={app.activeWorkspaceTone}
+      data-read-scope={scopesOn ? readingScope : undefined}
       data-my-plan-preview={mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today" ? "true" : undefined}>
       <TargetSidebarContext.Provider value={scopesOn && targetScopes?.projects ? { projects: true, openable: detailsOn && detailGates.project } : undefined}>
         <Sidebar app={app} navigation={shellNavigation} targetPlan={Boolean(targetMyPlan?.enabled)}

@@ -11,7 +11,6 @@
   --accent-soft: var(--v1-accent-soft);
   --on-accent: var(--v1-on-accent);
   --on-accent-soft: var(--v1-on-accent-soft);
-  --focus-ring: var(--v1-accent);
   --proposal: var(--v1-proposal-stroke);
   /* These two legacy tone names map to the corresponding read-scope colors.
      Work and family stay legacy workspace tones, not additional target spaces. */
@@ -28,4 +27,9 @@
   font-family: var(--font-sans);
   font-size: 17px;
   font-weight: 650;
+}
+
+/* Keep the existing light v1 focus color; Night inherits the approved cyan token. */
+html[data-theme="light"] .appShell[data-design-system="lumi-v1"] {
+  --focus-ring: var(--v1-accent);
 }

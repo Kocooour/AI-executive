@@ -29,7 +29,7 @@
 /* The workspace band sits on the sticky top bar, so it stays visible while the page scrolls,
    and below the safe area, so the iPhone status bar does not cover it. */
 .appShell > .appPane > .topbar {
-  background-image: linear-gradient(var(--workspace-color), var(--workspace-color));
+  background-image: linear-gradient(var(--v2-scope-line-color, var(--workspace-color)), var(--v2-scope-line-color, var(--workspace-color)));
   background-position: 0 env(safe-area-inset-top, 0px);
   background-size: 100% 3px;
   background-repeat: no-repeat;
@@ -151,7 +151,7 @@
   min-height: 40px;
   border-radius: var(--radius-xs);
 }
-/* :root lifts this above the legacy `:root[data-theme="dark"] .active { … !important }` in
+/* :root lifts this above the legacy `:root[data-theme="night"] .active { … !important }` in
    globals.css, which would otherwise paint the dark sidebar in the accent instead of the workspace. */
 :root .appShell > aside > nav button.active {
   background: var(--workspace-soft) !important;
@@ -517,4 +517,36 @@
   color: var(--text);
   font-size: 15px;
   font-weight: 700;
+}
+
+/* V2 visual layer only: the URL scope is still the existing read-only
+   selection, never an authorization claim or a write destination. */
+html[data-theme="night"] .appShell {
+  background-color: var(--app-bg);
+  background-image: radial-gradient(ellipse at bottom right, var(--v2-glow-functional) 0%, transparent 36%), var(--v2-app-gradient);
+  background-attachment: fixed;
+}
+html[data-theme="night"] .appShell[data-read-scope="all"] { --v2-scope-line-color: var(--v1-scope-all-base); }
+html[data-theme="night"] .appShell[data-read-scope="personal"] { --v2-scope-line-color: var(--v1-scope-personal-base); }
+html[data-theme="night"] .appShell[data-read-scope="shared"] { --v2-scope-line-color: var(--v1-scope-shared-base); }
+html[data-theme="night"] .appShell > .appPane > .topbar {
+  background-color: var(--v2-nav-bar);
+}
+html[data-theme="night"] .appShell > .appPane > .topbar::before {
+  content: "";
+  position: absolute;
+  inset: env(safe-area-inset-top, 0px) 0 auto;
+  height: 3px;
+  pointer-events: none;
+  box-shadow: 0 0 16px 3px color-mix(in srgb, var(--v2-scope-line-color, var(--workspace-color)) var(--v2-scope-glow), transparent);
+}
+@media (max-width: 700px) {
+  html[data-theme="night"] .appShell .mobileNav { background: var(--v2-nav-bar); }
+  html[data-theme="night"] .appShell .mobileCaptureButton {
+    width: 56px;
+    height: 56px;
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: 18px;
+  }
 }

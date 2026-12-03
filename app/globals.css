@@ -1,21 +1,5 @@
 :root {
-  --app-bg: #f7f7f9;
-  --surface: #ffffff;
-  --surface-subtle: #f2f2f5;
-  --line: #e7e7eb;
-  --text: #202127;
-  --muted: #5f5f62;
-  --muted-light: #69696c;
-  --accent: #6155e7;
-  --accent-soft: #eeecff;
-  --danger: #b64343;
-  --shadow-soft: 0 12px 40px rgba(30, 31, 38, 0.08);
-  font-family:
-    Inter,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: var(--font-sans);
   color: var(--text);
   background: var(--app-bg);
 }
@@ -2573,96 +2557,7 @@ article:hover > .dragHandle,
   }
 }
 
-/* Things-inspired shell and explicit light/dark appearance. */
-:root {
-  --app-bg: #f4f3f1;
-  --sidebar-bg: #ecebe9;
-  --surface: #ffffff;
-  --surface-subtle: #eeedeb;
-  --surface-raised: #ffffff;
-  --input-bg: #f8f7f5;
-  --line: #dcdad6;
-  --line-strong: #ccc9c4;
-  --text: #242426;
-  --muted: #535356;
-  --muted-light: #69696c;
-  --hover: rgba(25, 25, 28, 0.055);
-  --selected: #d9d8d5;
-  --selected-text: #1f1f21;
-  --overlay: rgba(28, 28, 30, 0.3);
-  --accent: #5258cc;
-  --accent-soft: #e9e8f8;
-  --today-accent: #d6aa00;
-  --danger: #9f2334;
-  --warning: #7f4300;
-  --success: #27713d;
-  --success-soft: #e2f1e6;
-  --warning-soft: #f5eadb;
-  --danger-soft: #f5e2e5;
-  --shadow-soft: 0 18px 55px rgba(34, 33, 31, 0.13);
-  color-scheme: light;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-}
-
-[data-theme="dark"] {
-  --app-bg: #1f1f20;
-  --sidebar-bg: #19191a;
-  --surface: #29292b;
-  --surface-subtle: #313133;
-  --surface-raised: #333335;
-  --input-bg: #252527;
-  --line: #3a3a3d;
-  --line-strong: #4a4a4e;
-  --text: #f1f1f2;
-  --muted: #c0c0c4;
-  --muted-light: #9a9a9f;
-  --hover: rgba(255, 255, 255, 0.065);
-  --selected: #38383b;
-  --selected-text: #ffffff;
-  --overlay: rgba(0, 0, 0, 0.55);
-  --accent: #9d99f5;
-  --accent-soft: #37344e;
-  --today-accent: #f4ca22;
-  --danger: #ff6673;
-  --warning: #f1a343;
-  --success: #8bd39e;
-  --success-soft: #294035;
-  --warning-soft: #483a24;
-  --danger-soft: #482b30;
-  --shadow-soft: 0 20px 70px rgba(0, 0, 0, 0.42);
-  color-scheme: dark;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    --app-bg: #1f1f20;
-    --sidebar-bg: #19191a;
-    --surface: #29292b;
-    --surface-subtle: #313133;
-    --surface-raised: #333335;
-    --input-bg: #252527;
-    --line: #3a3a3d;
-    --line-strong: #4a4a4e;
-    --text: #f1f1f2;
-    --muted: #c0c0c4;
-    --muted-light: #9a9a9f;
-    --hover: rgba(255, 255, 255, 0.065);
-    --selected: #38383b;
-    --selected-text: #ffffff;
-    --overlay: rgba(0, 0, 0, 0.55);
-    --today-accent: #f4ca22;
-    --accent: #9d99f5;
-    --accent-soft: #37344e;
-    --danger: #ff6673;
-    --warning: #f1a343;
-    --success: #8bd39e;
-    --success-soft: #294035;
-    --warning-soft: #483a24;
-    --danger-soft: #482b30;
-    color-scheme: dark;
-  }
-}
-
+/* Theme variables are generated from docs/design-system/tokens.json. */
 html,
 body,
 .appShell,
@@ -3098,11 +2993,11 @@ h3 {
   color: #ff8a94 !important;
 }
 
-:root[data-theme="dark"] .entityIcon.projectIcon { background: #393550; color: #aaa4ff; }
-:root[data-theme="dark"] .entityIcon.areaIcon { background: #263e39; color: #7fd1bb; }
-:root[data-theme="dark"] .entityIcon.noteIcon { background: #493b25; color: #f2bf65; }
-:root[data-theme="dark"] .calmEmpty > span { background: #294035; color: #7cc291; }
-:root[data-theme="dark"] .installStatus.installed { background: #294035; color: #8bd39e; }
+:root[data-theme="night"] .entityIcon.projectIcon { background: #393550; color: #aaa4ff; }
+:root[data-theme="night"] .entityIcon.areaIcon { background: #263e39; color: #7fd1bb; }
+:root[data-theme="night"] .entityIcon.noteIcon { background: #493b25; color: #f2bf65; }
+:root[data-theme="night"] .calmEmpty > span { background: #294035; color: #7cc291; }
+:root[data-theme="night"] .installStatus.installed { background: #294035; color: #8bd39e; }
 
 .syncStatus.synced { color: var(--success); }
 .syncStatus.syncing,
@@ -3236,10 +3131,10 @@ h3 {
     height: auto;
     min-height: calc(108px + env(safe-area-inset-top));
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    grid-template-columns: minmax(0, 1fr) 44px;
     grid-template-areas:
-      "workspace theme assistant"
-      "search search search";
+      "workspace assistant"
+      "search search";
     align-content: center;
     align-items: center;
     gap: 8px;
@@ -3339,7 +3234,7 @@ h3 {
 
 @media (max-width: 380px) {
   .appPane .topbar {
-    grid-template-columns: minmax(0, 1fr) 42px 42px;
+    grid-template-columns: minmax(0, 1fr) 42px;
     padding-right: 10px;
     padding-left: 10px;
   }
@@ -3641,15 +3536,12 @@ html:has(dialog.confirmDialog[open]) { overflow: hidden; }
 
 /* In the dark theme the accent is light enough to be read as text, so the add button filled
    with it carries dark text instead of white. */
-:root[data-theme="dark"] .mobileCaptureButton { color: #19191a; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) .mobileCaptureButton { color: #19191a; }
-}
+:root[data-theme="night"] .mobileCaptureButton { color: var(--on-accent); }
 
 /* Placeholders follow the theme; the browser default is too faint on the dark input fields. */
 input::placeholder, textarea::placeholder { color: var(--muted-light); opacity: 1; }
 /* The generic selected state is a light lilac fill; in the dark theme it uses the dark accent tint. */
-:root[data-theme="dark"] .active { background: var(--accent-soft) !important; color: var(--text) !important; }
+:root[data-theme="night"] .active { background: var(--accent-soft) !important; color: var(--text) !important; }
 
 /* Values replaced by a change from another device (lib/field-merge.ts). */
 .syncConflicts { margin: 14px 0; padding: 12px; border-radius: 12px; background: var(--warning-soft); color: var(--text); }

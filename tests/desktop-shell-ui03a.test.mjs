@@ -90,15 +90,15 @@ test("UI-03a: direct desktop views and untruncated workspace-scoped projects rem
     "the old aggregate must not grant inferred cross-workspace access");
 });
 
-test("UI-03a: v1 header removes the theme toggle but Settings retains system/light/dark", () => {
+test("V2: header has no theme toggle and Settings offers only Night and Light", () => {
   const topbar = read("../app/ui/views/topbar.tsx");
   const settings = read("../app/ui/views/settings-view.tsx");
-  assert.match(topbar, /\{!mobileDesignV1Preview && \(\s*<button\s+className="themeToggle"/);
+  assert.doesNotMatch(topbar, /className="themeToggle"|saveTheme\(/);
   assert.match(topbar, /<label className="searchField">/);
   assert.match(topbar, /onClick=\{\(\) => setAssistantOpen\(true\)\}/);
-  assert.match(settings, /<option value="system">/);
-  assert.match(settings, /<option value="light">/);
-  assert.match(settings, /<option value="dark">/);
+  assert.match(settings, /<option value="night">\{tr\("nightTheme"\)\}/);
+  assert.match(settings, /<option value="light">\{tr\("lightTheme"\)\}/);
+  assert.doesNotMatch(settings, /<option value="(?:system|dark)">/);
   assert.match(settings, /saveTheme\(event\.target\.value as ThemeMode\)/);
 });
 

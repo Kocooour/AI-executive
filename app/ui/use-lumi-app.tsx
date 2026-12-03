@@ -42,6 +42,7 @@ import { inSentenceDate } from "./format";
 import { findActiveProjectWithTitle } from "../../lib/project-title";
 import { type AIProposal, type AssistantMessage, type CalendarEvent, type CalendarSourceState, type CaptureProjectAction, type CaptureSuggestion, type ConfirmRequest, type ContextClaimItem, type ContextHistoryState, type ContextHistoryStep, type ContextInboxProposal, type ContextInboxTaskDraft, type DayPlanItem, type DurableContextItem, type Language, type NotificationState, type PACTAgentResult, type PACTAgentRunSummary, type PACTAgentSummary, type StandaloneSubjectItem, type ThemeMode } from "./types";
 import { copy } from "./copy";
+import { DEFAULT_THEME, THEME_STORAGE_KEY, applyThemePreference, migrateThemePreference } from "../../lib/theme-preference";
 import { mobileDesignV1Preview, mobileV1IsPlanPreviewRoute, views } from "./navigation";
 import { mobileMoreExitFocus, mobileMoreHeadingRevealDelta } from "../../lib/mobile-more-focus";
 import { useAttention } from "./hooks/use-attention";
@@ -154,8 +155,8 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     [settingsSaved, setSettingsSaved] = useState(false),
     [settingsSection, setSettingsSection] = useState("general"),
     [language, setLanguage] = useState<Language>("cs"),
-    [themeMode, setThemeMode] = useState<ThemeMode>("system"),
-    [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light"),
+    [themeMode, setThemeMode] = useState<ThemeMode>(DEFAULT_THEME),
+    [resolvedTheme, setResolvedTheme] = useState<ThemeMode>(DEFAULT_THEME),
     [themeReady, setThemeReady] = useState(false),
     [standalone, setStandalone] = useState(false),
     [badgeNow, setBadgeNow] = useState(() => Date.now()),
@@ -2230,27 +2231,17 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   }, []);
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem("ai-executive-theme");
-    if (savedTheme === "system" || savedTheme === "light" || savedTheme === "dark") {
-      setThemeMode(savedTheme);
-    }
+    const migrated = migrateThemePreference(() => localStorage);
+    setThemeMode(migrated);
+    setResolvedTheme(migrated);
+    applyThemePreference(migrated, document);
     setThemeReady(true);
   }, []);
 
   useEffect(() => {
     if (!themeReady) return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const applyTheme = () => {
-      const resolved = themeMode === "system" ? (media.matches ? "dark" : "light") : themeMode;
-      setResolvedTheme(resolved);
-      document.documentElement.dataset.theme = resolved;
-      document.documentElement.style.colorScheme = resolved;
-      document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
-        ?.setAttribute("content", resolved === "dark" ? "#1c1c1e" : "#ffffff");
-    };
-    applyTheme();
-    if (themeMode === "system") media.addEventListener("change", applyTheme);
-    return () => media.removeEventListener("change", applyTheme);
+    setResolvedTheme(themeMode);
+    applyThemePreference(themeMode, document);
   }, [themeMode, themeReady]);
 
   useEffect(() => {
@@ -2479,7 +2470,10 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   function saveTheme(nextTheme: ThemeMode) {
     setThemeReady(true);
     setThemeMode(nextTheme);
-    localStorage.setItem("ai-executive-theme", nextTheme);
+    setResolvedTheme(nextTheme);
+    applyThemePreference(nextTheme, document);
+    // The preference remains usable in this session if storage is unavailable.
+    try { localStorage.setItem(THEME_STORAGE_KEY, nextTheme); } catch { /* no persistence */ }
   }
 
   function selectWorkspace(workspaceId: string) {

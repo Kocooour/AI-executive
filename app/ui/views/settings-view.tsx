@@ -166,9 +166,8 @@ export function SettingsView({ app }: { app: LumiApp }) {
                     value={themeMode}
                     onChange={(event) => saveTheme(event.target.value as ThemeMode)}
                   >
-                    <option value="system">{tr("systemTheme")}</option>
+                    <option value="night">{tr("nightTheme")}</option>
                     <option value="light">{tr("lightTheme")}</option>
-                    <option value="dark">{tr("darkTheme")}</option>
                   </select>
                 </label>
                 <label>

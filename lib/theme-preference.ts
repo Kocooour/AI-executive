@@ -7,6 +7,11 @@ export const THEME_COLOR: Record<ThemeMode, string> = {
   light: "#FFFFFF",
 };
 
+export const THEME_MANIFEST: Record<ThemeMode, string> = {
+  night: "/manifest.webmanifest",
+  light: "/manifest-light.webmanifest",
+};
+
 export function normalizeThemePreference(saved: string | null | undefined): ThemeMode {
   return saved === "light" ? "light" : DEFAULT_THEME;
 }
@@ -33,6 +38,7 @@ export function applyThemePreference(theme: ThemeMode, doc: Document): void {
   doc.documentElement.dataset.theme = theme;
   doc.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
   doc.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", THEME_COLOR[theme]);
+  doc.querySelector<HTMLLinkElement>('link[rel="manifest"]')?.setAttribute("href", THEME_MANIFEST[theme]);
 }
 
 // Kept as standalone JS because this runs before React hydration. Only fixed
@@ -43,6 +49,7 @@ export const themeBootstrapScript = `
   (() => {
     const key = ${JSON.stringify(THEME_STORAGE_KEY)};
     const colors = ${JSON.stringify(THEME_COLOR)};
+    const manifests = ${JSON.stringify(THEME_MANIFEST)};
     let theme = ${JSON.stringify(DEFAULT_THEME)};
     try {
       const saved = localStorage.getItem(key);
@@ -54,5 +61,6 @@ export const themeBootstrapScript = `
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", colors[theme]);
+    document.querySelector('link[rel="manifest"]')?.setAttribute("href", manifests[theme]);
   })();
 `;

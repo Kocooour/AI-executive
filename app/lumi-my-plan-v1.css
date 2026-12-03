@@ -29,7 +29,7 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: var(--v1-surface-subtle);
-  color: var(--v1-neutral-stroke);
+  color: var(--v1-muted);
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -53,13 +53,8 @@
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-a"] { --v1-plan-area-color: var(--v1-area-extra-a); }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-b"] { --v1-plan-area-color: var(--v1-area-extra-b); }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-c"] { --v1-plan-area-color: var(--v1-area-extra-c); }
-html[data-theme="dark"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
-  background: color-mix(in srgb, var(--v1-plan-area-color) 82%, var(--v1-muted) 18%);
-}
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) .appShell[data-my-plan-preview="true"] .myPlanV1Area {
-    background: color-mix(in srgb, var(--v1-plan-area-color) 82%, var(--v1-muted) 18%);
-  }
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
+  background: var(--v1-plan-area-color);
 }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area > .taskRowList {
   display: grid;

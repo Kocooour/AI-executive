@@ -261,4 +261,4 @@ export interface AssistantMessage extends AIMessage {
   blocked?: string;
 }
 export type Language = "cs" | "en";
-export type ThemeMode = "system" | "light" | "dark";
+export type { ThemeMode } from "../../lib/theme-preference";

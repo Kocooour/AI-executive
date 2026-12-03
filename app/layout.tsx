@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { DEFAULT_THEME, THEME_COLOR, themeBootstrapScript } from "../lib/theme-preference";
 import "./globals.css";
 // Runtime uses the same generated tokens as the design-system previews.
 import "../docs/design-system/tokens.css";
@@ -51,19 +52,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#ffffff",
+  themeColor: THEME_COLOR[DEFAULT_THEME],
 };
-
-const themeBootstrap = `
-  try {
-    const saved = localStorage.getItem("ai-executive-theme") || "system";
-    const dark = saved === "dark" || (saved === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    const resolved = dark ? "dark" : "light";
-    document.documentElement.dataset.theme = resolved;
-    document.documentElement.style.colorScheme = resolved;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1c1c1e" : "#ffffff");
-  } catch {}
-`;
 
 const clientErrorBootstrap = `
   (() => {
@@ -101,11 +91,12 @@ const clientErrorBootstrap = `
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="cs" suppressHydrationWarning>
+    <html lang="cs" data-theme={DEFAULT_THEME} suppressHydrationWarning>
+      <head>
+        {/* Parser-blocking: apply the stored preference before the body is painted. */}
+        <script id="theme-bootstrap" dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
+      </head>
       <body>
-        <Script id="theme-bootstrap" strategy="beforeInteractive">
-          {themeBootstrap}
-        </Script>
         <Script id="client-error-bootstrap" strategy="beforeInteractive">
           {clientErrorBootstrap}
         </Script>
