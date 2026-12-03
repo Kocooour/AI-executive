@@ -4,6 +4,8 @@
 
 ## Společná grafika
 
+> **Od 3. 12. 2026 je výchozím motivem Design v2 „Noc“** ([rozhodnutí](../decisions/2026-12-03-design-v2-noc.md), [cílové tokeny](../design-system/lumi-v2-noc-target-tokens.json)). Plochy, hexadecimální barvy a „tmavé názvy“ v této kapitole a v akceptaci níže platí pro **světlý motiv** a jako referenční základ významů; v Noci mají přednost v2 hodnoty. Písmo SF Pro / systémové je v obou motivech nahrazeno Figtree (lokálně hostované). Tvary, stavy, rozsahy, Oblasti a Návrh Lumi platí v obou motivech.
+
 - Bílé plochy, jemná pastelová výplň skupin, střídmé zaoblení a stíny, minimum rámů. Výrazné tmavé názvy úkolů a projektů, sekundární text stále čitelný. Písmo SF Pro / systémové, H1 přibližně 32 px, sekce 20 px, **úkol i projekt 16–17 px se shodnou tučností 650**, podrobnosti 13–14 px. Dotykové cíle nejméně 44 × 44 px.
 - **Rozsahy v navigaci:** **Vše** fialová **#8B5CF6**, **Osobní** zelená **#16A34A**, **Sdílené** modrá **#2563EB**. Vše znamená opravdu **veškerý obsah s platným oprávněním ke čtení** napříč Osobním a Sdíleným, nikoli jen přidělené úkoly. **Můj plán** zůstává úvodní osobní pracovní obrazovkou (vlastní soukromé + mně přidělené sdílené úkoly) s identitou Lumi, **není další hodnotou globálního filtru** ani třetím prostorem či zápisovým cílem; barva nikdy nepřidává práva.
 - **Oblasti ve skupinách:** osobní jemná zelená **#DCFCE7**, práce jemná modrá **#DBEAFE**, rodina jemná růžová **#FCE7F3**. Jiné Oblasti mají konzistentně jemné pozadí. Barva Oblasti **nikdy** nerozhoduje o barvě dokončovací ikony.
