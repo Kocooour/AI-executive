@@ -2,7 +2,7 @@
 
 > **Závazný cílový design: Lumi Design v1.0, schváleno 4. 11. 2026.** Referenční pravidla určují [UX-UI.md](../UX-UI.md#lumi-design-v10--závazné-grafické-principy-schváleno-2026-11-04), [PRODUCT.md](../PRODUCT.md#lumi-fr-013) a [textový návrh obrazovek](../proposals/2026-11-jednoduche-obrazovky.md). Vizuální kontrakt je **cílový**, nikoli již implementovaný. Staré popisy pracovních/rodinných *prostorů* a mobilního kořenového menu jsou **nahrazené** novějšími rozhodnutími.
 
-> **Vizuální styl Lumi Design v2 „Noc“, schváleno 3. 12. 2026** ([rozhodnutí](../decisions/2026-12-03-design-v2-noc.md)): tmavá vizuální vrstva nad v1.0. Struktura, navigace, rozsahy, Oblasti, stavové ikony a Návrh Lumi zůstávají podle v1.0; mění se plochy, barvy v Noci, písmo (Figtree, lokálně hostované) a výchozí motiv (Noc vždy, světlý motiv volbou v Nastavení). Bod „Vizuální styl“ v1.0 a typografie „SF Pro / systémové fonty“ níže tím jsou nahrazené; ostatní invarianty platí. Cíl, nikoli runtime.
+> **Vizuální styl Lumi Design v2 „Noc“, schváleno 3. 12. 2026** ([rozhodnutí](../decisions/2026-12-03-design-v2-noc.md)): tmavá vizuální vrstva nad v1.0. Struktura, navigace, rozsahy, Oblasti, stavové ikony a Návrh Lumi zůstávají podle v1.0; mění se plochy, barvy v Noci, písmo (Figtree, lokálně hostované) a výchozí motiv (Noc vždy, světlý motiv volbou v Nastavení). Bod „Vizuální styl“ v1.0 a typografie „SF Pro / systémové fonty“ níže tím jsou nahrazené; **hexadecimální barvy rozsahů, Oblastí a stavů níže jsou hodnotami světlého motivu a referenčním základem významů, v Noci mají přednost v2 tokeny**. Ostatní invarianty platí v obou motivech. Cíl, nikoli runtime.
 
 ## Zdroj pravdy, verze a implementační hranice
 
@@ -15,11 +15,11 @@
 
 ## Rozsahy, Oblasti a význam barev
 
-V produktu jsou **jen dva datové prostory Osobní a Sdílený**. Jeden **globální čtecí přepínač celé aplikace Vše / Osobní / Sdílené** má tři sémantické barvy: **Vše fialová `#8B5CF6`**, **Osobní zelená `#16A34A`**, **Sdílené modrá `#2563EB`**. Vše znamená všechna data autorizovaná serverem, včetně nepřidělené sdílené práce, **ne** starší interní pohled `my-plan`. Volba čtecího rozsahu není zápisovou pravomocí.
+V produktu jsou **jen dva datové prostory Osobní a Sdílený**. Jeden **globální čtecí přepínač celé aplikace Vše / Osobní / Sdílené** má tři sémantické barvy: **Vše fialová `#8B5CF6`**, **Osobní zelená `#16A34A`**, **Sdílené modrá `#2563EB`** (světlý motiv / reference; Noc `#A78BFA`, `#4ADE80`, `#60A5FA`). Vše znamená všechna data autorizovaná serverem, včetně nepřidělené sdílené práce, **ne** starší interní pohled `my-plan`. Volba čtecího rozsahu není zápisovou pravomocí.
 
 **Můj plán** je výchozí osobní denní obrazovka, **nikoli čtvrtý scope ani třetí prostor**; i při zvoleném Vše ukazuje jen moje soukromé a mně přidělené aktivní sdílené úkoly. Oblasti jsou organizační štítky a zároveň jediná kanonická hranice sdílení projektů a úkolů; oprávnění při čtení i zápisu vynucuje server.
 
-V Mém plánu i Projektech se položky seskupují podle Oblasti do **jemně podbarvených bloků bez viditelných nadpisů oblastí/prostorů a bez opakovaných štítků**. Schválené ilustrační odstíny: osobní `#DCFCE7` (zelená), práce `#DBEAFE` (modrá), rodina `#FCE7F3` (růžová). Název Oblasti je stále přístupný čtečce a viditelný v detailu či před sdílením; zabarvení **nemůže** nahradit vysvětlení, kdo bude data číst.
+V Mém plánu i Projektech se položky seskupují podle Oblasti do **jemně podbarvených bloků bez viditelných nadpisů oblastí/prostorů a bez opakovaných štítků**. Schválené ilustrační odstíny světlého motivu: osobní `#DCFCE7` (zelená), práce `#DBEAFE` (modrá), rodina `#FCE7F3` (růžová); Noc používá průsvitné `areaGroupNight` z [v2 tokenů](lumi-v2-noc-target-tokens.json). Název Oblasti je stále přístupný čtečce a viditelný v detailu či před sdílením; zabarvení **nemůže** nahradit vysvětlení, kdo bude data číst.
 
 ## Stavové ikony (nezávislé na barvě rozsahu a Oblasti)
 
@@ -41,6 +41,6 @@ V Mém plánu i Projektech se položky seskupují podle Oblasti do **jemně podb
 
 ## Text, přístupnost a aktualizace
 
-SF Pro / systémové fonty; nadpisy úkolů i projektů orientačně **16–17 px, váha 650**; zbytek metadata střídmě. Všechny cíle pro dotyk nejméně **44 × 44 px** a přístupné pro klávesnici a VoiceOver. Kontrast běžného textu alespoň **4,5:1**, důležitých netextových kontur **3:1** vůči příslušnému podkladu, včetně pastelových skupin a tmavého režimu. Referenční oranžová `#F59E0B` a některé tlumené šedé samy o sobě nemusejí vyhovět jako tenký tah na bílém/pastelovém podkladu: použít kontrastnější sémantický odstín a ověřit testem, **zachovat ale stejné červené/oranžové/šedé významy a obrysový/zaškrtnutý tvar**.
+Světlý motiv v1: SF Pro / systémové fonty (v2 „Noc“ i světlý motiv po UI-T2: Figtree, lokálně hostované); nadpisy úkolů i projektů orientačně **16–17 px, váha 650**; zbytek metadata střídmě. Všechny cíle pro dotyk nejméně **44 × 44 px** a přístupné pro klávesnici a VoiceOver. Kontrast běžného textu alespoň **4,5:1**, důležitých netextových kontur **3:1** vůči příslušnému podkladu, včetně pastelových skupin a tmavého režimu. Referenční oranžová `#F59E0B` a některé tlumené šedé samy o sobě nemusejí vyhovět jako tenký tah na bílém/pastelovém podkladu: použít kontrastnější sémantický odstín a ověřit testem, **zachovat ale stejné červené/oranžové/šedé významy a obrysový/zaškrtnutý tvar**.
 
 Přístupné `Proč?` uvádí příčinu pozornosti, zdroj a čerstvost; offline, konflikt, revokace a pending se nikdy neskrývají jen kvůli čistému vzhledu. Vytváření/přesun do sdílené Oblasti musí ukázat výslovný rozsah zveřejnění a vyžaduje potvrzení. Přepínač rozsahu a lokální cache samy nejsou serverovou autorizací. **Aktualizace design systému nezapíná cílový R3 backend ani produkční cutover.**

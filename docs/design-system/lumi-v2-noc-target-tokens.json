@@ -1,6 +1,6 @@
 {
   "name": "Lumi Design v2 „Noc“",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "approvedOn": "2026-12-03",
   "status": "approved-target-not-runtime",
   "extends": "lumi-v1-target-tokens.json",
@@ -17,7 +17,16 @@
       "light"
     ],
     "themeToggle": "settings-only",
-    "lightThemeColors": "lumi-v1-target-tokens.json"
+    "lightThemeColors": "lumi-v1-target-tokens.json",
+    "precedence": "In the night theme, v2 values override every v1 colour, surface and typography value; v1 hex values apply to the light theme and as the semantic reference. v1 meaning invariants apply to both themes.",
+    "storedPreferenceMigration": {
+      "missing": "night",
+      "system": "night",
+      "dark": "night",
+      "light": "light (kept)",
+      "unknown": "night",
+      "note": "The previous 'Podle systému' option is removed; an explicit light choice survives upgrade and reload."
+    }
   },
   "color": {
     "surface": {
@@ -31,8 +40,11 @@
       },
       "glow": {
         "color": "rgba(232,190,255,0.20)",
+        "role": "decorative",
         "position": "bottom-right",
-        "maxPerScreen": 1
+        "maxPerScreen": 1,
+        "maxAlphaUnderFunctionalContent": 0.12,
+        "rule": "Peak 0.20 only in decorative empty space over the darker gradient stops; behind text, rows, Area blocks and controls the effective glow alpha must be at most 0.12 and the glow never sits over the top gradient stop."
       },
       "appBackground": "#140A2A",
       "surface": "#1D1039",
@@ -82,9 +94,10 @@
       "meaning": "outline only; empty, never checkmark"
     },
     "completed": {
-      "fill": "#94A3B8",
+      "fill": "#A8B3C4",
       "checkmark": "#1A0C3A",
-      "text": "#94A3B8"
+      "text": "#A8B3C4",
+      "note": "Raised from v1 #94A3B8: #94A3B8 measures about 4.0:1 on a 0.20 glow + area tint; #A8B3C4 keeps at least 4.5:1 on every functional background in accessibility.contrastBackgrounds while staying clearly muted against textPrimary."
     },
     "action": {
       "accent": "#8C7BFF",
@@ -184,6 +197,40 @@
     "nonTextContrast": 3,
     "verifyOnAreaGroups": true,
     "verifyBothThemes": true,
-    "doNotConveyMeaningOnlyByColor": true
+    "doNotConveyMeaningOnlyByColor": true,
+    "contrastBackgrounds": {
+      "method": "sRGB alpha compositing of the real stack; acceptance tests sample rendered pixels behind each text and functional contour, not only appBackground",
+      "bases": [
+        "#2B1263",
+        "#1A0C3A",
+        "#140A2A",
+        "surface",
+        "surfaceRaised"
+      ],
+      "optionalLayers": [
+        "glow at maxAlphaUnderFunctionalContent (only over #1A0C3A and #140A2A)",
+        "any areaGroupNight tint",
+        "surfaceGlass",
+        "proposal.surfaceGradient (directly on a base, optionally over the allowed glow; never stacked on an Area tint or surfaceGlass)"
+      ],
+      "worstCaseApprox": "RGB(63,61,94)"
+    },
+    "functionalContours": [
+      "attention strokes",
+      "neutralStrokeNight",
+      "completed fill",
+      "focusRing",
+      "proposal border",
+      "selected read-scope indicator",
+      "form-control borders where the border alone identifies the control (use neutralStrokeNight)"
+    ],
+    "decorativeContours": [
+      "line",
+      "lineStrong",
+      "rainbow borders",
+      "neonTopLine",
+      "glow"
+    ],
+    "decorativeRule": "Decorative contours never carry state, scope or permission alone and are exempt from the 3:1 minimum; functional contours must meet 3:1 on every contrastBackgrounds composite."
   }
 }
