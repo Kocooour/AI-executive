@@ -224,7 +224,7 @@ function sandbox(scenario) {
   writeFileSync(path.join(state, "head"), oldSha);
   writeFileSync(path.join(state, "events"), "");
   for (const command of ["id", "stat", "du", "df", "getent", "chgrp", "sleep",
-    "systemctl", "git", "pnpm", "runuser", "cp", "curl"]) {
+    "systemctl", "git", "pnpm", "runuser", "cp", "curl", "tailscale"]) {
     // GitHub contents files are mode 0644, so use an executable disposable shim.
     writeFileSync(path.join(bin, command),
       '#!/bin/sh\nLUMI_TEST_COMMAND=' + command + ' exec ' +
@@ -1341,3 +1341,27 @@ test("F-1: previous personal-v1 env without deadline flag fails before stop", {t
     assert.deepEqual(result.backups,[]);
   }finally{f.cleanup();}
 });
+
+test("HTTPS verification uses the machine's own Tailscale name, never a hard-coded host", {timeout:60000},()=>{
+  const f=sandbox("tailscalename");
+  try{
+    const result=f.execute();
+    assert.equal(result.status,0,result.output);
+    const urls=readFileSync(path.join(f.root,"state/https-urls"),"utf8").trim().split("\n");
+    assert.ok(urls.length>=3);
+    for(const url of urls) assert.match(url,/^https:\/\/lumi-test\.example\.ts\.net:8443\//);
+  }finally{f.cleanup();}
+});
+
+for(const scenario of ["tailscaleunavailable","tailscaleinvalid"])
+  test("unresolvable Tailscale HTTPS origin fails before stop: "+scenario, {timeout:60000},()=>{
+    const f=sandbox(scenario);
+    try{
+      const result=f.execute();
+      assert.notEqual(result.status,0);
+      assert.match(result.output,/nelze zjistit Tailscale HTTPS adresu/);
+      assert.equal(result.service,"active");
+      assert.equal(result.events.includes("stop"),false);
+      assert.deepEqual(result.backups,[]);
+    }finally{f.cleanup();}
+  });

@@ -9,7 +9,10 @@ DATA=/var/lib/ai-executive
 ENVFILE=/etc/ai-executive/ai-executive.env
 BACKUP_DIR=/var/backups/ai-executive
 SERVICE=ai-executive
-HTTPS_BASE=https://vm13861.tail412944.ts.net:8443
+# The public tailnet HTTPS origin is derived from this machine's own Tailscale
+# identity at preflight, never hard-coded in the public repository.
+HTTPS_PORT=8443
+HTTPS_BASE=""
 TARGET="${1:-}"
 RECOVERY_MODE=0
 PREV=""
@@ -121,6 +124,23 @@ fix_build_permissions() {
   runuser -u ai-executive -- test -r "$APP/.next/BUILD_ID"
   runuser -u ai-executive -- test -x "$APP/.next/server"
   runuser -u ai-executive -- test -r "$APP/node_modules/next/dist/bin/next"
+}
+
+# Resolve before any service, repository or data change; fail closed.
+resolve_https_base() {
+  local name
+  name="$(tailscale status --json 2>/dev/null | /usr/bin/node -e '
+let raw="";process.stdin.setEncoding("utf8");
+process.stdin.on("data",chunk=>{raw+=chunk;}).on("end",()=>{
+  try{
+    const name=String(JSON.parse(raw)?.Self?.DNSName??"").replace(/[.]$/,"");
+    const label="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+    if(name.length>253||!new RegExp("^"+label+"(?:[.]"+label+")+[.]ts[.]net$").test(name))process.exit(1);
+    process.stdout.write(name);
+  }catch{process.exit(1);}
+});')" || return 1
+  [ -n "$name" ] || return 1
+  HTTPS_BASE="https://$name:$HTTPS_PORT"
 }
 
 http_code() { curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "$1"; }
@@ -505,6 +525,7 @@ test ! -L "$DATA" && test ! -L "$ENVFILE" || die "necekany symlink"
 test -z "$(find "$DATA" -type l -print -quit)" || die "symlink v datech"
 test -d "$BACKUP_DIR" && test ! -L "$BACKUP_DIR" || die "chybi adresar zaloh"
 test "$(stat -c %u "$BACKUP_DIR")" = 0 || die "zaloha neni pod rootem"
+resolve_https_base || die "nelze zjistit Tailscale HTTPS adresu"
 
 cd "$APP"
 test "$(git branch --show-current)" = main || die "produkce neni na main"

@@ -14,6 +14,12 @@ TARGET_SHA=<reviewed-40-character-main-sha>
 sudo bash -c 'set -Eeuo pipefail; cd /opt/ai-executive; target="$1"; [[ "$target" =~ ^[0-9a-f]{40}$ ]]; git fetch --no-tags origin main; test "$(git rev-parse FETCH_HEAD)" = "$target"; git show "$target:deployment/deploy-safe.sh" | bash -s -- "$target"' _ "$TARGET_SHA"
 ```
 
+The public HTTPS check uses the server's own Tailscale name: before any
+service, repository or data change the script reads `tailscale status --json`
+and checks `https://<Self.DNSName>:8443`. If the name cannot be read or is not
+a `*.ts.net` name, the deployment stops with the service unchanged. No host
+name is stored in this public repository.
+
 The launcher first checks that `origin/main` matches the **exact SHA**. The
 pinned script then performs its normal root-owned deployment lock, clean/main
 worktree and ancestry checks, consistent backup, stop/build, first-time owner
@@ -273,7 +279,7 @@ Before approving a release, inspect the effective **root-owned service
 environment** (locate its EnvironmentFile via `sudo systemctl cat ai-executive`).
 Confirm that `AI_EXECUTIVE_ALLOWED_ORIGINS` contains the exact public
 scheme, host and optional port used by the browser, e.g.
-`https://vm13861.tail412944.ts.net`, comma-separated if multiple origins
+`https://<server>.<tailnet>.ts.net`, comma-separated if multiple origins
 are intentionally supported. Do not use `*`, URL prefixes or paths, and
 do not base the decision on `X-Forwarded-Host` or other forwarded headers.
 Check the setting without printing unrelated secrets from the environment.
