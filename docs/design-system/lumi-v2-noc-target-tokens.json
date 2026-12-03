@@ -1,6 +1,6 @@
 {
   "name": "Lumi Design v2 „Noc“",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "approvedOn": "2026-12-03",
   "status": "approved-target-not-runtime",
   "extends": "lumi-v1-target-tokens.json",
@@ -94,10 +94,10 @@
       "meaning": "outline only; empty, never checkmark"
     },
     "completed": {
-      "fill": "#A8B3C4",
+      "fill": "#B3AAD2",
       "checkmark": "#1A0C3A",
-      "text": "#A8B3C4",
-      "note": "Raised from v1 #94A3B8: #94A3B8 measures about 4.0:1 on a 0.20 glow + area tint; #A8B3C4 keeps at least 4.5:1 on every functional background in accessibility.contrastBackgrounds while staying clearly muted against textPrimary."
+      "text": "#B3AAD2",
+      "note": "Owner decision 2026-12-03: muted lavender derived from textSecondary, replacing v1 #94A3B8. Normal text, so 4.5:1 applies: min about 4.72:1 over every accessibility.contrastBackgrounds composite (owner check 4.69:1 at glow 0.20 + personal Area tint over #140A2A)."
     },
     "action": {
       "accent": "#8C7BFF",
@@ -116,7 +116,12 @@
       "label": "Návrh Lumi",
       "icon": "sparkle-four-point",
       "cta": "Posoudit",
-      "requiresApproval": true
+      "requiresApproval": true,
+      "sparkleAlsoUsedFor": [
+        "Lumi logo",
+        "Lumi Chat button"
+      ],
+      "distinguishedBy": "dashed purple surface + explicit label 'Návrh Lumi' + 'Posoudit' (the spark alone no longer identifies a proposal; owner decision 2026-12-03, changes 2026-11-05)"
     },
     "rainbow": {
       "text": [
@@ -135,7 +140,22 @@
       "borderUsage": [
         "home attention cards",
         "floating sheets (detail on phone, approval)"
-      ]
+      ],
+      "textLight": [
+        "#0E7490",
+        "#4F46E5",
+        "#7C3AED",
+        "#C026D3"
+      ],
+      "textLightNote": "Light-theme variant of the title accent line; the night stops are not legible on white. Min about 3.86:1 along the whole gradient on #FFFFFF, #F8FAFC, the v1 Area pastels and the v1 proposal surface.",
+      "textContrast": {
+        "category": "large title text only (owner decision 2026-12-03)",
+        "minRatio": 3,
+        "measuredAlong": "whole gradient length (sRGB interpolation between stops), every allowed composited background, both themes",
+        "nightMinApprox": 3.04,
+        "nightMinAt": "#A66BFF stop on the worst Area/glass composite; about 3.6:1 on title bases incl. glow and glass",
+        "lightMinApprox": 3.86
+      }
     },
     "status": {
       "danger": "#FF8FA3",
@@ -159,7 +179,8 @@
       "weight": 400,
       "fill": "rainbow.text",
       "optional": true,
-      "onlyWithRealData": true
+      "onlyWithRealData": true,
+      "fontCheck": "Source Serif 4 is the only exception to Figtree; acceptance verifies the self-hosted face actually loaded (document.fonts / resource entry), not just computed font-family"
     },
     "taskAndProjectTitle": {
       "sizePx": 17,
@@ -194,6 +215,12 @@
   },
   "accessibility": {
     "normalTextContrast": 4.5,
+    "largeTextContrast": {
+      "minRatio": 3,
+      "minSizePxRegular": 24,
+      "minSizePxBold": 18.67,
+      "scope": "large titles only, owner decision 2026-12-03; normal text including completed items stays at 4.5:1; functional non-text contours stay at 3:1"
+    },
     "nonTextContrast": 3,
     "verifyOnAreaGroups": true,
     "verifyBothThemes": true,
