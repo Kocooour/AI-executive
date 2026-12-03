@@ -14,9 +14,24 @@ type Theme = keyof typeof colors;
 
 async function expectTheme(page: Page, theme: Theme) {
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", colors[theme]);
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", manifests[theme]);
   expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(theme);
+}
+
+async function openSettings(page: Page, width: number) {
+  await page.goto("/?view=MyPlanPreview&scope=personal");
+  await expect(page.getByTestId("target-my-plan")).toBeVisible();
+  if (width === 390) {
+    await page.locator('.mobileNav [data-nav-tab="More"]').click();
+    await page.locator('.mobileMore [data-nav-view="Settings"]').click();
+  } else {
+    await page.locator('.sidebarActions [data-nav-system="Settings"]').click();
+  }
+  await expect(page.locator(".settingsPanel")).toBeVisible();
+  await expect(page.getByLabel("Vzhled", { exact: true })).toBeVisible();
 }
 
 for (const width of [390, 1280]) {
@@ -48,7 +63,7 @@ for (const width of [390, 1280]) {
 
   test("Settings selection persists in shell and a fresh context at " + width + "px", async ({ page, browser, baseURL }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/?view=Settings");
+    await openSettings(page, width);
     const appearance = page.getByLabel("Vzhled", { exact: true });
     await expect(appearance).toBeVisible();
     expect(await appearance.locator("option").evaluateAll((options) =>
@@ -68,7 +83,7 @@ for (const width of [390, 1280]) {
       colorScheme: "dark", viewport: { width, height: 844 } });
     try {
       const reopened = await restarted.newPage();
-      await reopened.goto("/?view=Settings");
+      await openSettings(reopened, width);
       await expect(reopened.getByLabel("Vzhled", { exact: true })).toHaveValue("light");
       await expectTheme(reopened, "light");
       const nightManifest = await reopened.request.get(manifests.night);
@@ -205,13 +220,18 @@ for (const width of [390, 1280]) {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("target-detail")).toHaveCount(0);
 
-      await page.goto("/?view=Settings");
+      await openSettings(page, width);
       const appearance = page.getByLabel("Vzhled", { exact: true });
       await expect(appearance).toBeVisible();
       await expect(page.locator(".settingsPanel")).toHaveCSS("font-family", /^Figtree/);
       await page.mouse.move(0, 0);
       await page.screenshot({path: testInfo.outputPath("settings-" + theme + "-" + width + ".png"), animations: "disabled"});
-      witnesses.push(await renderedContrast(page, page.locator(".settingsPanel section:not([hidden]) h2"), 4.5, "text"));
+      const headings = page.locator(".settingsPanel section:not([hidden]) h2:visible");
+      const headingCount = await headings.count();
+      expect(headingCount).toBeGreaterThanOrEqual(2);
+      for (let i = 0; i < headingCount; i++) {
+        witnesses.push(await renderedContrast(page, headings.nth(i), 4.5, "text"));
+      }
       witnesses.push(await renderedContrast(page, appearance, 3, "border"));
       await testInfo.attach("rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
       expect(witnesses.filter(w => w.minimum < w.required)).toEqual([]);
@@ -251,9 +271,13 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
       background-clip:text;-webkit-background-clip:text;color:transparent}
     #edge {width:100px;height:60px;border:4px solid #aaa;background:#fff;margin:12px}
     #missing {width:100px;height:60px;border:0;margin:12px}
+    #outside-bad {width:100px;height:60px;border:4px solid #fff;background:#000;margin:12px}
+    #inside-bad {width:100px;height:60px;border:4px solid #000;background:#000;margin:12px}
+    #both-good {width:100px;height:60px;border:4px solid #000;background:#fff;margin:12px}
   </style>
   <p id="good">Readable</p><p id="bad">Unreadable</p>
-  <p id="gradient">Text   gradient</p><div id="edge"></div><div id="missing"></div>`);
+  <p id="gradient">Text   gradient</p><div id="edge"></div><div id="missing"></div>
+  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div>`);
   const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
   const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
   const edge=await renderedContrast(page,page.locator("#edge"),3,"border");
@@ -261,6 +285,17 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect(good.minimum).toBeGreaterThan(20);
   expect(bad.minimum).toBeLessThan(4.5);
   expect(edge.minimum).toBeLessThan(3);
+  const outsideBad=await renderedContrast(page,page.locator("#outside-bad"),3,"border");
+  const insideBad=await renderedContrast(page,page.locator("#inside-bad"),3,"border");
+  const bothGood=await renderedContrast(page,page.locator("#both-good"),3,"border");
+  expect(outsideBad.insideMinimum).toBeGreaterThan(20);
+  expect(outsideBad.outsideMinimum).toBe(1);
+  expect(outsideBad.minimum).toBe(1);
+  expect(insideBad.insideMinimum).toBe(1);
+  expect(insideBad.outsideMinimum).toBeGreaterThan(20);
+  expect(insideBad.minimum).toBe(1);
+  expect(bothGood.minimum).toBeGreaterThan(20);
+  for(const witness of [outsideBad,insideBad,bothGood]) expect(witness.sideCounts.every(n=>n>0)).toBe(true);
   expect(gradient.gradientPixels).toBeGreaterThanOrEqual(gradient.width);
   expect(gradient.gradientMinimum).not.toBeNull();
   expect(gradient.minimum).toBeLessThan(3);

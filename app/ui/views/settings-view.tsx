@@ -163,6 +163,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 <label>
                   {tr("appearance")}
                   <select
+                    aria-label={tr("appearance")}
                     value={themeMode}
                     onChange={(event) => saveTheme(event.target.value as ThemeMode)}
                   >

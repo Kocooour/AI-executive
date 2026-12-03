@@ -32,7 +32,6 @@ export const metadata: Metadata = {
   title: "Lumi",
   description: "A proactive personal AI Executive for tasks, projects and context.",
   applicationName: "Lumi",
-  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     title: "Lumi",
@@ -53,7 +52,6 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: THEME_COLOR[DEFAULT_THEME],
 };
 
 const clientErrorBootstrap = `
@@ -94,6 +92,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="cs" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <head>
+        {/* Theme metadata is owned by this layout, not Next metadata reconciliation. */}
+        <meta name="theme-color" content={THEME_COLOR[DEFAULT_THEME]} suppressHydrationWarning />
+        <link rel="manifest" href="/manifest.webmanifest" suppressHydrationWarning />
         <link rel="preload" href="/fonts/v2/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         <link rel="preload" href="/fonts/v2/figtree-latin-ext-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         {/* Parser-blocking: apply the stored preference before the body is painted. */}
