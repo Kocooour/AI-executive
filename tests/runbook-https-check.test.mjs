@@ -17,6 +17,14 @@ function block(label) {
 const step8 = block("HTTPS CHECK");
 const step9 = block("ROLLBACK HTTPS AND INTEGRITY CHECK");
 
+// The runbook targets the production system Node. Actions uses setup-node
+// outside /usr/bin. Adapt only that executable in the synthetic harness.
+function executableSnippet(snippet) {
+  const command = "/usr/bin/node -e";
+  assert.equal(snippet.split(command).length, 2);
+  return snippet.replace(command, '"$RUNBOOK_TEST_NODE" -e');
+}
+
 test("runbook resolvers exactly match the reviewed deployment resolver", () => {
   const resolver = /^resolve_https_base\(\) \{\n[\s\S]*?^\}$/m;
   assert.ok(deploy.match(resolver));
@@ -47,7 +55,7 @@ for (const scenario of ["valid", "malformed", "nonzero", "timeout", "curl-failur
         "exit 0",
       ].join("\n") + "\n", { mode: 0o700 });
       const common = [
-        'code() { echo "HTTPS_REQUEST" >&2; case "$1" in https://lumi.example.ts.net:8443/api/store) echo 401;; https://lumi.example.ts.net:8443/api/auth/status|https://lumi.example.ts.net:8443/) echo 200;; *) return 99;; esac; [ "$SCENARIO" != curl-failure ]; }',
+        'code() { printf "%s\\n" "$1" >> "$FIXTURE/requests"; case "$1" in https://lumi.example.ts.net:8443/api/store) echo 401;; https://lumi.example.ts.net:8443/api/auth/status|https://lumi.example.ts.net:8443/) echo 200;; *) return 99;; esac; [ "$SCENARIO" != curl-failure ]; }',
         'runuser() { echo "INTEGRITY_CHECK"; }',
         'cmp_tables() { echo "COUNTS_CHECK"; }',
         'OLD_USER=synthetic OLD_DIR=/unused OLD_DATA=/unused BK="$FIXTURE" VOLATILE="" IGNORED=""',
@@ -56,17 +64,24 @@ for (const scenario of ["valid", "malformed", "nonzero", "timeout", "curl-failur
         "set -uo pipefail", common, "FAILS=0",
         'want() { if [ "$2" != "$3" ]; then FAILS=$((FAILS+1)); fi; }',
         'chk() { shift; if ! "$@"; then FAILS=$((FAILS+1)); fi; }',
-        step8, 'echo "LOCAL_INTEGRITY_REACHED"', '[ "$FAILS" -eq 0 ]',
+        executableSnippet(step8), 'echo "LOCAL_INTEGRITY_REACHED"', '[ "$FAILS" -eq 0 ]',
       ].join("\n");
-      const harness9 = ["set -euo pipefail", common, step9].join("\n");
-      const env = { ...process.env, PATH: cwd + ":" + process.env.PATH, SCENARIO: scenario, FIXTURE: cwd };
+      const harness9 = ["set -euo pipefail", common, executableSnippet(step9)].join("\n");
+      const env = { ...process.env, PATH: cwd + ":" + process.env.PATH, SCENARIO: scenario, FIXTURE: cwd, RUNBOOK_TEST_NODE: process.execPath };
       for (const [idx, harness] of [harness8, harness9].entries()) {
+        writeFileSync(join(cwd, "requests"), "");
         const run = spawnSync("bash", ["-c", harness], { env, encoding: "utf8", timeout: 5000 });
         assert.ifError(run.error);
         assert.equal(run.signal, null);
         const output = run.stdout + run.stderr;
         const expected = scenario === "valid" ? 0 : 1;
         assert.equal(run.status, expected, output);
+        assert.doesNotMatch(output, /No such file or directory|command not found/);
+        const requests = readFileSync(join(cwd, "requests"), "utf8").trim().split("\n").filter(Boolean);
+        const expectedRequests = ["valid", "curl-failure"].includes(scenario)
+          ? ["https://lumi.example.ts.net:8443/api/store", ...(idx === 0 ? ["https://lumi.example.ts.net:8443/api/auth/status", "https://lumi.example.ts.net:8443/"] : [])]
+          : [];
+        assert.deepEqual(requests, expectedRequests);
         if (idx === 0) assert.match(output, /LOCAL_INTEGRITY_REACHED/);
         else {
           assert.match(output, /INTEGRITY_CHECK/);
