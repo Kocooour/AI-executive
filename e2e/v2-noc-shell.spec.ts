@@ -142,6 +142,9 @@ for (const width of [390, 1280]) {
       await expect(task).toBeVisible();
       const accent = page.getByTestId("v2-plan-title-accent");
       await expect(accent).toBeVisible();
+      const todayCount = Number(await today.locator(".stagingMyPlanCount").textContent());
+      expect(todayCount).toBeGreaterThan(0);
+      await expect(accent).toHaveText("Dnes a dřívější: " + new Intl.NumberFormat("cs-CZ").format(todayCount));
       await expect(accent).toHaveCSS("font-family", /^["']?Source Serif 4/);
       expect(parseFloat(await accent.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
       const serif = await page.evaluate(async () => {
@@ -156,7 +159,7 @@ for (const width of [390, 1280]) {
       for (const path of fontAssets.filter(path => path.includes("source-serif-4"))) expect(serif.paths).toContain(path);
 
       const switcher = page.getByTestId("target-scope-switcher");
-      for (const scope of ["all", "shared", "personal"]) {
+      for (const scope of ["all", "shared", "personal"] as const) {
         const radio = switcher.locator('[data-scope-option="' + scope + '"]');
         await radio.click();
         await expect(radio).toHaveAttribute("aria-checked", "true");
