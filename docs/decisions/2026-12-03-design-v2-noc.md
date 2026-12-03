@@ -42,11 +42,11 @@ Duhový přechod se nikdy nepoužívá jako výplň plochy ani tlačítka a v te
 ## Další rozhodnutí vlastníka 3. 12. 2026 ([komentář v PR](https://github.com/Kocooour/AI-executive/pull/522#issuecomment-7375656124))
 
 - **Migrace motivu potvrzena:** uložené `system` a `dark` → Noc, výslovný Světlý zůstává, volba „Podle systému“ v Nastavení zaniká.
-- **A2 — Dnes a seznam úkolů v Kalendáři sledují globální filtr Vše / Osobní / Sdílené.** Při Vše zahrnují i oprávněné cizí a nepřidělené sdílené úkoly s uvedeným řešitelem. **Jediným osobním pohledem zůstává Můj plán.**
+- **A2 — Dnes a seznam úkolů v Kalendáři sledují globální filtr Vše / Osobní / Sdílené.** Při Vše zahrnují i oprávněné cizí a nepřidělené sdílené úkoly s uvedeným řešitelem. **Jediným osobním pohledem zůstává Můj plán.** Cizí a nepřidělené sdílené úkoly se do dne řadí **jen podle společného termínu** (Kalendář: den termínu; Dnes: termín dnes nebo po termínu; bez termínu k žádnému dni); vlastní práce podle mého Kdy a přijatých bloků. Osobní Kdy, přijatý blok, priorita ani attention stav jiného člena nikdy neovlivní členství, pořadí ani počty (rozhodnutí vlastníka 3. 12. 2026). Cizí soukromé úkoly se nezobrazují nikdy.
 - **C6 — jiskra ✦** smí označovat i logo Lumi a tlačítko Lumi Chat (mění [rozhodnutí 2026-11-05](2026-11-05-ui-revize-a-vertikalni-rez.md) bod 1). Návrh Lumi zůstává rozlišitelný přerušovanou fialovou plochou, textem „Návrh Lumi“ a „Posoudit“.
 
 - **Paleta světlého titulku potvrzena vlastníkem 3. 12. 2026:** `#0E7490 → #4F46E5 → #7C3AED → #C026D3`; minima kontrastu a měření celé délky přechodu zůstávají závazná.
-- **Rozpočet V2:** vlastník delegoval jeho navýšení dle odhadu; nový limit šest PR celkem včetně tohoto dokumentačního PR #522. [Matice požadavků a akceptace A1–C6](../proposals/2026-12-03-v2-prototype-acceptance.md) eviduje rozsah, otevřené podklady i rozdělení implementace. Úplná akceptace zůstává blokována do doplnění všech ID.
+- **Rozpočet V2:** vlastník delegoval jeho navýšení dle odhadu; nový limit šest PR celkem včetně tohoto dokumentačního PR #522. [Matice požadavků a akceptace A1–C6](../proposals/2026-12-03-v2-prototype-acceptance.md) eviduje rozsah, otevřené podklady i rozdělení implementace. Všech 16 ID je doloženo přepisem revize prototypu; akceptace vyžaduje důkazy ke všem gate.
 
 ## Vzorové obrazovky
 
