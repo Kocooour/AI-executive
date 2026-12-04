@@ -105,9 +105,12 @@ const fontAssets = ["/fonts/v2/figtree-latin-ext-wght-normal.woff2","/fonts/v2/f
 for (const width of [390, 1280]) {
   for (const theme of ["night", "light"] as const) {
     test("local fonts and capture styling at " + width + "px in " + theme, async ({ page, context, baseURL }, testInfo) => {
-      test.setTimeout(180_000);
+      // Four screenshot layers per control; keep a bounded budget for the expanded real-store case.
+      test.setTimeout(300_000);
       if (!baseURL) throw Error("isolated base URL required");
-      const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as { seed: { areaTitle: string } } | null;
+      const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as {
+        seed: {areaTitle:string}
+      } | null;
       if (!store) throw Error("real synthetic store required");
       await page.setViewportSize({ width, height: 844 });
       await page.addInitScript(({mode,origin}) => {
@@ -185,11 +188,53 @@ for (const width of [390, 1280]) {
       expect(serif.faces).toEqual(["loaded", "loaded"]);
       for (const path of fontAssets.filter(path => path.includes("source-serif-4"))) expect(serif.paths).toContain(path);
 
+      // Persist each result immediately. Failures retain the subject, partial
+      // measurements and error without ever changing the required threshold.
+      const coverage: Array<{subject:string; witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
+      const unavailable: string[]=[];
+      const failures: Array<{subject:string;error:string}>=[];
+      const scopeNotes=["Area groups have no visible heading in the embedded target plan.",
+        "Navigation controls without borders are identified by their visible labels; decorative icons/dividers are not functional outlines.",
+        "Unavailable role/flag-specific controls and disabled controls are not simulated.",
+        "Only the general Settings panel is part of this vertical slice; other route/state coverage remains governed by #527.",
+        "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."];
+      const persistCoverage=async(complete=false)=>{
+        await persistV2Evidence(testInfo,complete?"scoped-control-contrast":"scoped-control-contrast-partial",
+          {body:JSON.stringify({width,theme,complete,coverage,unavailable,failures,scopeNotes},null,2),contentType:"application/json"});
+      };
+      const measure=async(subject:string, elements:Locator, minimum:number,
+        kind:Parameters<typeof renderedContrast>[3]="text", required=true)=>{
+        await test.step(subject+" ("+kind+")",async()=>{
+          let name=subject;
+          try {
+            const count=await elements.count();
+            if(required) expect(count,subject+" must have a rendered subject").toBeGreaterThan(0);
+            if(!count){unavailable.push(subject);return;}
+            for(let i=0;i<count;i++){
+              name=subject+" #"+(i+1);
+              await test.step(name,async()=>{
+                const el=elements.nth(i);
+                await expect(el,name).toBeVisible();
+                const witness=await renderedContrast(page,el,minimum,kind);
+                coverage.push({subject:name,witness});
+                expect.soft(witness.minimum,name+" contrast").toBeGreaterThanOrEqual(minimum);
+                await persistCoverage();
+              });
+            }
+          } catch(error) {
+            failures.push({subject:name,error:error instanceof Error?error.message:String(error)});
+            throw error;
+          } finally {
+            await persistCoverage();
+          }
+        });
+      };
       const switcher = page.getByTestId("target-scope-switcher");
       for (const scope of ["all", "shared", "personal"] as const) {
         const radio = switcher.locator('[data-scope-option="' + scope + '"]');
         await radio.click();
         await expect(radio).toHaveAttribute("aria-checked", "true");
+        await measure("selected scope "+scope,radio,3,"border");
         await expect(page.locator('.v2ReadScope[data-read-scope="' + scope + '"]')).toHaveCount(1);
         if (theme === "night") {
           const expected = {all: "167, 139, 250", personal: "74, 222, 128", shared: "96, 165, 250"}[scope];
@@ -222,25 +267,19 @@ for (const width of [390, 1280]) {
         await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
         await renderedContrast(page, switcher.locator('[aria-checked="true"]'), 3, "border"),
       ];
-      // Named witnesses retain which actual control was measured; an empty
-      // required family is a test failure, not silently omitted coverage.
-      const coverage: Array<{subject:string; witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
-      const unavailable: string[]=[];
-      const measure=async(subject:string, elements:Locator, minimum:number,
-        kind:Parameters<typeof renderedContrast>[3]="text", required=true)=>{
-        const count=await elements.count();
-        if(required) expect(count,subject+" must have a rendered subject").toBeGreaterThan(0);
-        if(!count){unavailable.push(subject);return;}
-        for(let i=0;i<count;i++){
-          const el=elements.nth(i);
-          await expect(el,subject+" #"+(i+1)).toBeVisible();
-          const name=subject+" #"+(i+1);
-          const witness=await renderedContrast(page,el,minimum,kind);
-          coverage.push({subject:name,witness});
-        }
-      };
       // The authorized plan has Area groups with no painted Area heading;
       // measure the actual day headings/counts, scheduling controls and metadata.
+      const toolbar=plan.locator(".stagingMyPlanToolbar");
+      await expect(toolbar).toBeVisible();
+      await measure("plan toolbar date label",toolbar.locator("label:has(input[type=date])"),4.5);
+      const toolbarDate=toolbar.locator('input[type="date"]');
+      await expect(toolbarDate).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+      await measure("plan toolbar date value",toolbarDate,4.5);
+      await measure("plan toolbar date contour",toolbarDate,3,"border");
+      await measure("plan toolbar action labels",toolbar.locator("button:enabled:visible"),4.5);
+      await measure("plan toolbar action contours",toolbar.locator("button:enabled:visible"),3,"border");
+      await measure("plan status and help",plan.locator(".stagingMyPlanScope"),4.5);
+      await measure("plan visible mutation feedback",plan.locator(".stagingMyPlanMutation:visible"),4.5,"text",false);
       await measure("plan day headings",plan.locator(".stagingMyPlanDay h2:visible"),4.5);
       await measure("plan day counts",plan.locator(".stagingMyPlanCount:visible"),4.5);
       await measure("plan empty states",plan.locator(".stagingMyPlanEmpty:visible"),4.5,"text",false);
@@ -264,6 +303,8 @@ for (const width of [390, 1280]) {
       await expect(switcher.locator('[aria-checked="true"]')).toBeFocused();
       if (theme === "night") await expect(switcher.locator('[aria-checked="true"]')).toHaveCSS("outline-color", "rgb(155, 231, 255)");
       await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
+      await switcher.locator('[data-scope-option="personal"]').click();
+      await expect(task).toBeVisible();
       if (width === 390) {
         const nav=page.locator(".mobileNav");
         await expect(nav).toBeVisible();
@@ -287,7 +328,17 @@ for (const width of [390, 1280]) {
         await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
         await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
         await measure("sidebar system navigation",sidebar.locator(".sidebarActions button[data-nav-system]:visible"),4.5);
-        await measure("sidebar project titles",sidebar.locator(".sidebarProjectTitle:visible"),4.5,"text",false);
+        // Use the real target index, not the legacy sidebar title class.
+        // Search-open fixtures survive preceding acceptance scenarios; a
+        // seeded paging list may fill the first page, so assert the actual
+        // visible authorized index, not a particular title's sort position.
+        const targetProjects=sidebar.getByTestId("target-sidebar-projects");
+        await expect(targetProjects).toHaveAttribute("data-scope","personal");
+        const projectTitles=targetProjects.locator(".targetSidebarProjectTitle, .targetSidebarProjectRow");
+        await expect(projectTitles.first()).toBeVisible({timeout:25_000});
+        await measure("authorized target sidebar project titles",projectTitles,4.5);
+        await measure("target sidebar status",targetProjects.locator("small:visible"),4.5,"text",false);
+        await measure("target sidebar show all",targetProjects.locator("button:not([data-sidebar-target-project]):visible"),4.5,"text",false);
       }
       await switcher.locator('[data-scope-option="personal"]').click();
       await expect(task).toBeVisible();
@@ -362,12 +413,7 @@ for (const width of [390, 1280]) {
         await measure("sidebar selected Settings label",page.locator('.sidebarActions [data-nav-system="Settings"].active'),4.5);
       }
       await persistV2Evidence(testInfo,"rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
-      await persistV2Evidence(testInfo,"scoped-control-contrast",{body:JSON.stringify({width,theme,coverage,unavailable,
-        scopeNotes:["Area groups have no visible heading in the embedded target plan.",
-          "Navigation controls without borders are identified by their visible labels; decorative icons/dividers are not functional outlines.",
-          "Unavailable role/flag-specific controls and disabled controls are not simulated.",
-          "Only the general Settings panel is part of this vertical slice; other route/state coverage remains governed by #527.",
-          "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."]},null,2),contentType:"application/json"});
+      await persistCoverage(true);
       expect(witnesses.filter(w => w.minimum < w.required)).toEqual([]);
       expect(coverage.filter(({witness})=>witness.minimum<witness.required)).toEqual([]);
       expect(externalFonts).toEqual([]);
