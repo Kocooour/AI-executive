@@ -554,3 +554,12 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
 html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="all"]) { --v2-scope-line-color: var(--v1-scope-all-base); }
 html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="personal"]) { --v2-scope-line-color: var(--v1-scope-personal-base); }
 html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="shared"]) { --v2-scope-line-color: var(--v1-scope-shared-base); }
+
+/* V2: the in-shell search field is functional, not a decorative divider. */
+.appShell[data-design-system="lumi-v1"] .topbar .searchField {
+  border-color: var(--control-border);
+}
+.appShell[data-design-system="lumi-v1"] .topbar .searchField input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}

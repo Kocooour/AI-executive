@@ -11,7 +11,7 @@ export async function persistV2Evidence(info: TestInfo, name: string, data: {bod
 }
 
 
-type Kind = "text" | "gradient" | "outline" | "border";
+type Kind = "text" | "gradient" | "outline" | "border" | "focus" | "placeholder";
 
 /**
  * Pixel witness on a real rendered element, not a reconstruction of CSS colors.
@@ -33,13 +33,15 @@ export async function renderedContrast(page: Page, element: Locator, required: n
   const marker = "data-v2-rendered-contrast";
   const old = await element.getAttribute(marker);
   await element.evaluate((el, name) => el.setAttribute(name, ""), marker);
-  const selector = "[" + marker + "]";
-  const property = kind === "border" ? "border-color" : "color";
-  const target = kind === "outline" ? selector + "::before" : selector;
+  // Match only the marked element; ID specificity defeats existing active-state
+  // !important rules without changing the app's original screenshot.
+  const selector = ":is(#v2-witness-unused-id,[" + marker + "])";
+  const property = kind === "border" ? "border-color" : kind === "focus" ? "outline-color" : "color";
+  const target = kind === "outline" ? selector + "::before" : kind === "placeholder" ? selector + "::placeholder" : selector;
   const style = (paint: string) => target + "{" + property + ":" + paint + "!important;" +
     (kind === "gradient" ? "background-image:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") +
-    (kind === "text" ? "text-shadow:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") + "}";
-  const contour = kind === "border" || kind === "outline";
+    (kind === "text" || kind === "placeholder" ? "text-shadow:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") + "}";
+  const contour = kind === "border" || kind === "outline" || kind === "focus";
   const fixedClip = contour || kind === "gradient";
   const capture = async (css?: string) => {
     if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "css", style: css})).toString("base64");
@@ -68,7 +70,10 @@ export async function renderedContrast(page: Page, element: Locator, required: n
       // Contours need both neighboring surfaces. Gradients have no contour:
       // sample every complete CSS pixel INSIDE the actual title box, rather
       // than rounding outward into unrelated unpainted background pixels.
-      const margin=4;
+      const margin=kind==="focus"?8:4;
+      if(kind==="focus" && !await element.evaluate(el=>el.matches(":focus-visible") &&
+        getComputedStyle(el).outlineStyle!=="none" && parseFloat(getComputedStyle(el).outlineWidth)>0))
+        throw Error("No visible keyboard focus outline");
       const x=contour?Math.floor(originalBox.x)-margin:Math.ceil(originalBox.x);
       const y=contour?Math.floor(originalBox.y)-margin:Math.ceil(originalBox.y);
       const right=contour?Math.ceil(originalBox.x+originalBox.width)+margin:Math.floor(originalBox.x+originalBox.width);

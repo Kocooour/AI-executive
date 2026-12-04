@@ -128,7 +128,7 @@ jobs:
           set -o pipefail
           pnpm exec playwright test e2e/v2-noc-shell.spec.ts --project=desktop --output=test-results/v2-noc 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
           # A passing suite is insufficient if its required evidence was lost.
-          for evidence in rendered-contrast.json offline-native-navigation.json offline-forced-network-rejection.json area-tint-measurement.json area-tint-original.png area-tint-underlying.png gradient-geometry.json gradient-original.png gradient-background.png gradient-black-mask.png gradient-white-mask.png gradient-full-gradient.png capture-plus-shape.json capture-plus-image.png inspector-capture-plus-shape.json inspector-capture-plus-image.png; do
+          for evidence in rendered-contrast.json scoped-control-contrast.json offline-native-navigation.json offline-forced-network-rejection.json area-tint-measurement.json area-tint-original.png area-tint-underlying.png gradient-geometry.json gradient-original.png gradient-background.png gradient-black-mask.png gradient-white-mask.png gradient-full-gradient.png capture-plus-shape.json capture-plus-image.png inspector-capture-plus-shape.json inspector-capture-plus-image.png; do
             count=$(find test-results/v2-noc -type f -name "$evidence" -size +0c | wc -l)
             if [ "$count" -ne 4 ]; then
               echo "::error::Expected four nonempty V2 evidence files named $evidence, found $count"

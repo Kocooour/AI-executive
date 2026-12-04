@@ -1,7 +1,7 @@
 /** V2: real personal-v1 browser theme migration and first visual witness.
  * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
-import type { Page, BrowserContext, TestInfo } from "@playwright/test";
+import type { Page, BrowserContext, TestInfo, Locator } from "@playwright/test";
 import { renderedContrast, renderedAreaTint, renderedCapturePlus, persistV2Evidence } from "./v2-rendered-contrast";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
@@ -222,19 +222,72 @@ for (const width of [390, 1280]) {
         await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
         await renderedContrast(page, switcher.locator('[aria-checked="true"]'), 3, "border"),
       ];
+      // Named witnesses retain which actual control was measured; an empty
+      // required family is a test failure, not silently omitted coverage.
+      const coverage: Array<{subject:string; witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
+      const unavailable: string[]=[];
+      const measure=async(subject:string, elements:Locator, minimum:number,
+        kind:Parameters<typeof renderedContrast>[3]="text", required=true)=>{
+        const count=await elements.count();
+        if(required) expect(count,subject+" must have a rendered subject").toBeGreaterThan(0);
+        if(!count){unavailable.push(subject);return;}
+        for(let i=0;i<count;i++){
+          const el=elements.nth(i);
+          await expect(el,subject+" #"+(i+1)).toBeVisible();
+          const name=subject+" #"+(i+1);
+          const witness=await renderedContrast(page,el,minimum,kind);
+          coverage.push({subject:name,witness});
+        }
+      };
+      // The authorized plan has Area groups with no painted Area heading;
+      // measure the actual day headings/counts, scheduling controls and metadata.
+      await measure("plan day headings",plan.locator(".stagingMyPlanDay h2:visible"),4.5);
+      await measure("plan day counts",plan.locator(".stagingMyPlanCount:visible"),4.5);
+      await measure("plan empty states",plan.locator(".stagingMyPlanEmpty:visible"),4.5,"text",false);
+      const taskRow=group.locator("li").filter({hasText:title});
+      await expect(taskRow).toHaveCount(1);
+      await measure("authorized task metadata",taskRow.locator(".stagingMyPlanTask small:visible"),4.5);
+      await measure("plan scheduling action labels",taskRow.locator(".stagingMyPlanWhenControls button:enabled:visible"),4.5);
+      await measure("plan scheduling action contours",taskRow.locator(".stagingMyPlanWhenControls button:enabled:visible"),3,"border");
+      await measure("plan date control contour",taskRow.locator('input[type="date"]:visible'),3,"border",false);
+      await measure("scope labels",switcher.locator('[role="radio"] > span:nth-child(2)'),4.5);
+      await expect(page.locator(".topbar")).toBeVisible();
+      await measure("topbar search placeholder",page.locator(".topbar .searchField input:visible"),4.5,"placeholder");
+      await measure("topbar search contour",page.locator(".topbar .searchField:visible"),3,"border");
+      await measure("topbar search shortcut",page.locator(".topbar .searchField kbd:visible"),4.5,"text",false);
+      await measure("topbar assistant label",page.locator(".topbar .aiButtonLabel:visible"),4.5,"text",false);
+      await measure("mobile workspace label",page.locator(".topbar .mobileWorkspaceName:visible"),4.5,"text",false);
       const selectedScope = switcher.locator('[aria-checked="true"]');
       await selectedScope.focus();
       // Keyboard navigation exercises the actual focus-visible style.
       await selectedScope.press("ArrowRight");
       await expect(switcher.locator('[aria-checked="true"]')).toBeFocused();
       if (theme === "night") await expect(switcher.locator('[aria-checked="true"]')).toHaveCSS("outline-color", "rgb(155, 231, 255)");
+      await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
       if (width === 390) {
+        const nav=page.locator(".mobileNav");
+        await expect(nav).toBeVisible();
+        await measure("mobile current navigation label",nav.locator('button[aria-current="page"] > span:last-child'),4.5);
+        await measure("mobile other navigation labels",nav.locator('button:not([aria-current="page"]) > span:last-child'),4.5);
         await page.locator('[aria-controls="mobile-more-dialog"]').click();
         await expect(page.locator(".mobileMore")).toBeVisible();
         if (theme === "night") await expect(page.locator(".mobileMore")).toHaveCSS("background-color", "rgb(36, 18, 74)");
+        const more=page.locator(".mobileMore");
+        await measure("More title",more.locator("h2"),4.5);
+        await measure("More section labels",more.locator("h3:visible"),4.5);
+        await measure("More navigation labels",more.locator(".mobileMoreItem > span:nth-child(2):visible"),4.5);
+        await measure("More close glyph",more.locator(".mobileMoreClose > span"),3);
         await page.locator(".mobileMoreClose").click();
       } else {
-        await expect(page.locator(".appShell > aside")).toBeVisible();
+        const sidebar=page.locator(".appShell > aside");
+        await expect(sidebar).toBeVisible();
+        await measure("sidebar brand text",sidebar.locator(".appIdentity strong:visible"),4.5);
+        await measure("sidebar tagline",sidebar.locator(".appIdentity small:visible"),4.5);
+        await measure("sidebar workspace label",sidebar.locator(".workspaceButton b:visible"),4.5,"text",false);
+        await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
+        await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
+        await measure("sidebar system navigation",sidebar.locator(".sidebarActions button[data-nav-system]:visible"),4.5);
+        await measure("sidebar project titles",sidebar.locator(".sidebarProjectTitle:visible"),4.5,"text",false);
       }
       await switcher.locator('[data-scope-option="personal"]').click();
       await expect(task).toBeVisible();
@@ -288,8 +341,35 @@ for (const width of [390, 1280]) {
         witnesses.push(await renderedContrast(page, headings.nth(i), 4.5, "text"));
       }
       witnesses.push(await renderedContrast(page, appearance, 3, "border"));
+      const settings=page.locator(".settingsPanel");
+      await measure("settings current tab",settings.locator('.settingsTabs button[aria-current="page"]'),4.5);
+      await measure("settings other tabs",settings.locator('.settingsTabs button:not([aria-current="page"])'),4.5);
+      await measure("settings other tab contours",settings.locator('.settingsTabs button:not([aria-current="page"])'),3,"border");
+      const general=settings.locator("section:not([hidden])");
+      await measure("settings general labels",general.locator("label:visible"),4.5);
+      await measure("settings selected values",general.locator("select:visible"),4.5);
+      await measure("settings select contours",general.locator("select:visible"),3,"border");
+      await measure("settings explanatory text",general.locator("p:visible"),4.5);
+      await measure("settings install status",general.locator(".installStatus:visible"),4.5);
+      await measure("settings enabled button labels",general.locator("button:enabled:visible"),4.5,"text",false);
+      // Re-open More on the settings route to cover its actual selected state.
+      if(width===390){
+        await page.locator('.mobileNav [data-nav-tab="More"]').click();
+        const current=page.locator('.mobileMore [data-nav-view="Settings"][aria-current="page"] > span:nth-child(2)');
+        await measure("More selected Settings label",current,4.5);
+        await page.locator(".mobileMoreClose").click();
+      } else {
+        await measure("sidebar selected Settings label",page.locator('.sidebarActions [data-nav-system="Settings"].active'),4.5);
+      }
       await persistV2Evidence(testInfo,"rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
+      await persistV2Evidence(testInfo,"scoped-control-contrast",{body:JSON.stringify({width,theme,coverage,unavailable,
+        scopeNotes:["Area groups have no visible heading in the embedded target plan.",
+          "Navigation controls without borders are identified by their visible labels; decorative icons/dividers are not functional outlines.",
+          "Unavailable role/flag-specific controls and disabled controls are not simulated.",
+          "Only the general Settings panel is part of this vertical slice; other route/state coverage remains governed by #527.",
+          "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."]},null,2),contentType:"application/json"});
       expect(witnesses.filter(w => w.minimum < w.required)).toEqual([]);
+      expect(coverage.filter(({witness})=>witness.minimum<witness.required)).toEqual([]);
       expect(externalFonts).toEqual([]);
 
       // Prove only the static assets can be fetched offline via the installed
@@ -463,10 +543,15 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #outside-bad {width:100px;height:60px;border:4px solid #fff;background:#000;margin:12px}
     #inside-bad {width:100px;height:60px;border:4px solid #000;background:#000;margin:12px}
     #both-good {width:100px;height:60px;border:4px solid #000;background:#fff;margin:12px}
+    #focus-good:focus-visible {outline:3px solid #000;outline-offset:2px}
+    #focus-bad:focus-visible {outline:3px solid #ddd;outline-offset:2px}
+    #placeholder-good::placeholder {color:#000}
+    #placeholder-bad::placeholder {color:#aaa}
+    input,button {margin:20px;background:#fff;color:#000;font:700 24px sans-serif;}
   </style>
   <p id="good">Readable</p><p id="bad">Unreadable</p>
   <p id="gradient">Text   gradient</p><p id="good-gradient">Text gradient</p><div id="edge"></div><div id="missing"></div>
-  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div>`);
+  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div><button id="focus-good">Focus good</button><button id="focus-bad">Focus bad</button><input id="placeholder-good" placeholder="Readable"><input id="placeholder-bad" placeholder="Unreadable">`);
   const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
   const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
   const edge=await renderedContrast(page,page.locator("#edge"),3,"border");
@@ -494,6 +579,14 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect(gradient.gradientMinimum).not.toBeNull();
   expect(gradient.minimum).toBeLessThan(3);
   await expect(renderedContrast(page,page.locator("#missing"),3,"border")).rejects.toThrow("No opaque rendered border pixels");
+  await page.locator("#focus-good").focus();
+  await expect(page.locator("#focus-good")).toBeFocused();
+  expect((await renderedContrast(page,page.locator("#focus-good"),3,"focus")).minimum).toBeGreaterThan(3);
+  await page.keyboard.press("Tab");
+  await expect(page.locator("#focus-bad")).toBeFocused();
+  expect((await renderedContrast(page,page.locator("#focus-bad"),3,"focus")).minimum).toBeLessThan(3);
+  expect((await renderedContrast(page,page.locator("#placeholder-good"),4.5,"placeholder")).minimum).toBeGreaterThan(4.5);
+  expect((await renderedContrast(page,page.locator("#placeholder-bad"),4.5,"placeholder")).minimum).toBeLessThan(4.5);
   await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
 });
 
