@@ -2,7 +2,7 @@
  * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
 import type { Page, BrowserContext, TestInfo } from "@playwright/test";
-import { renderedContrast, renderedAreaTint } from "./v2-rendered-contrast";
+import { renderedContrast, renderedAreaTint, renderedCapturePlus, persistV2Evidence } from "./v2-rendered-contrast";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
   "requires isolated synthetic personal-v1 fixture");
@@ -140,6 +140,12 @@ for (const width of [390, 1280]) {
         await expect(fab).toHaveCSS("background-color", "rgb(140, 123, 255)");
         await expect(fab).toHaveCSS("color", "rgb(21, 10, 51)");
       }
+      const plus=fab.locator("svg[data-capture-plus]");
+      await expect(plus).toBeVisible();
+      await expect(plus).toHaveAttribute("aria-hidden","true");
+      await expect(fab).toHaveAccessibleName("Rychlé přidání");
+      const fabWitness=await renderedCapturePlus(page,plus,testInfo,"capture-plus");
+      expect(fabWitness.minimum).toBeGreaterThanOrEqual(fabWitness.required);
       // Create and plan an actual authorized synthetic task through the same
       // UI as the real-store acceptance suite. No fabricated response or DOM.
       const title = "V2 vzhled " + width + " " + theme;
@@ -209,6 +215,7 @@ for (const width of [390, 1280]) {
       expect(tint.maxError).toBeLessThanOrEqual(2);
       expect(tint.changedPixels).toBe(tint.sampleCount);
       const witnesses = [
+        fabWitness,
         await renderedContrast(page, h1, 3, "text"),
         await renderedContrast(page, accent, 3, "gradient", testInfo),
         await renderedContrast(page, task, 4.5, "text"),
@@ -232,10 +239,39 @@ for (const width of [390, 1280]) {
       await switcher.locator('[data-scope-option="personal"]').click();
       await expect(task).toBeVisible();
       await task.click();
-      await expect(page.getByTestId("target-detail")).toBeVisible();
+      const inspector=page.getByTestId("target-detail");
+      await expect(inspector).toBeVisible();
+      await expect(inspector).toHaveAttribute("data-detail-kind","task");
+      const content=inspector.locator("article.targetDetailContent");
+      const detailTitle=content.getByRole("heading",{name:title,exact:true});
+      await expect(detailTitle).toBeVisible();
+      await expect(inspector.locator(".targetDetailStatus")).toHaveText("Autorizovaný obsah je zobrazen.");
+      await expect(content.getByText("Otevřeno",{exact:true})).toBeVisible();
+      await expect(inspector.getByTestId("target-detail-checking")).toHaveCount(0);
+      await expect(inspector.getByTestId("target-detail-error")).toHaveCount(0);
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await inspector.evaluate(el=>el.scrollTop=0);
+      await detailTitle.scrollIntoViewIfNeeded();
+      await expect(detailTitle).toBeInViewport();
+      await page.evaluate(async()=>{await document.fonts.ready;});
       if (width === 1280) {
         await page.screenshot({path: testInfo.outputPath("my-plan-inspector-" + theme + ".png"), animations: "disabled"});
       }
+      // The authorized detail, not the loading shell, is the contrast subject.
+      witnesses.push(await renderedContrast(page,detailTitle,4.5,"text"));
+      const details=content.locator(":scope > p");
+      const detailCount=await details.count();
+      expect(detailCount).toBeGreaterThanOrEqual(2);
+      for(let i=0;i<detailCount;i++){
+        witnesses.push(await renderedContrast(page,details.nth(i),4.5,"text"));
+      }
+      const capture=inspector.getByTestId("target-detail-capture");
+      await expect(capture).toBeVisible();
+      const capturePlus=capture.locator("svg[data-capture-plus]");
+      await expect(capturePlus).toHaveAttribute("aria-hidden","true");
+      witnesses.push(await renderedCapturePlus(page,capturePlus,testInfo,"inspector-capture-plus"));
+      witnesses.push(await renderedContrast(page,capture,4.5,"text"));
+      witnesses.push(await renderedContrast(page,capture,3,"border"));
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("target-detail")).toHaveCount(0);
 
@@ -252,7 +288,7 @@ for (const width of [390, 1280]) {
         witnesses.push(await renderedContrast(page, headings.nth(i), 4.5, "text"));
       }
       witnesses.push(await renderedContrast(page, appearance, 3, "border"));
-      await testInfo.attach("rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
+      await persistV2Evidence(testInfo,"rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
       expect(witnesses.filter(w => w.minimum < w.required)).toEqual([]);
       expect(externalFonts).toEqual([]);
 
@@ -360,7 +396,7 @@ async function verifyOfflineFallback(page: Page, context: BrowserContext, baseUR
     expect(observed.branch).toBe("natural");
     expect(observed.cache).toBe("no-store");
     const usedFallback=(await natural.text())===cachedDocument;
-    await evidence.attach("offline-native-navigation",{
+    await persistV2Evidence(evidence,"offline-native-navigation",{
       body:JSON.stringify({observed,fromServiceWorker:natural.fromServiceWorker(),
         status:natural.status(),cacheControl:natural.headers()["cache-control"],usedFallback},null,2),
       contentType:"application/json"
@@ -392,7 +428,7 @@ async function verifyOfflineFallback(page: Page, context: BrowserContext, baseUR
     expect((await rejected.text())===cachedDocument).toBe(true);
     await expect(page.getByRole("heading",{name:"You're offline",exact:true})).toBeVisible();
     await assertNoPrivateData();
-    await evidence.attach("offline-forced-network-rejection",{
+    await persistV2Evidence(evidence,"offline-forced-network-rejection",{
       body:JSON.stringify({observed:final[1],fromServiceWorker:true,exactCachedDocument:true},null,2),
       contentType:"application/json"
     });

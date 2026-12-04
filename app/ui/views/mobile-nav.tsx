@@ -3,7 +3,7 @@ import dynamic from "next/dynamic";
 import { handleOverlayKeys } from "../focus";
 import { mobileDesignV1Preview, mobileMoreGroups, mobileV1MoreGroups, mobileV1MoreViews, mobileV1Tabs, mobileViews, moreViews } from "../navigation";
 import type { LumiApp } from "../use-lumi-app";
-import { ViewIcon } from "./project-icon";
+import { CapturePlusIcon, ViewIcon } from "./project-icon";
 import { targetMobileMoreCurrentViews, type ShellNavigationModel } from "../../../lib/target-shell-views";
 const TargetInboxCount = dynamic(() => import("../target-inbox").then(m=>m.TargetInboxCount), { ssr: false });
 
@@ -72,7 +72,7 @@ export function MobileNav({ app, navigation, targetPlan = false, onTargetCapture
         data-target-private-capture-fab={onTargetCapture?"mobile":undefined}
         onClick={onTargetCapture ?? (()=>openCapture())}
         aria-label={onTargetCapture?(targetIncludesTasks?(language==="cs"?"Rychlé přidání":"Quick capture"):(language==="cs"?"Nová soukromá poznámka":"New private note")):tr("quickCapture")}
-        title={onTargetCapture?(targetIncludesTasks?(language==="cs"?"Rychlé přidání":"Quick capture"):(language==="cs"?"Nová soukromá poznámka":"New private note")):tr("quickCapture")}>＋</button>}
+        title={onTargetCapture?(targetIncludesTasks?(language==="cs"?"Rychlé přidání":"Quick capture"):(language==="cs"?"Nová soukromá poznámka":"New private note")):tr("quickCapture")}><CapturePlusIcon /></button>}
       {moreOpen && (
         <div className="mobileMoreBackdrop" onClick={() => setMoreOpen(false)}>
           <div id="mobile-more-dialog" className="mobileMore" role="dialog" aria-modal="true" aria-labelledby="mobile-more-title" ref={moreDialogRef} onClick={(e) => e.stopPropagation()} onKeyDown={(event) => handleOverlayKeys(event, () => setMoreOpen(false))}>

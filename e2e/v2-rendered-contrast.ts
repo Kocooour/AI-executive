@@ -1,4 +1,15 @@
 import type { Locator, Page, TestInfo } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+
+/** Retain synthetic diagnostics even when the passing test has no trace/report. */
+export async function persistV2Evidence(info: TestInfo, name: string, data: {body: Buffer|string; contentType: "image/png"|"application/json"}) {
+  const output=info.outputPath(name+(data.contentType==="image/png"?".png":".json"));
+  await mkdir(dirname(output),{recursive:true});
+  await writeFile(output,data.body);
+  await info.attach(name,{path:output,contentType:data.contentType});
+}
+
 
 type Kind = "text" | "gradient" | "outline" | "border";
 
@@ -75,9 +86,9 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     // Persist raw layers on synthetic acceptance runs for diagnosis.
     if (kind === "gradient" && evidence) {
       for (const [name,data] of [["original",original],["background",background],["black-mask",black],["white-mask",white],["full-gradient",gradient]] as const) {
-        if(data!==null) await evidence.attach("gradient-"+name,{body:Buffer.from(data,"base64"),contentType:"image/png"});
+        if(data!==null) await persistV2Evidence(evidence,"gradient-"+name,{body:Buffer.from(data,"base64"),contentType:"image/png"});
       }
-      await evidence.attach("gradient-geometry",{body:JSON.stringify({clip,originalBox,originalScroll,css:await element.evaluate(el=>{
+      await persistV2Evidence(evidence,"gradient-geometry",{body:JSON.stringify({clip,originalBox,originalScroll,css:await element.evaluate(el=>{
         const s=getComputedStyle(el);return {backgroundImage:s.backgroundImage,backgroundClip:s.backgroundClip,
           backgroundSize:s.backgroundSize,backgroundPosition:s.backgroundPosition,font:s.font};
       })}),contentType:"application/json"});
@@ -249,11 +260,40 @@ export async function renderedAreaTint(page: Page, group: Locator, rgba: readonl
       }
       return {maxError,changedPixels,sampleCount:fg.length/4,samples};
     },{original:original.toString("base64"),background:background.toString("base64"),rgba});
-    await evidence.attach("area-tint-original",{body:original,contentType:"image/png"});
-    await evidence.attach("area-tint-underlying",{body:background,contentType:"image/png"});
-    await evidence.attach("area-tint-measurement",{body:JSON.stringify({clip,rgba,...result},null,2),contentType:"application/json"});
+    await persistV2Evidence(evidence,"area-tint-original",{body:original,contentType:"image/png"});
+    await persistV2Evidence(evidence,"area-tint-underlying",{body:background,contentType:"image/png"});
+    await persistV2Evidence(evidence,"area-tint-measurement",{body:JSON.stringify({clip,rgba,...result},null,2),contentType:"application/json"});
     return result;
   } finally {
     await group.evaluate((el,{marker,old})=>{if(old===null)el.removeAttribute(marker);else el.setAttribute(marker,old);},{marker,old});
   }
+}
+
+
+/** Verify the actual rendered plus, not just its declared SVG path. The
+ * centre and four arms must have opaque ink and the four corners must be
+ * empty. A missing-glyph square, blank icon, or invisible SVG cannot pass. */
+export async function renderedCapturePlus(page: Page, icon: Locator, evidence: TestInfo, name: string) {
+  await icon.scrollIntoViewIfNeeded();
+  const original=await icon.screenshot({animations:"disabled",scale:"css"});
+  const result=await page.evaluate(async({data,ink})=>{
+    const img=new Image();img.src="data:image/png;base64,"+data;await img.decode();
+    const canvas=document.createElement("canvas");canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    const ctx=canvas.getContext("2d");if(!ctx)throw Error("canvas unavailable");
+    ctx.drawImage(img,0,0);
+    const color=(x:number,y:number)=>Array.from(ctx.getImageData(Math.floor(x*canvas.width),Math.floor(y*canvas.height),1,1).data.slice(0,3));
+    const matches=(x:number,y:number)=>color(x,y).every((v,c)=>Math.abs(v-ink[c])<=2);
+    return {width:canvas.width,height:canvas.height,
+      arms:[[.5,.5],[.5,.25],[.5,.75],[.25,.5],[.75,.5]].map(([x,y])=>matches(x,y)),
+      emptyCorners:[[.2,.2],[.8,.2],[.2,.8],[.8,.8]].map(([x,y])=>!matches(x,y))};
+  },{data:original.toString("base64"),ink:await icon.evaluate(el=>{
+    const color=getComputedStyle(el).color.match(/[\d.]+/g);
+    if(!color||color.length<3)throw Error("Missing SVG ink");
+    return color.slice(0,3).map(Number);
+  })});
+  await persistV2Evidence(evidence,name+"-image",{body:original,contentType:"image/png"});
+  await persistV2Evidence(evidence,name+"-shape",{body:JSON.stringify(result,null,2),contentType:"application/json"});
+  if(result.width<16||result.height<16||!result.arms.every(Boolean)||!result.emptyCorners.every(Boolean))
+    throw Error("Rendered capture icon is not a plus: "+JSON.stringify(result));
+  return renderedContrast(page,icon,3,"text");
 }

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { desktopCaptureShortcut } from "../../../lib/desktop-shell-ui03a";
 import { mobileDesignV1Preview } from "../navigation";
 import type { LumiApp } from "../use-lumi-app";
+import { CapturePlusIcon } from "./project-icon";
 
 /** One desktop FAB, with an independently gated private-note target action. */
 export function DesktopCaptureFab({ app, onTargetCapture, targetCaptureOpen = false, targetIncludesTasks = false }: {
@@ -53,7 +54,7 @@ export function DesktopCaptureFab({ app, onTargetCapture, targetCaptureOpen = fa
       aria-label={label}
       title={`${label} · ⌘⇧.`}
       onClick={onTargetCapture ?? (()=>app.openCapture())}>
-      <span aria-hidden="true">＋</span>
+      <CapturePlusIcon />
     </button>
   );
 }

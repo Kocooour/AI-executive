@@ -104,3 +104,8 @@ html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-v
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+/* This functional control needs a real contour, not a decorative divider. */
+.targetDetail button[data-testid="target-detail-capture"]:not(.inspectorClose):not(.targetDetailTaskRow):not(.targetDetailLink) {
+  border-color: var(--control-border);
+}
