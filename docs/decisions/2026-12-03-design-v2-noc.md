@@ -57,3 +57,7 @@ Můj plán (iPhone, výchozí), Domů / Denní brief, Kalendář (jeden den, bub
 - Dokument mění **cílový vzhled**, ne runtime. `tokens.json` a vygenerovaný `tokens.css` se mění až implementačním PR (UI-T2) s kontrastními testy Noci i světlého motivu.
 - Kontrast: běžný text ≥ 4,5:1, velké titulky ≥ 3:1, funkční kontury ≥ 3:1 na každém funkčním podkladu podle kapitoly výše, v Noci i ve světlém motivu; ověřit testem nad vykreslenými pixely.
 - Bezpečnostní, datová a akceptační pravidla v1.0, ARCHITECTURE.md a AGENTS.md se nemění.
+
+## Upřesnění rozsahu implementace — 4. 12. 2026
+
+Vlastník schválil oddělení funkčních změn od prvního vizuálního průchodu #524/#525. Zůstává schválený vizuální cíl i kontrastní limity; nemění se IA, ACL ani datový model. V #525 ověřit skutečně dostupné prvky, typografii 32/48 px a 26/42 px podle cílových tokenů, osm screenshotů, lokální statická písma offline a stávající bezpečný offline fallback. Dokončené položky ověřit na existujících autorizovaných obrazovkách v [#527](https://github.com/Kocooour/AI-executive/issues/527) (PR 3), skutečný Návrh Lumi v [#528](https://github.com/Kocooour/AI-executive/issues/528) (PR 5). Offline reload s autorizovanými daty je přesunut do samostatného architektonického milníku [#526](https://github.com/Kocooour/AI-executive/issues/526), nikoli označen za splněný; žádné nové cachování soukromých dat ani změna chování bez samostatného bezpečnostního rozhodnutí. Rozpočet šesti PR V2 se nemění.

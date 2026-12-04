@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
+import { THEME_COLOR, type ThemeMode } from "./theme-preference";
 
-export default function manifest(): MetadataRoute.Manifest {
+export function lumiManifest(theme: ThemeMode): MetadataRoute.Manifest {
   return {
     name: "Lumi",
     short_name: "Lumi",
@@ -9,8 +10,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: "/",
     scope: "/",
     display: "standalone",
-    background_color: "#f8f8fb",
-    theme_color: "#6557e8",
+    background_color: THEME_COLOR[theme],
+    theme_color: THEME_COLOR[theme],
     orientation: "any",
     icons: [
       { src: "/icons/lumi-icon-v3-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

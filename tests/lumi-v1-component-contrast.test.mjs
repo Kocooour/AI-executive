@@ -12,12 +12,40 @@ function color(name, theme) {
   const item = tokens.color.tokens.find((token) => token.name === name);
   assert.ok(item, `Missing design token ${name}`);
   const result = typeof item.value === "string" ? item.value : item.value[theme];
-  assert.match(result, /^#[a-f\d]{6}$/i, `Missing hex for ${name} (${theme})`);
+  assert.match(result, /^(?:#[a-f\d]{6}|rgba\([^)]*\))$/i, `Missing sRGB color for ${name} (${theme})`);
   return result;
 }
 
-function channels(hex) {
-  return [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16));
+function channels(value) {
+  if (Array.isArray(value)) return value;
+  assert.match(value, /^#[a-f\d]{6}$/i);
+  return [1, 3, 5].map((index) => parseInt(value.slice(index, index + 2), 16));
+}
+
+function composite(tint, base) {
+  const match = /^rgba\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\)$/.exec(tint);
+  assert.ok(match, "expected a translucent V2 Area token: " + tint);
+  const [r, g, b, alpha] = match.slice(1).map(Number);
+  assert.ok(alpha > 0 && alpha <= 0.1);
+  return channels(base).map((part, i) => part * (1 - alpha) + [r, g, b][i] * alpha);
+}
+
+const nightBases = [
+  "#2B1263", "#1A0C3A", "#140A2A", color("surface", "night"), color("surface-raised", "night"),
+  ...["#1A0C3A", "#140A2A"].map(base => {
+    const glow = color("v2-glow-functional", "night");
+    const numbers = glow.match(/[\d.]+/g).map(Number);
+    return channels(base).map((part, i) => part * (1 - numbers[3]) + numbers[i] * numbers[3]);
+  }),
+];
+
+function areaSurfaces(name, theme) {
+  const tint = color(name, theme);
+  if (theme === "light") {
+    const base = color("surface", theme);
+    return [{base, area: mix(tint, base, 0.72)}];
+  }
+  return nightBases.map(base => ({base, area: composite(tint, base)}));
 }
 
 // CSS color-mix(in srgb, ...) interpolates the gamma-encoded sRGB channels.
@@ -68,36 +96,38 @@ test("all preview Area colors are semantic and preserve pastel light variants", 
   assert.match(rule(css, group), /background: color-mix\(in srgb, var\(--v1-area-color\) 72%, var\(--surface\)\);/);
 });
 
-test("dark Area groups are visibly distinguishable, including system-theme fallback", () => {
-  const darkSelector = `html[data-theme="dark"] ${group}`;
-  const systemSelector = `html:not([data-theme]) ${group}`;
-  const darkRule = rule(css, darkSelector);
-  const systemRule = rule(css, systemSelector);
-  const targetMix = /background: color-mix\(in srgb, var\(--v1-area-color\) 82%, var\(--v1-muted\) 18%\);/;
-  assert.match(darkRule, targetMix);
-  assert.match(systemRule, targetMix);
-  assert.match(css, /@media \(prefers-color-scheme: dark\) \{[\s\S]*html:not\(\[data-theme\]\)/);
-  for (const [tone, token] of cases) {
-    const actual = mix(color(token, "dark"), color("v1-muted", "dark"), 0.82);
-    const ratio = contrast(actual, color("surface", "dark"));
-    assert.ok(ratio >= 1.4, `Dark ${tone} group is indistinguishable from surface: ${ratio.toFixed(2)}:1`);
-    assert.ok(contrast(color("v1-text", "dark"), actual) >= 4.5, `Dark ${tone} title illegible`);
+test("Night Area groups have distinct approved translucent tints and a visible structural edge", () => {
+  const nightRule = rule(css, `html[data-theme="night"] ${group}`);
+  assert.match(nightRule, /background: var\(--v1-area-color\);/);
+  assert.doesNotMatch(css, /prefers-color-scheme|data-theme="dark"/);
+  // V2 explicitly replaces the former opaque mixes and their arbitrary 1.4:1
+  // fill-vs-surface threshold. A translucent tint is decorative; the functional
+  // group boundary still must reach 3:1 on both sides, and text 4.5:1.
+  for (const base of nightBases) {
+    const rendered = cases.map(([, name]) => composite(color(name, "night"), base));
+    assert.equal(new Set(rendered.map(rgb => rgb.map(Math.round).join(","))).size, cases.length);
+    for (const area of rendered) {
+      assert.notDeepEqual(area.map(Math.round), channels(base).map(Math.round));
+      assert.ok(contrast(color("v1-neutral-stroke", "night"), base) >= 3);
+      assert.ok(contrast(color("v1-neutral-stroke", "night"), area) >= 3);
+      assert.ok(contrast(color("v1-text", "night"), area) >= 4.5);
+    }
   }
 });
 
-test("Area grouping border meets non-text contrast on all six real pastel mixes", () => {
+test("Area grouping border meets non-text contrast on all six real pastel and Night surfaces", () => {
   assert.match(rule(css, group), /border: 1px solid var\(--v1-neutral-stroke\);/);
-  const darkExplicit = rule(css, `html[data-theme="dark"] ${group}`);
-  const darkSystem = rule(css, `html:not([data-theme]) ${group}`);
-  assert.doesNotMatch(darkExplicit, /border-color:/, "dark theme must not override safe edge");
-  assert.doesNotMatch(darkSystem, /border-color:/, "system dark theme must keep safe edge");
+  const explicit = rule(css, `html[data-theme="night"] ${group}`);
+  assert.doesNotMatch(explicit, /border-color:/, "Night must retain safe edge");
   for (const [tone, token] of cases) {
-    for (const theme of ["light", "dark"]) {
-      const background = theme === "light"
-        ? mix(color(token, theme), color("surface", theme), 0.72)
-        : mix(color(token, theme), color("v1-muted", theme), 0.82);
-      const ratio = contrast(color("v1-neutral-stroke", theme), background);
-      assert.ok(ratio >= 3, `${theme}/${tone} group boundary only ${ratio.toFixed(2)}:1 (minimum 3:1)`);
+    for (const theme of ["light", "night"]) {
+      for (const {area,base} of areaSurfaces(token, theme)) {
+        const border = color("v1-neutral-stroke", theme);
+        for (const background of [area,base]) {
+          const ratio = contrast(border, background);
+          assert.ok(ratio >= 3, `${theme}/${tone} group boundary only ${ratio.toFixed(2)}:1 (minimum 3:1)`);
+        }
+      }
     }
   }
 });
@@ -109,18 +139,17 @@ test("project controls use semantic outline/fill tokens with contrast on actual 
   const completed = rule(css, `${row}[data-project-tone="complete"] .v1ProjectCircle`);
   assert.match(completed, /border-color: var\(--v1-completed-fill\);/);
   assert.match(completed, /background: var\(--v1-completed-fill\);/);
-  assert.match(completed, /color: var\(--v1-on-accent\);/);
+  assert.match(completed, /color: var\(--v2-completed-check\);/);
   assert.doesNotMatch(css, /box-shadow: inset 0 0 0 1px/);
   for (const [tone, areaName] of cases) {
-    for (const theme of ["light", "dark"]) {
-      const areaSurface = theme === "light"
-        ? mix(color(areaName, theme), color("surface", theme), 0.72)
-        : mix(color(areaName, theme), color("v1-muted", theme), 0.82);
-      for (const stroke of ["v1-neutral-stroke", "v1-attention-orange", "v1-attention-red", "v1-completed-fill"]) {
-        const ratio = contrast(color(stroke, theme), areaSurface);
-        assert.ok(ratio >= 3, `${theme} ${tone}: ${stroke} contrast ${ratio.toFixed(2)}:1 below 3:1`);
+    for (const theme of ["light", "night"]) {
+      for (const {area:areaSurface} of areaSurfaces(areaName,theme)) {
+        for (const stroke of ["v1-neutral-stroke", "v1-attention-orange", "v1-attention-red", "v1-completed-fill"]) {
+          const ratio = contrast(color(stroke, theme), areaSurface);
+          assert.ok(ratio >= 3, `${theme} ${tone}: ${stroke} contrast ${ratio.toFixed(2)}:1 below 3:1`);
+        }
       }
-      const checkmark = contrast(color("v1-on-accent", theme), color("v1-completed-fill", theme));
+      const checkmark = contrast(color("v2-completed-check", theme), color("v1-completed-fill", theme));
       assert.ok(checkmark >= 4.5, `${theme} ${tone}: completed checkmark contrast ${checkmark.toFixed(2)}:1 below 4.5:1`);
     }
   }
@@ -131,7 +160,7 @@ test("mobile calendar selected day uses the contrast-safe theme-specific fill an
   assert.match(selected, /color: var\(--v1-on-accent\);/);
   assert.match(selected, /background: var\(--v1-accent\);/);
   assert.match(selected, /border-color: var\(--v1-accent\);/);
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light", "night"]) {
     assert.ok(contrast(color("v1-on-accent", theme), color("v1-accent", theme)) >= 4.5,
       `Selected day label must be readable in ${theme}`);
   }

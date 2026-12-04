@@ -141,28 +141,50 @@ async function computedContrast(page: Page, foregroundSelector: string,
     const foreground = document.querySelector(foregroundSelector);
     const background = document.querySelector(backgroundSelector);
     if (!foreground || !background) throw new Error("Missing rendered contrast target");
-    const parse = (raw: string) => {
+    const parse = (raw: string): number[] => {
       const rgb = /^rgba?\(([^)]+)\)$/.exec(raw);
-      if (rgb) return rgb[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number);
+      if (rgb) {
+        const channels = rgb[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+        return channels.length === 3 ? [...channels, 1] : channels;
+      }
       const srgb = /^color\(srgb ([^)]+)\)$/.exec(raw);
-      if (srgb) return srgb[1].split(/[\s/]+/).filter(Boolean).slice(0, 3).map((x) => Number(x) * 255);
+      if (srgb) {
+        const channels = srgb[1].split(/[\s/]+/).filter(Boolean).map(Number);
+        return channels.slice(0, 3).map((x) => x * 255).concat(channels[3] ?? 1);
+      }
       throw new Error("Unexpected computed CSS color: " + raw);
     };
-    const luminance = (raw: string) => {
-      const channels = parse(raw);
-      return channels.reduce((sum, channel, index) => {
-        const v = channel / 255;
-        const linear = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-        return sum + linear * [0.2126, 0.7152, 0.0722][index];
-      }, 0);
-    };
-    const fg = luminance(getComputedStyle(foreground)[foregroundProperty]);
-    const bg = luminance(getComputedStyle(background).backgroundColor);
-    return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    const blend = (below: number[], above: number[]) =>
+      below.slice(0, 3).map((value, i) => value * (1 - above[3]) + above[i] * above[3]).concat(1);
+    const luminance = (channels: number[]) => channels.slice(0, 3).reduce((sum, channel, index) => {
+      const v = channel / 255;
+      const linear = v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      return sum + linear * [0.2126, 0.7152, 0.0722][index];
+    }, 0);
+    const chain: Element[] = [];
+    for (let node: Element | null = background; node; node = node.parentElement) chain.unshift(node);
+    let bases = [[255, 255, 255, 1]];
+    for (const node of chain) {
+      const style = getComputedStyle(node);
+      bases = bases.map((base) => blend(base, parse(style.backgroundColor)));
+      if (node.classList.contains("appShell") &&
+          document.documentElement.dataset.theme === "night" && style.backgroundImage !== "none") {
+        // The global shell gradient and its capped glow are the only background
+        // images on these Area groups. Pixel sampling is a separate V2 gate.
+        const stops = [[43, 18, 99, 1], [26, 12, 58, 1], [20, 10, 42, 1]];
+        const glow = [232, 190, 255, 0.12];
+        bases = [...bases, ...stops, ...stops.slice(1).map((base) => blend(base, glow))];
+      }
+    }
+    const fg = parse(getComputedStyle(foreground)[foregroundProperty]);
+    return Math.min(...bases.map((bg) => {
+      const a = luminance(blend(bg, fg)), b = luminance(bg);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    }));
   }, { foregroundSelector, foregroundProperty, backgroundSelector });
 }
 
-for (const theme of ["light", "dark"] as const) {
+for (const theme of ["light", "night"] as const) {
   test("real mobile v1 project and calendar contrast in " + theme + " theme", async ({ page }) => {
     test.skip(process.env.NEXT_PUBLIC_LUMI_DESIGN_V1_PREVIEW !== "1", "UI v1 preview disabled");
     await page.addInitScript((chosen) => localStorage.setItem("ai-executive-theme", chosen), theme);

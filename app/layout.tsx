@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
+import { DEFAULT_THEME, themeBootstrapScript } from "../lib/theme-preference";
 import "./globals.css";
+import "./lumi-fonts.css";
 // Runtime uses the same generated tokens as the design-system previews.
 import "../docs/design-system/tokens.css";
 import "./lumi-v1-runtime.css";
@@ -30,7 +32,6 @@ export const metadata: Metadata = {
   title: "Lumi",
   description: "A proactive personal AI Executive for tasks, projects and context.",
   applicationName: "Lumi",
-  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     title: "Lumi",
@@ -51,19 +52,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#ffffff",
 };
-
-const themeBootstrap = `
-  try {
-    const saved = localStorage.getItem("ai-executive-theme") || "system";
-    const dark = saved === "dark" || (saved === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-    const resolved = dark ? "dark" : "light";
-    document.documentElement.dataset.theme = resolved;
-    document.documentElement.style.colorScheme = resolved;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#1c1c1e" : "#ffffff");
-  } catch {}
-`;
 
 const clientErrorBootstrap = `
   (() => {
@@ -101,11 +90,16 @@ const clientErrorBootstrap = `
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="cs" suppressHydrationWarning>
+    <html lang="cs" data-theme={DEFAULT_THEME} suppressHydrationWarning>
+      <head>
+        {/* Mutable theme metadata is created by the bootstrap, outside React's
+            hoisted metadata tree. Do not render JSX meta/link for these tags. */}
+        <link rel="preload" href="/fonts/v2/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/v2/figtree-latin-ext-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        {/* Parser-blocking: apply the stored preference before the body is painted. */}
+        <script id="theme-bootstrap" dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} />
+      </head>
       <body>
-        <Script id="theme-bootstrap" strategy="beforeInteractive">
-          {themeBootstrap}
-        </Script>
         <Script id="client-error-bootstrap" strategy="beforeInteractive">
           {clientErrorBootstrap}
         </Script>

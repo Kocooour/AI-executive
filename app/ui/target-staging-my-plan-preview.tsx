@@ -4,6 +4,8 @@
  * Status controls require an independent SERVER opt-in. No offline queue,
  * optimistic status, persistent task cache or production UI integration. */
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
+import {myPlanTitleCount,myPlanDeadlineTone} from "../../lib/v2-my-plan-presentation";
 import {TargetDateControls} from "./target-date-controls";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {
@@ -95,7 +97,7 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhen,canWhenDate,on
             aria-label={group.kind==="private"?copy.areaPrivate:copy.areaShared}
             role="group" key={id}>
             <ul>{group.tasks.map(task=>
-              <li key={task.taskId}>
+              <li key={task.taskId} data-attention-tone={myPlanDeadlineTone(task.dueOn,localMyPlanDate())}>
                 {canComplete
                   ?<button type="button" className="stagingMyPlanSquare stagingMyPlanComplete"
                     aria-label={copy.completeTask(task.title)}
@@ -142,11 +144,12 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhen,canWhenDate,on
 }
 export function TargetStagingMyPlanPreview({
   statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,
-  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,
+  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,
 }:{
   /** R3-FE-4a: embedded only; opens the authorized task detail in the main app. */
   onOpenTask?:(taskId:string,opener:HTMLElement)=>void;
   openTaskLabel?:(title:string)=>string;
+  titleAccentHost?:HTMLDivElement|null;
   /** R3-FE-3: when given, the global scope (Vše / Osobní / Sdílené) owns the
    * area filter: the plan's own toolbar filter is hidden and this value is used. */
   areaFilter?:MyPlanSliceFilter;
@@ -850,10 +853,15 @@ export function TargetStagingMyPlanPreview({
     setState(combined?{status:"ready",page:combined}:
       {status:"error",reason:"invalid-response"});
   }
+  const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
+    ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
     aria-label={embedded?copy.regionLabel:undefined}>
+    {titleAccentHost&&titleCount!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
+      {copy.dayTodayAndEarlier}: {new Intl.NumberFormat(copy.locale).format(titleCount)}
+    </p>,titleAccentHost)}
     {!embedded&&<header>
       <p className="stagingMyPlanEyebrow">{copy.eyebrow}</p>
       <h1>{copy.heading}</h1>

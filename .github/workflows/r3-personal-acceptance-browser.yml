@@ -16,12 +16,25 @@ on:
       - "e2e/target-push-tick.mjs"
       - "tests/support/web-push-decrypt.mjs"
       - "app/ui/views/settings-view.tsx"
+      - "app/ui/views/project-icon.tsx"
+      - "app/ui/views/desktop-capture-fab.tsx"
+      - "app/ui/views/mobile-nav.tsx"
+      - "app/ui/views/sidebar.tsx"
+      - "app/ui/target-details.css"
+      - "app/ui/target-my-plan.css"
       - "lib/attention-notifications.ts"
       - "lib/schedulers.ts"
       - "e2e/target-personal-bfcache.spec.ts"
       - "e2e/target-personal-native-bfcache.spec.ts"
       - "e2e/target-personal-native-bfcache-gate.ts"
       - "e2e/target-personal-my-plan.spec.ts"
+      - "e2e/v2-noc-shell.spec.ts"
+      - "e2e/v2-rendered-contrast.ts"
+      - "app/lumi-fonts.css"
+      - "public/fonts/v2/**"
+      - "public/sw.js"
+      - "docs/design-system/tokens.json"
+      - "docs/design-system/tokens.css"
       - "e2e/target-personal-search-open.spec.ts"
       - "e2e/target-personal-create.spec.ts"
       - "e2e/target-personal-capture-undo.spec.ts"
@@ -109,6 +122,27 @@ jobs:
         run: |
           set -o pipefail
           pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
+      - name: V2 Night shell and real My Plan (390/1280, isolated SQLite)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/v2-noc-shell.spec.ts --project=desktop --output=test-results/v2-noc 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
+          # A passing suite is insufficient if its required evidence was lost.
+          for evidence in rendered-contrast.json scoped-control-contrast.json offline-native-navigation.json offline-forced-network-rejection.json area-tint-measurement.json area-tint-original.png area-tint-underlying.png gradient-geometry.json gradient-original.png gradient-background.png gradient-black-mask.png gradient-white-mask.png gradient-full-gradient.png capture-plus-shape.json capture-plus-image.png inspector-capture-plus-shape.json inspector-capture-plus-image.png; do
+            count=$(find test-results/v2-noc -type f -name "$evidence" -size +0c | wc -l)
+            if [ "$count" -ne 4 ]; then
+              echo "::error::Expected four nonempty V2 evidence files named $evidence, found $count"
+              exit 1
+            fi
+          done
+          for theme in night light; do
+            for width in 390 1280; do
+              for screen in my-plan settings; do
+                test "$(find test-results/v2-noc -type f -name "$screen-$theme-$width.png" -size +0c | wc -l)" -eq 1
+              done
+            done
+            test "$(find test-results/v2-noc -type f -name "my-plan-inspector-$theme.png" -size +0c | wc -l)" -eq 1
+          done
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         env:

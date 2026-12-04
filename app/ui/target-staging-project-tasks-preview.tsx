@@ -27,6 +27,10 @@ const pageLimit=25,maxItems=500;
 
 export function TargetStagingProjectTasksPreview({projectId}:{projectId:string}){
   const [view,setView]=useState<View>({status:"empty"});
+  // SSR must not expose an actionable read before hydration and privacy
+  // lifecycle listeners are installed. This is readiness, not authorization.
+  const [initialized,setInitialized]=useState(false);
+  const initializedRef=useRef(false);
   const generation=useRef(0);
   const running=useRef<AbortController|null>(null);
   const inFlight=useRef(false);
@@ -53,7 +57,10 @@ export function TargetStagingProjectTasksPreview({projectId}:{projectId:string})
     window.addEventListener("focus",hide);
     window.addEventListener("offline",offline);
     if(!foreground())conceal(navigator.onLine?"stale":"offline");
+    initializedRef.current=true;
+    setInitialized(true);
     return ()=>{
+      initializedRef.current=false;
       generation.current++;
       running.current?.abort();
       document.removeEventListener("visibilitychange",visible);
@@ -66,7 +73,7 @@ export function TargetStagingProjectTasksPreview({projectId}:{projectId:string})
   },[projectId]);
 
   async function read(next=false){
-    if(inFlight.current)return;
+    if(!initializedRef.current||inFlight.current)return;
     const prior=next&&view.status==="ready"?view.page:null;
     const cursor=prior?.nextCursor;
     if(next&&(!prior||!prior.hasMore||!cursor||
@@ -114,8 +121,8 @@ export function TargetStagingProjectTasksPreview({projectId}:{projectId:string})
         stránce znovu ověří oprávnění k projektu i jeho úkolům.</p>
     </header>
     <div className="stagingProjectActions">
-      <button type="button" disabled={loading}
-        onClick={()=>{conceal();void read();}}>Ověřit a načíst projekt</button>
+      <button type="button" disabled={!initialized||loading}
+        onClick={()=>{if(!initializedRef.current||inFlight.current)return;conceal();void read();}}>Ověřit a načíst projekt</button>
     </div>
     <p role="status" tabIndex={-1} ref={statusRef}>
       {loading?"Ověřuji aktuální přístup…":

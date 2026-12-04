@@ -15,7 +15,7 @@
 .targetScopeOption[aria-checked="true"]{border-color:var(--scope-color);
   background:color-mix(in srgb,var(--scope-color) 14%,var(--surface,#fff));}
 .targetScopeOption[aria-checked="true"] .targetScopeDot{background:var(--scope-color);}
-.targetScopeOption:focus-visible{outline:3px solid var(--scope-color);outline-offset:2px;}
+.targetScopeOption:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
 @media (max-width:700px){
   .targetScopeSwitcher{display:flex;width:100%;}
   .targetScopeOption{padding:8px 8px;}
@@ -29,21 +29,14 @@
 .targetScopeGroup[data-area-kind="shared"]{background:#DBEAFE;}
 .targetScopeRow{min-height:44px;display:flex;align-items:center;padding:8px 12px;
   font-size:17px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;}
-:root[data-theme="dark"] .targetScopeOption{--scope-color:#A78BFA;}
-:root[data-theme="dark"] .targetScopeOption[data-scope-option="personal"]{--scope-color:#4ADE80;}
-:root[data-theme="dark"] .targetScopeOption[data-scope-option="shared"]{--scope-color:#60A5FA;}
-:root[data-theme="dark"] .targetScopeGroup{background:#183a26;color:#f2f2f5;}
-:root[data-theme="dark"] .targetScopeGroup[data-area-kind="shared"]{background:#1b2f55;}
+html[data-theme="night"] .targetScopeOption{--scope-color:var(--v1-scope-all-base);}
+html[data-theme="night"] .targetScopeOption[data-scope-option="personal"]{--scope-color:var(--v1-scope-personal-base);}
+html[data-theme="night"] .targetScopeOption[data-scope-option="shared"]{--scope-color:var(--v1-scope-shared-base);}
+html[data-theme="night"] .targetScopeGroup{background:var(--v1-area-personal);color:var(--text);}
+html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:var(--v1-area-work);}
 .targetScopeGate{display:grid;gap:10px;justify-items:start;padding:12px 0;}
 .targetScopeGate p{margin:0;line-height:1.5;}
 .targetScopeList button,.targetScopeGate button{font:inherit;min-height:44px;padding:8px 14px;
   border-radius:10px;border:1px solid var(--line,#9da99e);background:var(--surface,#fff);
   color:inherit;cursor:pointer;justify-self:start;}
 .targetScopeList button:disabled{opacity:.6;cursor:default;}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme]) .targetScopeOption{--scope-color:#A78BFA;}
-  :root:not([data-theme]) .targetScopeOption[data-scope-option="personal"]{--scope-color:#4ADE80;}
-  :root:not([data-theme]) .targetScopeOption[data-scope-option="shared"]{--scope-color:#60A5FA;}
-  :root:not([data-theme]) .targetScopeGroup{background:#183a26;color:#f2f2f5;}
-  :root:not([data-theme]) .targetScopeGroup[data-area-kind="shared"]{background:#1b2f55;}
-}

@@ -108,3 +108,13 @@
     outline-offset: -2px;
   }
 }
+
+@media (max-width: 700px) {
+  html[data-theme="night"] .appShell .mobileMore {
+    border-radius: 22px;
+    background: var(--surface-raised);
+  }
+  html[data-theme="night"] .appShell .mobileMoreBackdrop {
+    background: var(--overlay);
+  }
+}

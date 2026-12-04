@@ -16,6 +16,7 @@
 import {useCallback,useEffect,useRef,useState} from "react";
 import {useTargetSession} from "./target-data-provider";
 import {TargetDataStatus} from "./target-data-status";
+import {CapturePlusIcon} from "./views/project-icon";
 import {useTargetGate} from "./use-target-gate";
 import {useTargetTick,useTargetWake} from "./use-target-revalidation";
 import {wakeRetryDelay} from "../../lib/target-wake";
@@ -122,7 +123,7 @@ function Shell({route,label,language,children,panelRef,onPrivateCapture}:{
       </button>
       {onPrivateCapture&&<button type="button" data-testid="target-detail-capture"
         onClick={onPrivateCapture}>
-        ＋ {language==="cs"?"Nová soukromá poznámka":"New private note"}
+        <CapturePlusIcon size={16}/> {language==="cs"?"Nová soukromá poznámka":"New private note"}
       </button>}
       {children}
     </aside>

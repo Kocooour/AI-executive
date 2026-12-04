@@ -1,6 +1,5 @@
 "use client";
 import type { LumiApp } from "../use-lumi-app";
-import { mobileDesignV1Preview } from "../navigation";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
 
@@ -9,8 +8,6 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
     activeWorkspaceId,
     activeWorkspaceTone,
     query,
-    resolvedTheme,
-    saveTheme,
     selectWorkspace,
     setAssistantOpen,
     setQuery,
@@ -66,17 +63,6 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
             />
             <kbd>⌘ K</kbd>
           </label>
-          {!mobileDesignV1Preview && (
-            <button
-              className="themeToggle"
-              type="button"
-              aria-label={resolvedTheme === "dark" ? tr("switchLight") : tr("switchDark")}
-              title={resolvedTheme === "dark" ? tr("switchLight") : tr("switchDark")}
-              onClick={() => saveTheme(resolvedTheme === "dark" ? "light" : "dark")}
-            >
-              <span aria-hidden="true">{resolvedTheme === "dark" ? "☀" : "☾"}</span>
-            </button>
-          )}
           <button
             className="aiButton"
             onClick={() => setAssistantOpen(true)}

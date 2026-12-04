@@ -17,6 +17,7 @@ const block = (selector, lines) => `${selector} {\n${lines.map((line) => `  ${li
 export function buildCss(tokens) {
   const themes = tokens.color.themes.map((theme) => theme.id);
   const [first, ...others] = themes;
+  const colorScheme = (theme) => theme === "night" ? "dark" : theme;
   const themedFamilies = [tokens.color, tokens.shadow].filter(Boolean);
   const themedLines = (theme) => themedFamilies.flatMap((family) => family.tokens.map((token) => `--${token.name}: ${themed(token.value, theme, first)};`));
   const plainLines = ["spacing", "radius"].flatMap((key) => (tokens[key]?.tokens ?? []).map((token) => `--${token.name}: ${token.value};`));
@@ -30,9 +31,8 @@ export function buildCss(tokens) {
   ])));
   return [
     `/* ${tokens.name} — generated from tokens.json by scripts/design-tokens.mjs; do not edit */\n`,
-    block(`:root, [data-theme="${first}"]`, [...themedLines(first), ...plainLines, ...fontLines, `color-scheme: ${first};`]),
-    ...others.map((theme) => block(`[data-theme="${theme}"]`, [...themedLines(theme), `color-scheme: ${theme};`])),
-    ...(others.includes("dark") ? [`@media (prefers-color-scheme: dark) {\n${block(":root:not([data-theme])", [...themedLines("dark"), "color-scheme: dark;"]).replace(/^/gm, "  ").trimEnd()}\n}\n`] : []),
+    block(`:root, [data-theme="${first}"]`, [...themedLines(first), ...plainLines, ...fontLines, `color-scheme: ${colorScheme(first)};`]),
+    ...others.map((theme) => block(`[data-theme="${theme}"]`, [...themedLines(theme), `color-scheme: ${colorScheme(theme)};`])),
     ...styles,
   ].join("\n");
 }

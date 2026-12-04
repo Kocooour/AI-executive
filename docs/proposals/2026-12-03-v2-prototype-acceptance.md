@@ -62,9 +62,11 @@ Vlastník 3. 12. 2026 schválil paletu světlého titulku a delegoval navýšen�
 
 1. #522 — závazný cíl a evidence požadavků.
 2. Tokeny, lokální písma, migrace motivu, shell a první vertikální průchod.
-3. Zbývající obrazovky a vrstvy v obou motivech, globální vzhled a C6.
+3. [#527](https://github.com/Kocooour/AI-executive/issues/527) — zbývající obrazovky a vrstvy v obou motivech, globální vzhled, dokončené položky tam, kde je autorizovaný model zobrazuje, a C6.
 4. Dnes/Kalendář: rozsah, časové členství a soukromí (A2), časová osa a skryté události.
-5. Návrhy a schvalování: cílová Oblast, přístup, konflikty, zastaralost a audit.
+5. [#528](https://github.com/Kocooour/AI-executive/issues/528) — skutečný Návrh Lumi v Mém plánu, návrhy a schvalování: cílová Oblast, přístup, konflikty, zastaralost a audit.
 6. Zbývající doložené body A1–C6 a integrační akceptace včetně všech gate v jednom cíleném Playwright scénáři / sadě kroků na 390/1280 px s izolovanými syntetickými daty.
 
 Rozdělení je odhad a může se sloučit, nikoli záminka k sérii čistě technických či fixture-only PR. Zachovat pravidla AGENTS.md a vyžádat rozhodnutí vlastníka před překročením šesti PR. Všech 16 ID je mapováno na ověřitelné požadavky; milník se uzavře až s doloženými testy všech gate. Jeden společný end-to-end gate navazuje na vizuální akceptaci z ROADMAP; bez důkazů žádný PASS. Dokumentační evidence nespouští runtime, nemění data, ACL, příznaky ani neopravňuje nasazení.
+
+**Upřesnění rozsahu vlastníkem 4. 12. 2026:** v PR 2 (#525) zůstávají všechny skutečně dostupné prvky shellu/Mého plánu/Nastavení, jejich typografie, kontrast, osm screenshotů, statická offline cache písem a bezpečný offline fallback. Nezavádět nový datový zdroj návrhů ani nový seznam dokončených úkolů kvůli vizuálnímu testu. Dokončené položky na existujících autorizovaných obrazovkách ověřit v PR 3, skutečný návrh v PR 5; celkové V2 gate zůstávají otevřené do jejich doložení. Offline reload autorizovaných dat je samostatný architektonický milník [#526](https://github.com/Kocooour/AI-executive/issues/526), mimo rozpočet šesti PR V2; žádná změna bezpečnostního modelu bez schválení jeho návrhu.

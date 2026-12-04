@@ -373,7 +373,7 @@ test("after an offline start, quick capture adds a task without waiting for a su
   // A suggestion request would hang (a stalled connection) rather than fail at once.
   await page.route("**/api/task-suggestions", () => undefined);
   const title = `Offline zachyceno bez čekání ${Date.now()}`;
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   await modal.locator("input, textarea").first().fill(title);
   await page.waitForTimeout(1_000);

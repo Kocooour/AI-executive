@@ -51,7 +51,7 @@
   .targetMainSearchActions p{flex:auto;}
   .targetMainSearchActions button,.targetMainSearchMore{width:100%;}
 }
-:root[data-theme="dark"] .targetMainSearchItem[data-area-kind="private"]{
+:root[data-theme="night"] .targetMainSearchItem[data-area-kind="private"]{
   border-inline-start-color:#4ade80;}
-:root[data-theme="dark"] .targetMainSearchItem[data-area-kind="shared"]{
+:root[data-theme="night"] .targetMainSearchItem[data-area-kind="shared"]{
   border-inline-start-color:#60a5fa;}

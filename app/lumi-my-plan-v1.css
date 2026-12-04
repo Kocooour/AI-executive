@@ -29,7 +29,7 @@
   padding: 2px 6px;
   border-radius: 999px;
   background: var(--v1-surface-subtle);
-  color: var(--v1-neutral-stroke);
+  color: var(--v1-muted);
   font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -53,13 +53,8 @@
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-a"] { --v1-plan-area-color: var(--v1-area-extra-a); }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-b"] { --v1-plan-area-color: var(--v1-area-extra-b); }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area[data-preview-area-tone="extra-c"] { --v1-plan-area-color: var(--v1-area-extra-c); }
-html[data-theme="dark"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
-  background: color-mix(in srgb, var(--v1-plan-area-color) 82%, var(--v1-muted) 18%);
-}
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme]) .appShell[data-my-plan-preview="true"] .myPlanV1Area {
-    background: color-mix(in srgb, var(--v1-plan-area-color) 82%, var(--v1-muted) 18%);
-  }
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
+  background: var(--v1-plan-area-color);
 }
 .appShell[data-my-plan-preview="true"] .myPlanV1Area > .taskRowList {
   display: grid;
@@ -133,4 +128,20 @@ html[data-theme="dark"] .appShell[data-my-plan-preview="true"] .myPlanV1Area {
 .appShell[data-my-plan-preview="true"] [data-plan-proposal-approve],
 .appShell[data-my-plan-preview="true"] [data-plan-proposal-reject] {
   min-height: 44px;
+}
+
+/* V2 Night proposal: the existing sibling card is directly on the plan
+   background, never nested in a tinted Area. Do not change review behavior. */
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .todaySuggestion {
+  border: 1px dashed var(--v1-proposal-stroke);
+  background: var(--v2-proposal-gradient);
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .todaySuggestion .proposalOrigin {
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-my-plan-preview="true"] .myPlanV1ProposalImpact {
+  border-color: var(--v1-proposal-stroke);
+  color: var(--text);
+  background: transparent;
 }

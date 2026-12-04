@@ -33,13 +33,27 @@ function color(name, theme) {
   const alias = /^\{(.+)\}$/.exec(value)?.[1];
   return alias ? color(alias, theme) : value;
 }
-function contrast(a, b) {
-  const luminance = (hex) => {
-    const [r, g, bl] = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255)
-      .map((channel) => (channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+function rgba(value) {
+  if (Array.isArray(value)) return value;
+  if (/^#[0-9a-f]{6}$/i.test(value)) return [1, 3, 5].map((index) => parseInt(value.slice(index, index + 2), 16)).concat(1);
+  const match = /^rgba\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\s*\)$/.exec(value);
+  assert.ok(match, "expected #rrggbb or rgba: " + value);
+  return match.slice(1).map(Number);
+}
+function over(base, layer) {
+  const bg = rgba(base), fg = rgba(layer);
+  assert.equal(bg[3], 1, "compositing base must be opaque");
+  return bg.slice(0, 3).map((channel, i) => channel * (1 - fg[3]) + fg[i] * fg[3]).concat(1);
+}
+function contrast(a, b, base = "#140A2A") {
+  const background = over(base, b);
+  const foreground = over(background, a);
+  const luminance = (rgb) => {
+    const [r, g, bl] = rgb.slice(0, 3).map((channel) => channel / 255)
+      .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
   };
-  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  const [high, low] = [luminance(foreground), luminance(background)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 }
 
@@ -73,7 +87,7 @@ test("labels and controls keep their contrast in every theme", () => {
   ];
   for (const { id } of tokens.color.themes) {
     for (const [fg, bg, minimum, what] of pairs) {
-      const ratio = contrast(color(fg, id), color(bg, id));
+      const ratio = contrast(color(fg, id), color(bg, id), color("app-bg", id));
       assert.ok(ratio >= minimum, `${what} (${fg} on ${bg}, ${id}) is ${ratio.toFixed(2)}:1, below ${minimum}:1`);
     }
   }
@@ -125,7 +139,7 @@ test("Lumi v1 light tokens track approved target", () => {
   assert.match(css, /\.lumi-v1-section-title \{[^}]*font-size: 20px;[^}]*font-weight: 700;/s);
 });
 
-test("Lumi v1 typography and semantic colors keep accessible contrast in light and dark", () => {
+test("Lumi v1 typography and semantic colors keep accessible contrast in light and night", () => {
   const textPairs = [
     ["v1-text", "v1-app-bg"],
     ["v1-muted", "v1-app-bg"],
@@ -151,13 +165,13 @@ test("Lumi v1 typography and semantic colors keep accessible contrast in light a
         ["v1-completed-fill", background],
       ]),
   ];
-  for (const theme of ["light", "dark"]) {
+  for (const theme of ["light", "night"]) {
     for (const [foreground, background] of textPairs) {
-      const ratio = contrast(color(foreground, theme), color(background, theme));
+      const ratio = contrast(color(foreground, theme), color(background, theme), color("v1-app-bg", theme));
       assert.ok(ratio >= 4.5, `${theme}: ${foreground} on ${background} is only ${ratio.toFixed(2)}:1`);
     }
     for (const [foreground, background] of strokePairs) {
-      const ratio = contrast(color(foreground, theme), color(background, theme));
+      const ratio = contrast(color(foreground, theme), color(background, theme), color("v1-app-bg", theme));
       assert.ok(ratio >= 3, `${theme}: ${foreground} on ${background} is only ${ratio.toFixed(2)}:1`);
     }
   }
@@ -174,4 +188,77 @@ test("Lumi v1 runtime palette remains behind the existing preview flag", () => {
   assert.match(layout, /import "\.\/lumi-v1-runtime\.css";/);
   assert.match(css, /--ws-personal:\s*var\(--v1-scope-personal\)/);
   assert.match(css, /--ws-all:\s*var\(--v1-scope-all\)/);
+});
+
+const targetV2 = JSON.parse(readFileSync(path.join(path.dirname(tokensPath), "lumi-v2-noc-target-tokens.json"), "utf8"));
+
+test("V2 Noc is the explicit default; light is the only alternate", () => {
+  assert.deepEqual(tokens.color.themes.map((theme) => theme.id), ["night", "light"]);
+  const css = buildCss(tokens);
+  assert.match(css, /:root, \[data-theme="night"\] \{/);
+  assert.match(css, /\[data-theme="light"\] \{/);
+  assert.doesNotMatch(css, /prefers-color-scheme|data-theme="dark"|color-scheme: night/);
+});
+
+test("V2 night tokens match the approved target", () => {
+  const d = targetV2.color;
+  const expected = {
+    "app-bg": d.surface.appBackground, "sidebar-bg": d.surface.sidebar,
+    "surface": d.surface.surface, "surface-raised": d.surface.surfaceRaised,
+    "line": d.surface.line, "line-strong": d.surface.lineStrong,
+    "text": d.surface.textPrimary, "muted": d.surface.textSecondary,
+    "v2-eyebrow": d.surface.eyebrow, "v2-surface-glass": d.surface.surfaceGlass,
+    "v2-nav-bar": d.surface.navBar, "overlay": d.surface.overlay,
+    "v2-glow": d.surface.glow.color,
+    "v1-scope-all-base": d.readScope.all.night, "v1-scope-personal-base": d.readScope.personal.night, "v1-scope-shared-base": d.readScope.shared.night,
+    "v1-area-personal": d.areaGroupNight.personal, "v1-area-work": d.areaGroupNight.work, "v1-area-family": d.areaGroupNight.family,
+    "v1-attention-red": d.attention.strokeRedNight, "v1-attention-orange": d.attention.strokeOrangeNight,
+    "v1-neutral-stroke": d.attention.neutralStrokeNight, "control-border": d.attention.neutralStrokeNight,
+    "v1-completed-fill": d.completed.fill, "v1-completed-text": d.completed.text, "v2-completed-check": d.completed.checkmark,
+    "accent": d.action.accent, "on-accent": d.action.onAccent, "focus-ring": d.action.focusRing,
+    "v1-proposal-stroke": d.proposal.border, "v1-on-proposal": d.proposal.labelText,
+    "danger": d.status.danger, "warning": d.status.warning, "success": d.status.success,
+  };
+  for (const [name, value] of Object.entries(expected)) assert.equal(color(name, "night"), value, name);
+  assert.equal(color("v2-app-gradient", "night"), "linear-gradient(" + d.surface.backgroundGradient.angleDeg + "deg in srgb, " + d.surface.backgroundGradient.stops.join(", ") + ")");
+  assert.equal(color("v2-proposal-gradient", "night"), "linear-gradient(135deg in srgb, " + d.proposal.surfaceGradient.join(", ") + ")");
+  assert.equal(color("v2-title-gradient", "night"), "linear-gradient(90deg in srgb, " + d.rainbow.text.join(", ") + ")");
+  assert.equal(color("v2-title-gradient", "light"), "linear-gradient(90deg in srgb, " + d.rainbow.textLight.join(", ") + ")");
+});
+
+function samples(stops, subdivisions = 100) {
+  const out = [];
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const a = rgba(stops[i]), b = rgba(stops[i + 1]);
+    for (let j = 0; j <= subdivisions; j++) out.push(a.map((channel, k) => channel + (b[k] - channel) * j / subdivisions));
+  }
+  return out;
+}
+
+test("V2 functional text and contours reach contrast on allowed composited backgrounds", () => {
+  const d = targetV2.color;
+  const bases = samples(d.surface.backgroundGradient.stops).concat([rgba(color("surface", "night")), rgba(color("surface-raised", "night"))]);
+  const glowBases = samples(d.surface.backgroundGradient.stops.slice(1)).map((bg) => over(bg, color("v2-glow-functional", "night")));
+  assert.equal(rgba(color("v2-glow-functional", "night"))[3], d.surface.glow.maxAlphaUnderFunctionalContent);
+  const underlying = [...bases, ...glowBases];
+  const areas = ["v1-area-personal", "v1-area-work", "v1-area-family", "v1-area-extra-a", "v1-area-extra-b", "v1-area-extra-c"].map((name) => color(name, "night"));
+  const glass = color("v2-surface-glass", "night");
+  const regular = [[63, 61, 94, 1], ...underlying.flatMap((bg) => [
+    bg, over(bg, glass),
+    ...areas.flatMap((tint) => [over(bg, tint), over(over(bg, tint), glass), over(over(bg, glass), tint)]),
+  ])];
+  const proposal = underlying.flatMap((bg) => samples(d.proposal.surfaceGradient, 20).map((layer) => over(bg, layer)));
+  function minimum(fg, backgrounds, ratio) {
+    const min = backgrounds.reduce((result, bg) => Math.min(result, contrast(fg, bg)), Infinity);
+    assert.ok(min >= ratio, "minimum " + fg + " contrast " + min.toFixed(3) + " below " + ratio);
+  }
+  for (const name of ["text", "muted", "v2-eyebrow", "v1-completed-text", "danger", "warning", "success"]) minimum(color(name, "night"), regular, 4.5);
+  for (const name of ["control-border", "v1-attention-red", "v1-attention-orange", "v1-completed-fill", "focus-ring", "accent", "v1-scope-all-base", "v1-scope-personal-base", "v1-scope-shared-base"]) minimum(color(name, "night"), regular, 3);
+  for (const name of ["text", "muted", "v1-on-proposal"]) minimum(color(name, "night"), proposal, 4.5);
+  for (const name of ["v1-proposal-stroke", "focus-ring"]) minimum(color(name, "night"), proposal, 3);
+  assert.ok(contrast(color("on-accent", "night"), color("accent", "night")) >= 4.5);
+  assert.ok(contrast(color("v2-completed-check", "night"), color("v1-completed-fill", "night")) >= 4.5);
+  for (const fg of samples(d.rainbow.text)) minimum(fg, [...regular, ...proposal], 3);
+  const lightBackgrounds = ["v1-app-bg", "v1-surface-subtle", "v1-area-personal", "v1-area-work", "v1-area-family", "v1-area-extra-a", "v1-area-extra-b", "v1-area-extra-c", "v1-proposal-surface"].map((name) => color(name, "light"));
+  for (const fg of samples(d.rainbow.textLight)) minimum(fg, lightBackgrounds, 3);
 });
