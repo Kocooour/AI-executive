@@ -192,3 +192,68 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     }, {marker,old});
   }
 }
+
+
+/**
+ * Area fill witness: sample the real left padding, away from borders, text and
+ * rounded corners, and the same pixels with only the Area fill removed.
+ * The expected foreground and alpha come from the approved palette, not from
+ * computed style. This is a compositing witness, not a new tint contrast gate.
+ */
+export async function renderedAreaTint(page: Page, group: Locator, rgba: readonly [number,number,number,number], evidence: TestInfo) {
+  await group.scrollIntoViewIfNeeded();
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  const marker="data-v2-area-tint-witness";
+  const old=await group.getAttribute(marker);
+  await group.evaluate((el,key)=>el.setAttribute(key,""),marker);
+  try {
+    const box=await group.boundingBox();
+    const viewport=page.viewportSize();
+    if(!box||!viewport)throw Error("Missing Area geometry");
+    const x=Math.ceil(box.x)+3;
+    const top=Math.max(Math.ceil(box.y)+20,4);
+    const bottom=Math.min(Math.floor(box.y+box.height)-20,viewport.height-4);
+    const y=Math.floor((top+bottom)/2)-1;
+    const clip={x,y,width:2,height:3};
+    if(bottom-top<3||x<0||x+2>viewport.width||y<0||y+3>viewport.height)
+      throw Error("Area padding not visible for pixel witness");
+    const style=await group.evaluate(el=>{
+      const s=getComputedStyle(el);
+      return {image:s.backgroundImage,padding:parseFloat(s.paddingLeft),border:parseFloat(s.borderLeftWidth)};
+    });
+    if(style.image!=="none"||style.padding<6||style.border>2)
+      throw Error("Area witness does not have clear padding: "+JSON.stringify(style));
+    const original=await page.screenshot({clip,scale:"css",animations:"disabled"});
+    const after=await group.boundingBox();
+    if(!after||(["x","y","width","height"] as const).some(k=>Math.abs(box[k]-after[k])>0.1))
+      throw Error("Area geometry changed");
+    const background=await page.screenshot({clip,scale:"css",animations:"disabled",
+      style:"["+marker+"]{background-color:transparent!important;}"});
+    const result=await page.evaluate(async({original,background,rgba})=>{
+      const decode=async(data:string)=>{
+        const image=new Image();image.src="data:image/png;base64,"+data;await image.decode();
+        const canvas=document.createElement("canvas");canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
+        const ctx=canvas.getContext("2d");if(!ctx)throw Error("canvas unavailable");
+        ctx.drawImage(image,0,0);return ctx.getImageData(0,0,canvas.width,canvas.height).data;
+      };
+      const [fg,bg]=await Promise.all([original,background].map(decode));
+      if(fg.length!==24||bg.length!==24)throw Error("Area pixel witness clip changed");
+      let maxError=0,changedPixels=0;
+      const samples:Array<{actual:number[];underlying:number[];expected:number[]}>=[];
+      for(let i=0;i<fg.length;i+=4){
+        const expected=[0,1,2].map(c=>Math.round(bg[i+c]*(1-rgba[3])+rgba[c]*rgba[3]));
+        const actual=Array.from(fg.slice(i,i+3)),underlying=Array.from(bg.slice(i,i+3));
+        maxError=Math.max(maxError,...actual.map((v,c)=>Math.abs(v-expected[c])));
+        if(actual.some((v,c)=>v!==underlying[c]))changedPixels++;
+        samples.push({actual,underlying,expected});
+      }
+      return {maxError,changedPixels,sampleCount:fg.length/4,samples};
+    },{original:original.toString("base64"),background:background.toString("base64"),rgba});
+    await evidence.attach("area-tint-original",{body:original,contentType:"image/png"});
+    await evidence.attach("area-tint-underlying",{body:background,contentType:"image/png"});
+    await evidence.attach("area-tint-measurement",{body:JSON.stringify({clip,rgba,...result},null,2),contentType:"application/json"});
+    return result;
+  } finally {
+    await group.evaluate((el,{marker,old})=>{if(old===null)el.removeAttribute(marker);else el.setAttribute(marker,old);},{marker,old});
+  }
+}

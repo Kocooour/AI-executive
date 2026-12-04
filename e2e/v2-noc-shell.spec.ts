@@ -2,7 +2,7 @@
  * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
 import type { Page } from "@playwright/test";
-import { renderedContrast } from "./v2-rendered-contrast";
+import { renderedContrast, renderedAreaTint } from "./v2-rendered-contrast";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
   "requires isolated synthetic personal-v1 fixture");
@@ -110,7 +110,9 @@ for (const width of [390, 1280]) {
       const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as { seed: { areaTitle: string } } | null;
       if (!store) throw Error("real synthetic store required");
       await page.setViewportSize({ width, height: 844 });
-      await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);
+      await page.addInitScript(({mode,origin}) => {
+        if (location.origin === origin) localStorage.setItem("ai-executive-theme", mode);
+      }, {mode:theme,origin:new URL(baseURL).origin});
       const externalFonts: string[] = [];
       page.on("request", (request) => {
         if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(baseURL).origin) externalFonts.push(request.url());
@@ -189,8 +191,21 @@ for (const width of [390, 1280]) {
       await page.mouse.move(0, 0);
       await page.screenshot({ path: testInfo.outputPath("my-plan-" + theme + "-" + width + ".png"), animations: "disabled" });
 
+      const h1 = page.locator(".pageTitleRow h1");
+      // The title witness includes the decorative legacy star. It must not
+      // use the lower-contrast yellow day indicator in either theme.
+      const titleInk = await h1.evaluate(el=>({title:getComputedStyle(el).color,
+        decoration:getComputedStyle(el,"::before").color}));
+      expect(titleInk.decoration).toBe(titleInk.title);
+      const group = today.locator('.stagingMyPlanArea[data-area-kind="private"]').filter({hasText:title});
+      await expect(group).toHaveCount(1);
+      await expect(plan).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
+      await expect(group).toHaveCSS("background-color",theme==="night"?"rgba(74, 222, 128, 0.09)":"rgb(220, 252, 231)");
+      const tint = await renderedAreaTint(page, group, theme==="night"?[74,222,128,0.09]:[220,252,231,1],testInfo);
+      expect(tint.maxError).toBeLessThanOrEqual(2);
+      expect(tint.changedPixels).toBe(tint.sampleCount);
       const witnesses = [
-        await renderedContrast(page, page.locator(".pageTitleRow h1"), 3, "text"),
+        await renderedContrast(page, h1, 3, "text"),
         await renderedContrast(page, accent, 3, "gradient", testInfo),
         await renderedContrast(page, task, 4.5, "text"),
         await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
@@ -269,8 +284,9 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #bad {color:#aaa}
     #gradient {background-image:linear-gradient(90deg in srgb,#000 0%,#000 38%,#eee 50%,#000 62%,#000 100%);
       background-clip:text;-webkit-background-clip:text;color:transparent}
+    /* Darker positive control leaves headroom for rasterization on fractional coordinates. */
     #good-gradient {width:299.5px;transform:translate(0.25px,0.25px);
-      background-image:linear-gradient(90deg in srgb,#000,#333);
+      background-image:linear-gradient(90deg in srgb,#000,#222);
       background-clip:text;-webkit-background-clip:text;color:transparent}
     #edge {width:100px;height:60px;border:4px solid #aaa;background:#fff;margin:12px}
     #missing {width:100px;height:60px;border:0;margin:12px}
@@ -313,9 +329,14 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
 
 for (const theme of ["night", "light"] as const) {
   test("theme head is correct before framework hydration: " + theme, async ({browser,baseURL}) => {
+    if (!baseURL) throw Error("isolated base URL required");
     const ctx=await browser.newContext({baseURL,serviceWorkers:"block"});
     try {
-      await ctx.addInitScript(({key,theme})=>localStorage.setItem(key,theme),{key,theme});
+      // Init scripts also execute on the opaque about:blank document. Keep
+      // the real storage exception check intact; seed only our app origin.
+      await ctx.addInitScript(({key,theme,origin})=>{
+        if (location.origin === origin) localStorage.setItem(key,theme);
+      },{key,theme,origin:new URL(baseURL).origin});
       await ctx.route("**/_next/static/**",route=>route.request().resourceType()==="script"?route.abort():route.continue());
       const page=await ctx.newPage();
       await page.goto("/offline");

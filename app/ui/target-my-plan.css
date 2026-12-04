@@ -15,16 +15,17 @@
 }
 
 /* V2: real embedded server-backed My Plan, not the standalone staging page.
-   Only already-authorized groups are tinted; no new model or write behavior. */
+   Only already-authorized groups are tinted; no new model or write behavior.
+   Embedded selectors outrank the standalone preview regardless of chunk order. */
 .stagingMyPlanPreview.stagingMyPlanEmbedded {
   font-family: var(--font-sans);
   gap: 20px;
 }
-.stagingMyPlanEmbedded .stagingMyPlanArea {
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea {
   background: var(--v1-area-personal);
   border-color: var(--v1-neutral-stroke);
 }
-.stagingMyPlanEmbedded .stagingMyPlanArea[data-area-kind="shared"] {
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea[data-area-kind="shared"] {
   background: var(--v1-area-work);
 }
 .stagingMyPlanEmbedded .stagingMyPlanArea li+li { border-color: var(--line); }
@@ -68,6 +69,9 @@
   color: var(--warning); border-color: var(--v1-attention-orange); background: var(--surface-raised);
 }
 .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 32px; font-weight: 600; }
+/* The legacy star is decorative, not a deadline or status indicator. Keep
+   its shape, but inherit the approved title ink in both themes. */
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { color: currentColor; }
 .v2PlanAccentHost:empty { display: none; }
 .v2PlanTitleAccent {
   margin: 4px 0 0;
