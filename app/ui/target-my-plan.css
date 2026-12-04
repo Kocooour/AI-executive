@@ -76,7 +76,7 @@
 .v2PlanTitleAccent {
   margin: 4px 0 0;
   font-family: var(--font-accent);
-  font-size: clamp(26px, 3.2vw, 42px);
+  font-size: 26px;
   font-weight: 400;
   line-height: 1.25;
   color: var(--text);
@@ -90,4 +90,9 @@
 }
 @media (forced-colors: active) {
   .v2PlanTitleAccent { background: none; color: CanvasText; }
+}
+
+@media (min-width: 1024px) {
+  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 48px; }
+  .v2PlanTitleAccent { font-size: 42px; }
 }

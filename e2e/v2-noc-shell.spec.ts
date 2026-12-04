@@ -163,6 +163,10 @@ for (const width of [390, 1280]) {
       expect(todayCount).toBeGreaterThan(0);
       await expect(accent).toHaveText("Dnes a dřívější: " + new Intl.NumberFormat("cs-CZ").format(todayCount));
       await expect(accent).toHaveCSS("font-family", /^["']?Source Serif 4/);
+      await expect(accent).toHaveCSS("font-size", width === 390 ? "26px" : "42px");
+      await expect(accent).toHaveCSS("font-weight", "400");
+      await expect(page.locator(".pageTitleRow h1")).toHaveCSS("font-size", width === 390 ? "32px" : "48px");
+      await expect(page.locator(".pageTitleRow h1")).toHaveCSS("font-weight", "600");
       expect(parseFloat(await accent.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
       const serif = await page.evaluate(async () => {
         await document.fonts.ready;
@@ -253,8 +257,8 @@ for (const width of [390, 1280]) {
       expect(externalFonts).toEqual([]);
 
       // Prove only the static assets can be fetched offline via the installed
-      // service worker. This deliberately does NOT claim gate 6 (private data
-      // on offline reload), which needs an explicit owner decision.
+      // service worker. Authorized offline data is separately tracked in #526;
+      // this PR retains the existing private-data fail-closed behavior.
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });
       await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
       await expect.poll(() => page.evaluate(async paths => {
@@ -269,6 +273,11 @@ for (const width of [390, 1280]) {
           return response.ok && String.fromCharCode(...bytes.slice(0, 4)) === "wOF2";
         })), fontAssets);
         expect(cached).toEqual([true, true, true, true]);
+        await page.goto("/?view=MyPlanPreview&scope=personal");
+        await expect(page.getByRole("heading", {name: "You're offline"})).toBeVisible();
+        await expect(page.getByTestId("target-my-plan")).toHaveCount(0);
+        await expect(page.getByTestId("v2-plan-title-accent")).toHaveCount(0);
+        await expect(page.getByText(title, {exact:true})).toHaveCount(0);
       } finally { await context.setOffline(false); }
     });
   }
