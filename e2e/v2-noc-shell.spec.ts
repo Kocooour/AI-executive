@@ -1,7 +1,7 @@
 /** V2: real personal-v1 browser theme migration and first visual witness.
  * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
-import type { Page } from "@playwright/test";
+import type { Page, BrowserContext, TestInfo } from "@playwright/test";
 import { renderedContrast, renderedAreaTint } from "./v2-rendered-contrast";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
@@ -262,24 +262,149 @@ for (const width of [390, 1280]) {
       await page.evaluate(async () => { await navigator.serviceWorker.ready; });
       await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
       await expect.poll(() => page.evaluate(async paths => {
+        if (!await caches.has("ai-executive-shell-v13")) return false;
         const cache = await caches.open("ai-executive-shell-v13");
-        return (await Promise.all(paths.map(path => cache.match(path)))).every(Boolean);
+        return (await Promise.all([...paths, "/offline"].map(path => cache.match(path)))).every(Boolean);
       }, fontAssets)).toBe(true);
-      await context.setOffline(true);
-      try {
-        const cached = await page.evaluate(async paths => Promise.all(paths.map(async path => {
-          const response = await fetch(path, {cache: "no-store"});
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          return response.ok && String.fromCharCode(...bytes.slice(0, 4)) === "wOF2";
-        })), fontAssets);
-        expect(cached).toEqual([true, true, true, true]);
-        await page.goto("/?view=MyPlanPreview&scope=personal");
-        await expect(page.getByRole("heading", {name: "You're offline"})).toBeVisible();
-        await expect(page.getByTestId("target-my-plan")).toHaveCount(0);
-        await expect(page.getByTestId("v2-plan-title-accent")).toHaveCount(0);
-        await expect(page.getByText(title, {exact:true})).toHaveCount(0);
-      } finally { await context.setOffline(false); }
+      await verifyOfflineFallback(page, context, baseURL, title, testInfo);
     });
+  }
+}
+
+
+// The Chromium 1.56 offline setting can disable the page's authorization
+// request while the active service worker's own navigation fetch still
+// resolves (observed by the coordinator in review 6185318912). Do not confuse
+// an application-level refusal with the cached /offline document. Observe the
+// native fetch, then force exactly one network rejection at the worker's fetch
+// boundary to exercise its real navigation catch path. Never mock the app,
+// return fake HTML, or alter the installed worker source/cache policy.
+type OfflineNavigationRecord = {
+  branch: "natural" | "forced";
+  cache: RequestCache;
+  result: "resolved" | "rejected" | "injected-rejection";
+  status?: number;
+};
+type OfflineWorkerProbe = {
+  original: typeof fetch;
+  records: OfflineNavigationRecord[];
+};
+type ProbedWorkerGlobal = typeof globalThis & {__v2OfflineProbe?: OfflineWorkerProbe};
+
+async function verifyOfflineFallback(page: Page, context: BrowserContext, baseURL: string, title: string, evidence: TestInfo) {
+  const planURL = new URL("/?view=MyPlanPreview&scope=personal",baseURL).href;
+  const forcedURL = new URL(planURL);
+  forcedURL.searchParams.set("v2OfflineWitness","network-rejection");
+  const cachedDocument = await page.evaluate(async () => {
+    const cache=await caches.open("ai-executive-shell-v13");
+    const fallback=await cache.match("/offline");
+    if (!fallback || !fallback.ok) throw Error("Missing static offline document");
+    return fallback.text();
+  });
+  expect(cachedDocument.includes(title)).toBe(false);
+  const controller=await page.evaluate(()=>navigator.serviceWorker.controller?.scriptURL);
+  expect(controller).toBeTruthy();
+  await expect.poll(()=>context.serviceWorkers().some(w=>w.url()===controller)).toBe(true);
+  const worker=context.serviceWorkers().find(w=>w.url()===controller);
+  if(!worker)throw Error("Missing active service worker");
+  await worker.evaluate(({planURL,forcedURL})=>{
+    const g=globalThis as ProbedWorkerGlobal;
+    if(g.__v2OfflineProbe)throw Error("Offline probe already installed");
+    const original=g.fetch;
+    const records:OfflineNavigationRecord[]=[];
+    g.__v2OfflineProbe={original,records};
+    g.fetch=async (input,init)=>{
+      // Only the two exact test navigations, never API or static requests.
+      if(!(input instanceof Request)||input.mode!=="navigate"||
+        (input.url!==planURL&&input.url!==forcedURL))return original.call(g,input,init);
+      const cache=init?.cache??input.cache;
+      if(input.url===forcedURL){
+        records.push({branch:"forced",cache,result:"injected-rejection"});
+        throw new TypeError("Synthetic navigation network rejection");
+      }
+      try {
+        const response=await original.call(g,input,init);
+        records.push({branch:"natural",cache,result:"resolved",status:response.status});
+        return response;
+      } catch(error) {
+        records.push({branch:"natural",cache,result:"rejected"});
+        throw error;
+      }
+    };
+  },{planURL,forcedURL:forcedURL.href});
+  const readRecords=()=>worker.evaluate(()=>{
+    const probe=(globalThis as ProbedWorkerGlobal).__v2OfflineProbe;
+    if(!probe)throw Error("Offline probe lost");
+    return probe.records;
+  });
+  const assertNoPrivateData=async()=>{
+    await expect(page.getByTestId("target-my-plan")).toHaveCount(0);
+    await expect(page.getByTestId("v2-plan-title-accent")).toHaveCount(0);
+    await expect(page.getByText(title,{exact:true})).toHaveCount(0);
+  };
+  try {
+    await context.setOffline(true);
+    const cached = await page.evaluate(async paths => Promise.all(paths.map(async path => {
+      const response=await fetch(path,{cache:"no-store"});
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      return response.ok&&String.fromCharCode(...bytes.slice(0,4))==="wOF2";
+    })),fontAssets);
+    expect(cached).toEqual([true,true,true,true]);
+
+    const natural=await page.goto(planURL);
+    if(!natural)throw Error("Missing offline navigation response");
+    expect(natural.fromServiceWorker()).toBe(true);
+    const observations=await readRecords();
+    expect(observations).toHaveLength(1);
+    const observed=observations[0];
+    expect(observed.branch).toBe("natural");
+    expect(observed.cache).toBe("no-store");
+    const usedFallback=(await natural.text())===cachedDocument;
+    await evidence.attach("offline-native-navigation",{
+      body:JSON.stringify({observed,fromServiceWorker:natural.fromServiceWorker(),
+        status:natural.status(),cacheControl:natural.headers()["cache-control"],usedFallback},null,2),
+      contentType:"application/json"
+    });
+    if(observed.result==="rejected"){
+      expect(usedFallback).toBe(true);
+      await expect(page.getByRole("heading",{name:"You're offline",exact:true})).toBeVisible();
+    }else{
+      // The worker obtained an HTTP document, but the page is offline.
+      // Require the precise existing auth failure, not any empty screen.
+      expect(observed.result).toBe("resolved");
+      expect(observed.status).toBe(200);
+      expect(usedFallback).toBe(false);
+      await expect(page.locator(".authCard").getByRole("heading",{name:"Nelze ověřit přístup",exact:true})).toBeVisible();
+      await expect(page.locator(".authCard").getByRole("alert")).toContainText("Server nemohl ověřit přístup");
+      await expect(page.locator(".authCard").getByRole("button",{name:"Zkusit znovu",exact:true})).toBeVisible();
+    }
+    await assertNoPrivateData();
+
+    // Independent deterministic witness of the real installed worker's catch
+    // path even if the native worker fetch above could still reach the server.
+    const rejected=await page.goto(forcedURL.href);
+    if(!rejected)throw Error("Missing forced-failure navigation response");
+    const final=await readRecords();
+    expect(final).toHaveLength(2);
+    expect(final[1]).toEqual({branch:"forced",cache:"no-store",result:"injected-rejection"});
+    expect(rejected.fromServiceWorker()).toBe(true);
+    expect(rejected.status()).toBe(200);
+    expect((await rejected.text())===cachedDocument).toBe(true);
+    await expect(page.getByRole("heading",{name:"You're offline",exact:true})).toBeVisible();
+    await assertNoPrivateData();
+    await evidence.attach("offline-forced-network-rejection",{
+      body:JSON.stringify({observed:final[1],fromServiceWorker:true,exactCachedDocument:true},null,2),
+      contentType:"application/json"
+    });
+  } finally {
+    try {
+      await worker.evaluate(()=>{
+        const g=globalThis as ProbedWorkerGlobal;
+        if(!g.__v2OfflineProbe)throw Error("Offline probe lost during cleanup");
+        g.fetch=g.__v2OfflineProbe.original;
+        delete g.__v2OfflineProbe;
+      });
+    } finally { await context.setOffline(false); }
   }
 }
 
