@@ -538,6 +538,10 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
   inset: env(safe-area-inset-top, 0px) 0 auto;
   height: 3px;
   pointer-events: none;
+  /* Inside the top bar's own stacking context: painted over its background
+     but beneath its controls, so it never tints a functional contour such as
+     the search field border. */
+  z-index: -1;
   box-shadow: 0 0 16px 3px color-mix(in srgb, var(--v2-scope-line-color, var(--workspace-color)) var(--v2-scope-glow), transparent);
 }
 @media (max-width: 700px) {

@@ -48,7 +48,12 @@ export async function renderedContrast(page: Page, element: Locator, required: n
   const fixedClip = contour || kind === "gradient";
   const devicePixelRatio=await page.evaluate(()=>window.devicePixelRatio);
   const layers: Record<string,string>={};
-  const capture = async (css?: string) => {
+  // Text witnesses measure readable text only. Decorative aria-hidden glyphs
+  // (e.g. coloured navigation icons) inherit the mask fill and would otherwise
+  // be measured as text; hide them identically in every layer.
+  const decorative = kind === "text" || kind === "placeholder" ? selector + " [aria-hidden=\"true\"]{visibility:hidden!important;}" : "";
+  const capture = async (extra?: string) => {
+    const css = decorative + (extra ?? "") || undefined;
     if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "device", style: css})).toString("base64");
     if (!clip) throw Error("Missing fixed pixel clip");
     // Prevent silent cropping or drift between the mask captures.
@@ -77,9 +82,22 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     await persistV2Evidence(evidence,prefix+"-geometry",{body:JSON.stringify({subject,kind,required,error,devicePixelRatio,clip,originalBox,originalScroll,css},null,2),contentType:"application/json"});
   };
   try {
+    // Every probe is centred: a sticky top bar or bottom navigation must never
+    // cover the measured element (that would sample the overlay instead).
+    await element.evaluate(el=>el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}));
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    const occluder=await element.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      const points=[[0.5,0.5],[0.15,0.5],[0.85,0.5]].map(([fx,fy])=>[r.left+r.width*fx,r.top+r.height*fy]);
+      for(const [x,y] of points){
+        const hit=document.elementFromPoint(x,y);
+        if(hit&&hit!==el&&!el.contains(hit)&&!hit.contains(el))
+          return (hit.tagName+"."+String(hit.className||"")).slice(0,80);
+      }
+      return null;
+    });
+    if(occluder) throw Error("Measured element is covered by another element: "+occluder);
     if (fixedClip) {
-      await element.evaluate(el=>el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}));
-      await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
       originalBox=await element.boundingBox();
       originalScroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
       const viewport=page.viewportSize();

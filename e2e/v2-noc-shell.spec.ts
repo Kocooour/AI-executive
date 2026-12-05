@@ -408,6 +408,7 @@ for (const width of [390, 1280]) {
       await measure("settings explanatory text",general.locator("p:visible"),4.5);
       await measure("settings install status",general.locator(".installStatus:visible"),4.5);
       await measure("settings enabled button labels",general.locator("button:enabled:visible"),4.5,"text",false);
+      await measure("settings consent action contour",general.locator(".targetInboxAIConsent > button:enabled:visible"),3,"border",false);
       // Re-open More on the settings route to cover its actual selected state.
       if(width===390){
         await page.locator('.mobileNav [data-nav-tab="More"]').click();
