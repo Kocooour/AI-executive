@@ -3,11 +3,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 /** Retain synthetic diagnostics even when the passing test has no trace/report. */
-export async function persistV2Evidence(info: TestInfo, name: string, data: {body: Buffer|string; contentType: "image/png"|"application/json"}) {
+export async function persistV2Evidence(info: TestInfo, name: string, data: {body: Buffer|string; contentType: "image/png"|"application/json"}, attach=true) {
   const output=info.outputPath(name+(data.contentType==="image/png"?".png":".json"));
   await mkdir(dirname(output),{recursive:true});
   await writeFile(output,data.body);
-  await info.attach(name,{path:output,contentType:data.contentType});
+  if(attach) await info.attach(name,{path:output,contentType:data.contentType});
 }
 
 
@@ -24,10 +24,13 @@ type Kind = "text" | "gradient" | "outline" | "border" | "focus" | "placeholder"
  * Functional contours use an expanded stable viewport clip. Black/white masks
  * identify each stroke and the nearest unpainted pixel on both sides. A probe
  * without a full set of four side witnesses fails closed.
- * All coordinates use CSS pixels and the same clip. A zero-pixel probe fails.
+ * Layout/clip coordinates remain CSS pixels; capture uses native device pixels.
+ * High-DPI rasterization provides opaque cores even on thin glyphs and 1px
+ * strokes without enlarging the CSS element or relaxing the 98% mask gate.
+ * A zero-pixel probe or missing contour side still fails.
  * The mask styles are screenshot-only and never change persistent state.
  */
-export async function renderedContrast(page: Page, element: Locator, required: number, kind: Kind, evidence?: TestInfo) {
+export async function renderedContrast(page: Page, element: Locator, required: number, kind: Kind, evidence?: TestInfo, subject?: string) {
   await element.scrollIntoViewIfNeeded();
   await page.evaluate(async () => { await document.fonts.ready; });
   const marker = "data-v2-rendered-contrast";
@@ -43,8 +46,10 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     (kind === "text" || kind === "placeholder" ? "text-shadow:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") + "}";
   const contour = kind === "border" || kind === "outline" || kind === "focus";
   const fixedClip = contour || kind === "gradient";
+  const devicePixelRatio=await page.evaluate(()=>window.devicePixelRatio);
+  const layers: Record<string,string>={};
   const capture = async (css?: string) => {
-    if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "css", style: css})).toString("base64");
+    if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "device", style: css})).toString("base64");
     if (!clip) throw Error("Missing fixed pixel clip");
     // Prevent silent cropping or drift between the mask captures.
     const box = await element.boundingBox();
@@ -54,11 +59,23 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     )) throw Error("Pixel clip changed during measurement");
     const scroll=await page.evaluate(()=>({x:window.scrollX,y:window.scrollY}));
     if (!originalScroll||scroll.x!==originalScroll.x||scroll.y!==originalScroll.y) throw Error("Viewport scroll changed during measurement");
-    return (await page.screenshot({clip, animations:"disabled", scale:"css", style:css})).toString("base64");
+    return (await page.screenshot({clip, animations:"disabled", scale:"device", style:css})).toString("base64");
   };
   let clip: {x:number;y:number;width:number;height:number}|undefined;
   let originalBox: {x:number;y:number;width:number;height:number}|null = null;
   let originalScroll: {x:number;y:number}|null = null;
+  const saveFailedProbe=async(error:string)=>{
+    if(!evidence||!subject)return;
+    const prefix="failed-"+subject.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/-$/,"");
+    for(const [name,data] of Object.entries(layers))
+      await persistV2Evidence(evidence,prefix+"-"+name,{body:Buffer.from(data,"base64"),contentType:"image/png"});
+    const css=await element.evaluate(el=>{
+      const s=getComputedStyle(el);
+      return {color:s.color,font:s.font,borderWidth:s.borderWidth,borderColor:s.borderColor,
+        outline:s.outline,background:s.background,opacity:s.opacity};
+    }).catch(()=>null);
+    await persistV2Evidence(evidence,prefix+"-geometry",{body:JSON.stringify({subject,kind,required,error,devicePixelRatio,clip,originalBox,originalScroll,css},null,2),contentType:"application/json"});
+  };
   try {
     if (fixedClip) {
       await element.evaluate(el=>el.scrollIntoView({block:"center",inline:"center",behavior:"instant"}));
@@ -81,19 +98,20 @@ export async function renderedContrast(page: Page, element: Locator, required: n
       if(x<0||y<0||right>viewport.width||bottom>viewport.height||right<=x||bottom<=y)throw Error("Fixed pixel clip is outside viewport or empty");
       clip={x,y,width:right-x,height:bottom-y};
     }
-    const original = await capture();
-    const background = await capture(style("transparent"));
-    const black = await capture(style("#000"));
-    const white = await capture(style("#fff"));
+    const original = layers.original=await capture();
+    const background = layers.background=await capture(style("transparent"));
+    const black = layers["black-mask"]=await capture(style("#000"));
+    const white = layers["white-mask"]=await capture(style("#fff"));
     const gradient = kind === "gradient"
       ? await capture(selector + "{background-clip:border-box!important;-webkit-background-clip:border-box!important;color:transparent!important;-webkit-text-fill-color:transparent!important;}")
       : null;
+    if(gradient!==null) layers["full-gradient"]=gradient;
     // Persist raw layers on synthetic acceptance runs for diagnosis.
     if (kind === "gradient" && evidence) {
       for (const [name,data] of [["original",original],["background",background],["black-mask",black],["white-mask",white],["full-gradient",gradient]] as const) {
         if(data!==null) await persistV2Evidence(evidence,"gradient-"+name,{body:Buffer.from(data,"base64"),contentType:"image/png"});
       }
-      await persistV2Evidence(evidence,"gradient-geometry",{body:JSON.stringify({clip,originalBox,originalScroll,css:await element.evaluate(el=>{
+      await persistV2Evidence(evidence,"gradient-geometry",{body:JSON.stringify({clip,originalBox,originalScroll,devicePixelRatio,css:await element.evaluate(el=>{
         const s=getComputedStyle(el);return {backgroundImage:s.backgroundImage,backgroundClip:s.backgroundClip,
           backgroundSize:s.backgroundSize,backgroundPosition:s.backgroundPosition,font:s.font};
       })}),contentType:"application/json"});
@@ -175,7 +193,7 @@ export async function renderedContrast(page: Page, element: Locator, required: n
         };
         scan(false);scan(true);
         if(insideMinimum===null||outsideMinimum===null||sideCounts.some(n=>n===0))
-          throw Error("Missing inside/outside contour witness on one or more sides");
+          throw Error("Missing inside/outside contour witness on one or more sides: "+JSON.stringify({sideCounts,insideMinimum,outsideMinimum,count}));
         minimum=Math.min(minimum,insideMinimum,outsideMinimum);
       }
       let gradientMinimum: number | null = null;
@@ -201,7 +219,12 @@ export async function renderedContrast(page: Page, element: Locator, required: n
     if (measured.count === 0 || !Number.isFinite(measured.minimum)) throw Error("No opaque rendered " + kind + " pixels");
     if (kind === "gradient" && (measured.gradientPixels !== measured.width*measured.height || measured.gradientMinimum === null || !Number.isFinite(measured.gradientMinimum)))
       throw Error("Missing full-length rendered gradient witness");
-    return {kind, required, ...measured};
+    if(measured.minimum<required && evidence && subject)
+      await saveFailedProbe("ratio "+measured.minimum+" below "+required);
+    return {kind, required, devicePixelRatio, ...measured};
+  } catch(error) {
+    if(evidence && subject) await saveFailedProbe(error instanceof Error?error.message:String(error));
+    throw error;
   } finally {
     await element.evaluate((el, {marker, old}) => {
       if (old===null) el.removeAttribute(marker); else el.setAttribute(marker,old);

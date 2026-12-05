@@ -7,6 +7,10 @@ import { renderedContrast, renderedAreaTint, renderedCapturePlus, persistV2Evide
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
   "requires isolated synthetic personal-v1 fixture");
 
+// Same 390/1280 CSS layout at a native high-DPI raster. No CSS zoom or
+// modified foreground/font weight, and no lowered opaque-mask/contrast gate.
+test.use({deviceScaleFactor:3});
+
 const key = "ai-executive-theme";
 const colors = { night: "#140A2A", light: "#FFFFFF" } as const;
 const manifests = { night: "/manifest.webmanifest", light: "/manifest-light.webmanifest" } as const;
@@ -113,6 +117,7 @@ for (const width of [390, 1280]) {
       } | null;
       if (!store) throw Error("real synthetic store required");
       await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(()=>window.devicePixelRatio)).toBe(3);
       await page.addInitScript(({mode,origin}) => {
         if (location.origin === origin) localStorage.setItem("ai-executive-theme", mode);
       }, {mode:theme,origin:new URL(baseURL).origin});
@@ -200,7 +205,7 @@ for (const width of [390, 1280]) {
         "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."];
       const persistCoverage=async(complete=false)=>{
         await persistV2Evidence(testInfo,complete?"scoped-control-contrast":"scoped-control-contrast-partial",
-          {body:JSON.stringify({width,theme,complete,coverage,unavailable,failures,scopeNotes},null,2),contentType:"application/json"});
+          {body:JSON.stringify({width,theme,complete,coverage,unavailable,failures,scopeNotes},null,2),contentType:"application/json"},complete||failures.length>0);
       };
       const measure=async(subject:string, elements:Locator, minimum:number,
         kind:Parameters<typeof renderedContrast>[3]="text", required=true)=>{
@@ -215,7 +220,7 @@ for (const width of [390, 1280]) {
               await test.step(name,async()=>{
                 const el=elements.nth(i);
                 await expect(el,name).toBeVisible();
-                const witness=await renderedContrast(page,el,minimum,kind);
+                const witness=await renderedContrast(page,el,minimum,kind,testInfo,name);
                 coverage.push({subject:name,witness});
                 expect.soft(witness.minimum,name+" contrast").toBeGreaterThanOrEqual(minimum);
                 await persistCoverage();
@@ -244,7 +249,7 @@ for (const width of [390, 1280]) {
       }
       await expect(task).toBeVisible();
       await page.mouse.move(0, 0);
-      await page.screenshot({ path: testInfo.outputPath("my-plan-" + theme + "-" + width + ".png"), animations: "disabled" });
+      await page.screenshot({ path: testInfo.outputPath("my-plan-" + theme + "-" + width + ".png"), animations: "disabled", scale:"css" });
 
       const h1 = page.locator(".pageTitleRow h1");
       // The title witness includes the decorative legacy star. It must not
@@ -359,7 +364,7 @@ for (const width of [390, 1280]) {
       await expect(detailTitle).toBeInViewport();
       await page.evaluate(async()=>{await document.fonts.ready;});
       if (width === 1280) {
-        await page.screenshot({path: testInfo.outputPath("my-plan-inspector-" + theme + ".png"), animations: "disabled"});
+        await page.screenshot({path: testInfo.outputPath("my-plan-inspector-" + theme + ".png"), animations: "disabled", scale:"css"});
       }
       // The authorized detail, not the loading shell, is the contrast subject.
       witnesses.push(await renderedContrast(page,detailTitle,4.5,"text"));
@@ -384,7 +389,7 @@ for (const width of [390, 1280]) {
       await expect(appearance).toBeVisible();
       await expect(page.locator(".settingsPanel")).toHaveCSS("font-family", /^Figtree/);
       await page.mouse.move(0, 0);
-      await page.screenshot({path: testInfo.outputPath("settings-" + theme + "-" + width + ".png"), animations: "disabled"});
+      await page.screenshot({path: testInfo.outputPath("settings-" + theme + "-" + width + ".png"), animations: "disabled", scale:"css"});
       const headings = page.locator(".settingsPanel section:not([hidden]) h2:visible");
       const headingCount = await headings.count();
       expect(headingCount).toBeGreaterThanOrEqual(2);
@@ -634,6 +639,41 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect((await renderedContrast(page,page.locator("#placeholder-good"),4.5,"placeholder")).minimum).toBeGreaterThan(4.5);
   expect((await renderedContrast(page,page.locator("#placeholder-bad"),4.5,"placeholder")).minimum).toBeLessThan(4.5);
   await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
+});
+
+test("V2 high-DPI witness distinguishes thin text and fractional one-pixel contours",async({page})=>{
+  expect(await page.evaluate(()=>window.devicePixelRatio)).toBe(3);
+  await page.setViewportSize({width:390,height:844});
+  await page.setContent(`<style>
+    body{margin:16px;background:#fff;color:#111;font:400 14px Arial,sans-serif}
+    small{display:block;font:400 14px Arial,sans-serif;margin:12px 0}
+    #small-good{color:#222} #small-bad{color:#aaa}
+    .scroll{display:flex;width:335px;overflow-x:auto;padding:2px;gap:6px;margin:12px 0}
+    button{flex:none;padding:0 14px;height:44px;border:1px solid #222;border-radius:999px;
+      background:transparent;transform:translate(.25px,.25px);font:inherit}
+    #thin-bad{border-color:#ddd}
+    .glass{background:rgba(255,255,255,.8);backdrop-filter:blur(4px);padding:12px}
+    .search{display:flex;border:1px solid #222;border-radius:7px;transform:translate(.25px,.25px);padding:8px}
+    input{border:0;background:transparent;min-width:0}
+  </style><small id="small-good">Naplánováno na dnešek</small><small id="small-bad">Naplánováno na dnešek</small>
+  <div class="scroll"><button>Obecné</button><button id="thin-good">Prostor</button><button>Notifikace</button>
+    <button>Kalendář</button><button id="thin-bad">Data</button></div>
+  <div class="glass"><label class="search"><input placeholder="Hledat"></label></div>`);
+  const smallGood=await renderedContrast(page,page.locator("#small-good"),4.5,"text");
+  const smallBad=await renderedContrast(page,page.locator("#small-bad"),4.5,"text");
+  expect(smallGood.count).toBeGreaterThan(0);
+  expect(smallGood.minimum).toBeGreaterThanOrEqual(4.5);
+  expect(smallBad.minimum).toBeLessThan(4.5);
+  const good=await renderedContrast(page,page.locator("#thin-good"),3,"border");
+  const bad=await renderedContrast(page,page.locator("#thin-bad"),3,"border");
+  const glass=await renderedContrast(page,page.locator(".search"),3,"border");
+  for(const witness of [good,bad,glass]){
+    expect(witness.devicePixelRatio).toBe(3);
+    expect(witness.sideCounts.every(n=>n>0)).toBe(true);
+  }
+  expect(good.minimum).toBeGreaterThanOrEqual(3);
+  expect(glass.minimum).toBeGreaterThanOrEqual(3);
+  expect(bad.minimum).toBeLessThan(3);
 });
 
 for (const theme of ["night", "light"] as const) {
