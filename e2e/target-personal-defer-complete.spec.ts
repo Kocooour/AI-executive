@@ -456,9 +456,18 @@ for(const width of [390,1280]){
     await detail.getByTestId("target-project-task-create-form").getByRole("textbox",{name:"Název"}).fill("P2 nový "+t);
     const save=detail.getByTestId("target-project-task-create-save");
     await expect(save).toBeEnabled({timeout:20_000});
-    const created=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/target-staging/project-tasks");
+    // Record the real create reply as it passes (the server still answers; nothing is mocked).
+    const replies:unknown[]=[];
+    await page.route("**/api/target-staging/project-tasks",async route=>{
+      if(route.request().method()!=="POST")return route.fallback();
+      const response=await route.fetch();
+      replies.push(await response.json().catch(()=>null));
+      await route.fulfill({response});
+    });
     await save.click();
-    expect(await (await created).json()).toMatchObject({ok:true,projectReopened:true});
+    await expect.poll(()=>replies.length).toBe(1);
+    expect(replies[0]).toMatchObject({ok:true,projectReopened:true});
+    await page.unroute("**/api/target-staging/project-tasks");
     await expect(detail.getByTestId("target-project-reopened-notice")).toBeVisible({timeout:20_000});
     expect(status()).toBe("open");
     await page.keyboard.press("Escape");
