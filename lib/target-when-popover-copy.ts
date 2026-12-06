@@ -6,6 +6,9 @@ const MONTHS_CS=["ledna","února","března","dubna","května","června","červen
 const WD_CS=["po","út","st","čt","pá","so","ne"];
 const WD_CS_LONG=["pondělí","úterý","středa","čtvrtek","pátek","sobota","neděle"];
 const WD_EN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+/** Ends a clause with exactly one terminal punctuation mark (a short date already ends with ".", a title may end with "?"). */
+export function sentence(text:string):string{const t=text.trimEnd();return /[.!?…]$/.test(t)?t:t+".";}
+function csTasksDone(n:number):string{return n===1?"Dokončen i 1 úkol.":n>=2&&n<=4?`Dokončeny i ${n} úkoly.`:`Dokončeno i ${n} úkolů.`;}
 const parts=(day:string)=>{const d=new Date(day+"T12:00:00.000Z");
   return {y:d.getUTCFullYear(),m:d.getUTCMonth(),d:d.getUTCDate(),wd:(d.getUTCDay()+6)%7};};
 export const whenWeekdays=(l:WhenPopoverLanguage)=>l==="cs"?WD_CS:WD_EN;
@@ -37,13 +40,15 @@ export type WhenCopy={
   deadlineStays:(due:string)=>string;hideInstead:string;
   saved:(day:string)=>string;savedSomeday:string;savedNone:string;savedLumi:(day:string)=>string;
   undo:string;failed:string;stale:string;
+  /** project write whose outcome is unknown (503/429/offline after the request left) */
+  projectUncertain:string;projectRetry:string;projectUndoFailed:string;projectUndoUncertain:string;undoRetry:string;
   /** project completion */
   completeProject:(title:string)=>string;reopenProject:(title:string)=>string;
   projectOpenTasks:(n:number)=>string;completeWithTasks:string;cancel:string;
-  projectTooMany:(n:number)=>string;projectTooManyNow:string;projectCompleted:(title:string)=>string;projectTasksCompleted:(n:number)=>string;
+  projectTooMany:(n:number)=>string;projectTooManyNow:string;projectCompleted:(title:string)=>string;projectCompletedMessage:(title:string,tasks:number)=>string;projectTasksCompleted:(n:number)=>string;
   projectReopened:string;projectAutoReopened:string;
   /** Someday group */
-  somedayGroup:string;somedayEmpty:string;somedayLoading:string;somedayExpand:string;somedayCollapse:string;
+  somedayGroup:string;somedayEmpty:string;somedayLoading:string;somedayExpand:string;somedayCollapse:string;somedayUnavailable:string;
   scheduleAction:(title:string)=>string;
 };
 const cs:WhenCopy={
@@ -61,17 +66,19 @@ const cs:WhenCopy={
   },
   lumiNoCalendar:"bez kalendáře",
   overdueTitle:d=>`Po termínu (${d})`,overdueConfirm:"Přesto naplánovat",overdueCancel:"Zrušit",
-  deadlineStays:d=>`Termín zůstává ${d}. Odložení mění jen Kdy.`,hideInstead:"Jen skrýt upozornění",
+  deadlineStays:d=>`Termín zůstává ${sentence(d)} Odložení mění jen Kdy.`,hideInstead:"Jen skrýt upozornění",
   saved:d=>`Naplánováno na ${d}.`,savedSomeday:"Přesunuto do Někdy.",savedNone:"Kdy odebráno.",savedLumi:d=>`Naplánováno na ${d} podle návrhu Lumi.`,
   undo:"Zpět",failed:"Změnu se nepodařilo uložit.",stale:"Údaje se mezitím změnily, zkuste to znovu.",
+  projectUncertain:"Výsledek ukládání není jistý. Zopakujte přesně stejný příkaz.",projectRetry:"Ověřit uložením znovu",
+  projectUndoFailed:"Vrácení se teď nepodařilo, zkuste to znovu.",projectUndoUncertain:"Výsledek vrácení není jistý. Zopakujte stejné vrácení.",undoRetry:"Zkusit vrátit znovu",
   completeProject:t=>"Dokončit projekt: "+t,reopenProject:t=>"Znovu otevřít projekt: "+t,
   projectOpenTasks:n=>n===1?"Projekt má 1 otevřený úkol.":n>=2&&n<=4?`Projekt má ${n} otevřené úkoly.`:`Projekt má ${n} otevřených úkolů.`,
   completeWithTasks:"Dokončit i úkoly",cancel:"Zrušit",
   projectTooMany:n=>`Projekt má ${n} otevřených úkolů. Najednou lze dokončit nejvýše 200, dokončete část úkolů ručně.`,
   projectTooManyNow:"Projekt má víc než 200 otevřených úkolů. Najednou lze dokončit nejvýše 200, dokončete část úkolů ručně.",
-  projectCompleted:t=>"Projekt dokončen: "+t,projectTasksCompleted:n=>n===1?"Dokončen i 1 úkol.":n>=2&&n<=4?`Dokončeny i ${n} úkoly.`:`Dokončeno i ${n} úkolů.`,
+  projectCompleted:t=>"Projekt dokončen: "+t,projectCompletedMessage:(t,n)=>sentence("Projekt dokončen: "+t)+(n>0?" "+csTasksDone(n):""),projectTasksCompleted:csTasksDone,
   projectReopened:"Projekt znovu otevřen.",projectAutoReopened:"Projekt byl znovu otevřen, protože do něj přibyl úkol.",
-  somedayGroup:"Někdy",somedayEmpty:"Nic v Někdy.",somedayLoading:"Načítám Někdy…",somedayExpand:"Zobrazit Někdy",somedayCollapse:"Skrýt Někdy",
+  somedayGroup:"Někdy",somedayEmpty:"Nic v Někdy.",somedayLoading:"Načítám Někdy…",somedayExpand:"Zobrazit Někdy",somedayCollapse:"Skrýt Někdy",somedayUnavailable:"Někdy se teď nepodařilo načíst.",
   scheduleAction:t=>"Naplánovat: "+t,
 };
 const en:WhenCopy={
@@ -89,17 +96,19 @@ const en:WhenCopy={
   },
   lumiNoCalendar:"no calendar",
   overdueTitle:d=>`After the deadline (${d})`,overdueConfirm:"Schedule anyway",overdueCancel:"Cancel",
-  deadlineStays:d=>`The deadline stays ${d}. Postponing only changes When.`,hideInstead:"Just hide the alert",
+  deadlineStays:d=>`The deadline stays ${sentence(d)} Postponing only changes When.`,hideInstead:"Just hide the alert",
   saved:d=>`Scheduled for ${d}.`,savedSomeday:"Moved to Someday.",savedNone:"When removed.",savedLumi:d=>`Scheduled for ${d} as suggested by Lumi.`,
   undo:"Undo",failed:"The change could not be saved.",stale:"The data changed meanwhile, try again.",
+  projectUncertain:"The save outcome is uncertain. Retry the exact same command.",projectRetry:"Retry the same command",
+  projectUndoFailed:"Undo did not go through right now, try again.",projectUndoUncertain:"The Undo outcome is uncertain. Retry the same Undo.",undoRetry:"Retry Undo",
   completeProject:t=>"Complete project: "+t,reopenProject:t=>"Reopen project: "+t,
   projectOpenTasks:n=>n===1?"The project has 1 open task.":`The project has ${n} open tasks.`,
   completeWithTasks:"Complete tasks too",cancel:"Cancel",
   projectTooMany:n=>`The project has ${n} open tasks. At most 200 can be completed at once, complete some manually.`,
   projectTooManyNow:"The project has more than 200 open tasks. At most 200 can be completed at once, complete some manually.",
-  projectCompleted:t=>"Project completed: "+t,projectTasksCompleted:n=>n===1?"1 task completed too.":`${n} tasks completed too.`,
+  projectCompleted:t=>"Project completed: "+t,projectCompletedMessage:(t,n)=>sentence("Project completed: "+t)+(n>0?" "+(n===1?"1 task completed too.":`${n} tasks completed too.`):""),projectTasksCompleted:n=>n===1?"1 task completed too.":`${n} tasks completed too.`,
   projectReopened:"Project reopened.",projectAutoReopened:"The project was reopened because a task was added.",
-  somedayGroup:"Someday",somedayEmpty:"Nothing in Someday.",somedayLoading:"Loading Someday…",somedayExpand:"Show Someday",somedayCollapse:"Hide Someday",
+  somedayGroup:"Someday",somedayEmpty:"Nothing in Someday.",somedayLoading:"Loading Someday…",somedayExpand:"Show Someday",somedayCollapse:"Hide Someday",somedayUnavailable:"Someday could not be loaded right now.",
   scheduleAction:t=>"Schedule: "+t,
 };
 export const whenCopy=(l:WhenPopoverLanguage):WhenCopy=>l==="cs"?cs:en;

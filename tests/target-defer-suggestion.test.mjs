@@ -56,3 +56,10 @@ test("no suitable day inside the horizon",()=>{
   const loads=[];for(let i=1;i<=35;i++)loads.push(load(addDays(today,i),9));
   assert.equal(suggestNearestDay({today,dueOn:null,loads,calendar:none}),null);
 });
+test("the task's current When day is never suggested (Použít would be a silent no-op)",()=>{
+  const r=suggestNearestDay({today,dueOn:null,loads:[],calendar:none,currentWhenOn:"2026-12-08"});
+  assert.equal(r.day,"2026-12-09");
+  const due=suggestNearestDay({today,dueOn:"2026-12-08",loads:[],calendar:none,currentWhenOn:"2026-12-08"});
+  assert.notEqual(due.day,"2026-12-08");assert.equal(due.afterDueOn,true);
+  assert.equal(suggestNearestDay({today,dueOn:null,loads:[],calendar:none,currentWhenOn:"2026-12-20"}).day,"2026-12-08");
+});

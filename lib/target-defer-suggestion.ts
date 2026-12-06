@@ -16,6 +16,8 @@ export type DeferCalendar=
 export type DeferSuggestionInput={
   today:string;dueOn:string|null;loads:readonly DeferDayLoad[];calendar:DeferCalendar;
   horizonDays?:number;
+  /** The task's current When day: never suggested (applying it would be a silent no-op). */
+  currentWhenOn?:string|null;
 };
 export type DeferSuggestion={
   day:string;
@@ -47,6 +49,7 @@ export function suggestNearestDay(input:DeferSuggestionInput):DeferSuggestion|nu
   }
   const fresh=input.calendar?.state==="fresh"?input.calendar.freeMinutesByDay:null;
   const eligible=(day:string):{ok:boolean;calendar:boolean}=>{
+    if(input.currentWhenOn&&day===input.currentWhenOn)return {ok:false,calendar:false};
     if((load.get(day)??0)>=BUSY_DAY_TASKS)return {ok:false,calendar:false};
     if(fresh&&Object.prototype.hasOwnProperty.call(fresh,day)){
       const minutes=fresh[day];
