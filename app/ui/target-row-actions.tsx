@@ -44,14 +44,14 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
 }
 
 export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
-  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,dueOnForNote}:{
+  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,onSnooze,snoozeLabel}:{
   language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
   dueOn:string|null;
   /** The ✦ read is gated separately (default off). */
   planningRead:boolean;calendar?:DeferCalendar;busy?:boolean;
   onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
   /** Visible text instead of the calendar icon (Home attention "Odložit"). */
-  label?:string;onOpenChange?:(open:boolean)=>void;dueOnForNote?:string|null;
+  label?:string;onOpenChange?:(open:boolean)=>void;onSnooze?:()=>void;snoozeLabel?:string;
 }){
   const copy=whenCopy(language);
   const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
@@ -87,6 +87,7 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
       title={title} today={today} whenOn={whenOn} someday={someday} dueOn={dueOn}
       suggestion={suggestion} suggestionState={state} busy={busy}
       deadlineStays={deadlineStays} onHide={onHide} somedayEnabled={planningRead}
+      onSnooze={onSnooze?()=>{setOpen(false);onSnooze();}:undefined} snoozeLabel={snoozeLabel}
       onChoose={choice=>{setOpen(false);onChoose(choice);}}/>
   </>;
 }

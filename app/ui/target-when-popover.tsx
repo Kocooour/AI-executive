@@ -18,7 +18,7 @@ export type WhenChoice=
 export type WhenSuggestionState="off"|"loading"|"ready"|"none";
 
 export function TargetWhenPopover({open,anchor,onClose,language,title,today,whenOn,someday,dueOn,
-  suggestion,suggestionState="off",busy=false,onChoose,deadlineStays=false,onHide,somedayEnabled=true}:{
+  suggestion,suggestionState="off",busy=false,onChoose,deadlineStays=false,onHide,somedayEnabled=true,onSnooze,snoozeLabel}:{
   open:boolean;anchor:HTMLElement|null;onClose:()=>void;language:WhenPopoverLanguage;
   title:string;today:string;whenOn:string|null;someday:boolean;dueOn:string|null;
   suggestion?:DeferSuggestion|null;suggestionState?:WhenSuggestionState;busy?:boolean;
@@ -27,6 +27,8 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   deadlineStays?:boolean;onHide?:()=>void;
   /** Someday needs the v28 schema and its read; hidden when that gate is off. */
   somedayEnabled?:boolean;
+  /** Secondary action (Home attention): temporarily hide the alert instead of moving When. */
+  onSnooze?:()=>void;snoozeLabel?:string;
 }){
   const copy=whenCopy(language);
   const tomorrow=useMemo(()=>addDays(today,1),[today]);
@@ -186,6 +188,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
         onClick={()=>onChoose({kind:"someday"})}>{someday?copy.somedayNow:copy.someday}</button>}
       {(whenOn!==null||someday)&&<button type="button" disabled={busy} data-testid="target-when-remove"
         onClick={()=>onChoose({kind:"none"})}>{copy.remove}</button>}
+      {onSnooze&&<button type="button" disabled={busy} data-testid="target-when-snooze" onClick={onSnooze}>{snoozeLabel}</button>}
       {deadlineStays&&onHide&&<button type="button" disabled={busy} data-testid="target-when-hide" onClick={onHide}>{copy.hideInstead}</button>}
       <button type="button" className="targetWhenClose" onClick={close}>{copy.close}</button>
     </div>
