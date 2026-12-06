@@ -394,7 +394,10 @@ for(const width of [390,1280]){
     await openMyPlan();
     await expect(planRow(seed.taskTitle)).toHaveCount(1);
     await page.getByRole("button",{name:"Dokončit úkol: "+seed.taskTitle}).click();
-    await expect(planRow(seed.taskTitle)).toHaveCount(0);
+    // D1 (#529): the completed row lingers briefly as a non-actionable check; it is no longer an
+    // open, completable row.
+    await expect(page.getByRole("button",{name:"Dokončit úkol: "+seed.taskTitle})).toHaveCount(0);
+    await expect(page.locator('li:not([data-lingering="true"]) [data-detail-row^="task:"]').filter({hasText:seed.taskTitle})).toHaveCount(0);
     await page.getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
     await expect(page.getByRole("status").filter({hasText:"Obnovení potvrzeno."})).toBeVisible();
     // The original personal day is atomically restored by My Plan Undo.

@@ -87,7 +87,10 @@ for(const width of [390,1280]){
     await expect(page.getByRole("status").filter({hasText:"Dokončení potvrzeno."}),
       "Completion PATCH HTTP "+completed.status()).toBeVisible({timeout:35_000});
     await expect(page.getByRole("button",{name:"Vrátit dokončení (Undo)"})).toBeEnabled();
-    await expect(page.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(0);
+    // D1 (#529): the completed row lingers briefly as a non-actionable check; it is no longer an open,
+    // completable row.
+    await expect(page.getByRole("button",{name:"Dokončit úkol: "+title})).toHaveCount(0);
+    await expect(page.locator('li:not([data-lingering="true"]) [data-detail-row="task:'+id+'"]')).toHaveCount(0);
     // Observe the actual fresh read made by creation Undo, not a mocked
     // response or a permissive assertion accepting an unrelated refusal.
     // Buffer the real server response before forwarding it to Chromium. CDP

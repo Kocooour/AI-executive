@@ -62,7 +62,10 @@ for(const width of [390,1280]){
     await expect(today.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(1);
     await expect(undated.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(0);
     await page.getByRole("button",{name:"Dokončit úkol: "+title}).click();
-    await expect(taskRow(id)).toHaveCount(0);
+    // D1 (#529): the completed row lingers briefly as a non-actionable check; it is no longer an
+    // open, completable row.
+    await expect(page.getByRole("button",{name:"Dokončit úkol: "+title})).toHaveCount(0);
+    await expect(page.locator('li:not([data-lingering="true"]) [data-detail-row="task:'+id+'"]')).toHaveCount(0);
     await page.getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
     await expect(today.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(1);
     await expect(undated.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(0);
