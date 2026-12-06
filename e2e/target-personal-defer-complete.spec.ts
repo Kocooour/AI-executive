@@ -637,3 +637,42 @@ for(const width of [390,1280]){
     });
   }
 }
+
+// #533 Tester A P2: the When popover opened from the task DETAIL owns the keyboard: Esc closes only
+// the popover and returns focus to "Naplánovat"; Tab and Shift+Tab cycle inside the popover.
+for(const width of [390,1280]){
+  test(`P2-5 When popover inside task detail: Esc closes only the popover, focus returns, Tab stays inside at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="P25 detail "+t+" "+width,id="p25:"+t+width;
+    task(id,title,null,localDay(0));
+    const root=await plan_(page,width);
+    const row=root.locator('[data-detail-row="task:'+early(id)+'"]');
+    await expect(row).toBeVisible();
+    await row.click();
+    const detail=page.getByTestId("target-detail");
+    await expect(detail).toContainText(title);
+    const trigger=detail.getByTestId("target-detail-edit-schedule");
+    await expect(trigger).toBeVisible({timeout:20_000});
+    await trigger.click();
+    const pop=page.getByTestId("target-when-popover");
+    await expect(pop).toBeVisible();
+    // focus moves into the popover and is not pulled back into the panel
+    await expect.poll(()=>pop.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    for(const key of ["Tab","Tab","Tab","Tab","Tab","Tab","Tab","Tab","Shift+Tab","Shift+Tab","Shift+Tab"]){
+      await page.keyboard.press(key);
+      await expect(pop).toBeVisible();
+      expect(await pop.evaluate(el=>el.contains(document.activeElement)),"focus after "+key).toBe(true);
+    }
+    // Shift+Tab from the first control wraps to the last one, still inside
+    await pop.locator("button:not([disabled])").first().focus();
+    await page.keyboard.press("Shift+Tab");
+    expect(await pop.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await expect(detail).toBeVisible();
+    await expect(trigger).toBeFocused();
+    // a second Esc (popover closed) closes the detail as before
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+  });
+}

@@ -140,7 +140,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     return m;
   };
   const node=<div ref={root} className="targetWhen" role="dialog" aria-modal="false" aria-label={copy.dialog(title)}
-    data-testid="target-when-popover" style={place} onKeyDown={onKeyDown}>
+    data-testid="target-when-popover" data-lumi-overlay="when" style={place} onKeyDown={onKeyDown}>
     <div className="targetWhenHead">
       <strong className="targetWhenMonth" aria-live="polite">{monthLabel(days[7]??days[0],language)}</strong>
       <button type="button" className="targetWhenNav" disabled={page===0||busy} onClick={()=>{wantFocus.current=false;setPage(p=>Math.max(0,p-1));}}>{copy.back}</button>

@@ -64,6 +64,10 @@ const humanDate=(day:string,locale:string)=>{
   }catch{return day;}
 };
 
+/** An overlay that owns the keyboard while open: any [data-lumi-overlay] (When popover) or another
+ * modal than the panel itself. */
+const ownedOverlayOpen=()=>typeof document!=="undefined"&&
+  document.querySelector('[data-lumi-overlay],[aria-modal="true"]:not([data-testid="target-detail"])')!==null;
 const FOCUSABLE='a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 function Shell({route,label,language,children,panelRef,onPrivateCapture}:{
@@ -80,6 +84,10 @@ function Shell({route,label,language,children,panelRef,onPrivateCapture}:{
     if(!panel)return;
     const onKey=(event:KeyboardEvent)=>{
       if(event.defaultPrevented)return;
+      // #533: a popover or dialog opened FROM the panel (When popover, project completion dialog)
+      // is portaled to <body>. While it is open it owns Esc (closes only itself and returns focus
+      // to its trigger) and Tab (cycles inside it); the panel must not close or pull focus back.
+      if((event.key==="Escape"||event.key==="Tab")&&ownedOverlayOpen())return;
       if(event.key==="Escape"){
         const target=event.target instanceof Element?event.target:null;
         if(target?.closest("input, textarea, select"))return;
@@ -101,7 +109,7 @@ function Shell({route,label,language,children,panelRef,onPrivateCapture}:{
     const onFocusIn=(event:FocusEvent)=>{
       const target=event.target;
       if(!(target instanceof Node)||panel.contains(target))return;
-      if(target instanceof Element&&target.closest('[aria-modal="true"]'))return;
+      if(target instanceof Element&&target.closest('[aria-modal="true"],[data-lumi-overlay]'))return;
       panel.focus({preventScroll:true});
     };
     document.addEventListener("keydown",onKey);
