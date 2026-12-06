@@ -345,7 +345,7 @@ for(const width of [390,1280]){
     // Explicit date controls also work on the pinned day. Shortcuts stay
     // relative to the real current day, never to the selected date.
     // #529: the row's When popover replaces the inline date input; the planned day is shown on the row.
-    const planned=(d:string)=>row.locator("xpath=ancestor::li[1]").getByText(plannedDayText(d));
+    const planned=(d:string)=>row.locator("xpath=ancestor::li[1]").getByText("Naplánováno: "+plannedDayText(d),{exact:true});
     await expect(planned(future)).toBeVisible();
     await expect(plan.getByRole("button",{name:"Naplánovat: "+title,exact:true})).toHaveCount(1);
     await expect(plan.getByRole("button",{name:"Naplánovat: "+otherTitle,exact:true})).toHaveCount(1);
