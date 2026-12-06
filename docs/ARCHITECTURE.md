@@ -23,7 +23,7 @@ oprávnění a není alternativou k serverové ACL. Neotevíratelné ID se nepl�
 První zapnutí při revizi nastavení 0 a výchozím UTC uloží zónu prohlížeče
 přes stávající revizně chráněný PATCH; pozdější zapnutí volbu nemění.
 E-2 vault `target_push_subscriptions` v aplikační SQLite zůstává mimo
-backup/export; target schéma zůstává v27. Existující plánovač přebírá
+backup/export; target schéma zůstává v27 (v28 viz „Cílové schéma v28 — Někdy a dokončení projektu“ níže). Existující plánovač přebírá
 legacy task attention i bez VAPID (žádné duplicitní upozornění), ale
 odesílá jen s platnými samostatnými klíči; legacy reminders se nemění.
 Před odhlášením E-3 ověří serverový stav konkrétního endpointu a případně
@@ -1024,3 +1024,14 @@ loopback request URL plus an allowed public `Origin`. The opt-in
 `Personal acceptance on the real isolated store` browser job exercises a
 real task CREATE through a loopback reverse proxy preserving Host/Origin
 while adding no forwarded-host metadata.
+
+### Cílové schéma v28 — Někdy a dokončení projektu (#529)
+
+Aditivní změna cílového úložiště (`lib/target-project-status-schema.ts`), identická pro čerstvou bootstrap a pro explicitní upgrade v27 → v28 (`lib/target-project-status-schema-upgrade.ts`, v řetězu skriptu `scripts/target-staging-upgrade-inbox.mjs --apply`; nikdy při startu ani z HTTP požadavku, bez produkčního běhu):
+
+- `projects.status` (`open|completed`) a `projects.completed_at_ms` s triggery soudržnosti a přírůstkem `revision` při změně stavu (change log a synchronizace tedy projekt hlásí automaticky).
+- `personal_task_someday(user_id, task_id, revision)`: osobní stav Někdy, vzájemně se vylučující s řádkem v `personal_task_plans`, stejné ACL guardy a úklid při ztrátě oprávnění, změna zvyšuje `personal_plan_epochs` o jedna za řádek. Na rozdíl od dne přežívá dokončení úkolu (Undo jej tak obnoví).
+- `project_status_receipts` a `project_status_receipt_tasks`: neměnný, ohraničený (8192) ledger bez obsahu; druhá tabulka je přesná množina úkolů dokončených jednou akcí (nejvýše 200) pro Undo vše-nebo-nic. Journal má druh `project_status`.
+- Zápis: `lib/target-project-status-writer.ts` (příkaz `…/project-status/command`, default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED`): ACL projektu i každého dotčeného úkolu v jedné `BEGIN IMMEDIATE`, CAS projektu, digest množiny otevřených úkolů, idempotence, atomický zápis. Přidání úkolu do dokončeného projektu jej znovu otevře ve stejné transakci (`reopenCompletedProjectForTask`; stejné právo zápisu jako vložení úkolu, jinak se zápis zamítne celý).
+- Čtení: `…/task-temporal/planning` (`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED`) vrací jen počty zátěže po dnech (vlastní práce podle vlastního Kdy, cizí a nepřidělené sdílené úkoly jen podle společného termínu) a seznam vlastního Někdy; seznam projektů nese `status` a `writable`.
+- Preflight kontroluje soudržnost stavu projektu, ACL a vyloučení Někdy vůči dni, ohraničení a vazby receiptů.

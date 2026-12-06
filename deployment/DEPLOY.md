@@ -674,3 +674,22 @@ AI_EXECUTIVE_TARGET_STAGING_HTTP_TEMPORAL_DUE_ON_WRITE_ENABLED=true
 This completes the updated personal-v1 profile. The previous profile is partial and deploy-safe refuses it before stopping the service. No schema migration, new service, or new VAPID keys are required. The existing detail-edit and HTTP gates remain mandatory; the server preflight and write ACL still decide who can edit deadlines. A shared deadline is visible to authorized Area readers. Personal When remains actor-private.
 
 Run the exact-SHA release gates above before deploying. F-1 acceptance (#518) includes the isolated browser test at 390/1280 and the owner iPhone/Mac check; do not mark F-1 or E complete on a green unit suite alone.
+
+### Schema upgrade v27 → v28 (project completion and personal Someday, issue #529)
+
+Project completion, the actor-private Someday state and the project status
+receipt ledger need the target schema v28. As with v27 the application
+**never** migrates on startup or from an HTTP request. The existing explicit
+\`scripts/target-staging-upgrade-inbox.mjs --apply\` now chains the
+idempotent v26 to v27 and v27 to v28 steps (same arguments), and \`--check\`
+requires the current v28 schema. The upgrade is additive (no data rewrite) and
+is verified on synthetic stores only; **no production run is part of the code
+change**. A production upgrade needs a separate owner approval and a verified
+archive of the pre-upgrade store, exactly as for v27. Code built before v28
+does not read v28, so a return to earlier code is only possible by an
+owner-approved restore of the archived v27 store. The new default-off flags
+\`AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED\`,
+\`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED\` and
+\`AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED\` belong to the reviewed
+\`personal-v1\` profile; they take effect only after the owner-approved
+deployment and schema upgrade.

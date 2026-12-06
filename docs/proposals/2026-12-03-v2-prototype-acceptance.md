@@ -33,6 +33,18 @@ Stav „doloženo“ znamená doložený požadavek, nikoli PASS implementace. V
 | C5 | **V Dnes je návrh bloku u svého úkolu** („✦ Návrh: 11:00–11:30 · Posoudit“), ne jako samostatná karta pod seznamem; v Mém plánu smí zůstat oddělená fialová plocha. | V Dnes je návrh v řádku / pod řádkem příslušného úkolu; Posoudit otevře týž dialog. | Doloženo |
 | C6 | Jiskra ✦ i pro logo a Lumi Chat; návrh rozlišit plochou a textem. | G-C6 | Doloženo |
 
+## D1–D5 — rychlé dokončení a odložení (#529, PR 7)
+
+| ID | Očekávané chování (zdroj: UX-UI „Rychlé dokončení a odložení“, body 5, 8, 9) | Akceptace | Stav |
+|---|---|---|---|
+| D1 | Dokončení jedním klepnutím (nebo Enter/mezerník) na čtverec úkolu; řádek zůstane krátce viditelný, hlášení nabídne hlídané Zpět. | Přesně jeden zápis `PATCH …/status`; Zpět vrátí stav; klávesnice stejně. | Implementováno, k ověření v CI |
+| D2 | Okno Kdy: ikona po najetí a při fokusu klávesnicí, mřížka 5 týdnů, Dál/Zpět, **Někdy**, **Odebrat Kdy**; uložení dne = 2 akce; den po termínu vyžaduje kontrolní krok; termín se nikdy nemění; telefon: tah doprava (ne od okraje, svislý posun neotevře), vždy i tlačítko. | Počet kliků a stav na serveru; Esc vrátí fokus; Someday nezávislé na `dueOn`; kontrast pixelovými svědky v Noci i Světlém na 390/1280. | Implementováno, k ověření v CI |
+| D3 | ✦ Nejbližší vhodný termín: deterministický, s důvodem, uloží se až po Použít; „bez kalendáře“ při nečerstvém či chybějícím kalendáři; cizí soukromé úkoly, Kdy a Někdy výsledek neovlivní ani neuniknou (G-A2). | Fixture s plným zítřkem a volným pozítřkem; druhá identita; tělo odpovědi bez cizích dat. | Implementováno, k ověření v CI |
+| D4 | Pozornost na Domů: Odložit otevře okno a posune Kdy; u upozornění na termín okno uvede „Termín zůstává“ a nabídne Skrýt. | Propadlé Kdy zmizí po posunu; termín beze změny. | Implementováno, k ověření v CI |
+| D5 | Dokončení projektu: bez otevřených úkolů jedno klepnutí; s otevřenými úkoly volba „Dokončit i úkoly“ / „Zrušit“; atomický zápis; Zpět vrací projekt a právě dokončené úkoly; bez práva zápisu žádný ovladač a serverové zamítnutí; přidání úkolu do dokončeného projektu jej znovu otevře. | Jeden zápis, exaktní množina Zpět, hotový dřív zůstane hotový. | Implementováno, k ověření v CI |
+
+Rozpočet V2: **7 PR celkem** (PR 7 = #529).
+
 ## G-A2 — rozsah a časový kontext
 
 Dvě syntetické identity A/B, společná Oblast, další Oblast nepřístupná A, soukromé úkoly A/B a sdílené úkoly přidělené A, B i nepřidělené. Pro každý pohled Dnes / seznam úkolů Kalendáře ověřit Vše, Osobní, Sdílené na stejném dni:
