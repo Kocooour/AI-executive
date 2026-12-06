@@ -19,6 +19,7 @@ import {readPrivateStructureCreateStatus,readPrivateStructureCreateRecovery,
 import { readPrivateTaskCreateStatus,readPrivateTaskCreateRecovery,
   type PrivateTaskCreateCommand,type PrivateTaskCreateStatus,
   type PrivateTaskCreateRecovery } from "./target-private-task-create-writer";
+import { readProjectStatusPreview, type ProjectStatusPreview } from "./target-project-status-core";
 import { TARGET_STORE_FILENAME, hasTargetInboxSchema, isSupportedTargetSchemaVersion, TARGET_STORE_LEGACY_SCHEMA_VERSION, verifyExistingTargetStagingPath } from "./target-store-bootstrap";
 import { inspectIsolatedTargetStore } from "./target-store-preflight";
 import { checkTargetStagingJournal, warmTargetStagingJournal } from "./target-staging-anchor-journal";
@@ -661,6 +662,17 @@ export function readPreflightedMyPlanTwoDayTaskPage(
 
 /** Actor-bound private plan preview. One pinned snapshot contains the task
  * policy witness, private epoch, per-item revision and existing value. */
+/** v28: actor-scoped project completion CAS preview on one pinned, preflighted snapshot. */
+export function readPreflightedProjectStatusPreview(
+  store:TargetStagingReadStore,access:TargetStagingReadCredential,projectId:string,
+):ProjectStatusPreview|null{
+  return withPreflightedStore(store,()=>null,(db,preflight)=>
+    inReadSnapshot(db,()=>{
+      if(!preflight(db))return null;
+      const actor=verifiedActor(db,access);
+      return actor?readProjectStatusPreview(db,actor,projectId):null;
+    },()=>null));
+}
 export function readPreflightedPersonalWhenCommandPreview(
   store:TargetStagingReadStore,access:TargetStagingReadCredential,taskId:string,
 ):PersonalWhenCommandPreview|null {

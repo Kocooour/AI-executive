@@ -77,7 +77,7 @@ import {
   readPreflightedGlobalNotePage,
   readPreflightedGlobalCombinedPage,
   readPreflightedAuthorizedTitleSearchPage,
-  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,
+  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,readPreflightedProjectStatusPreview,
   readPreflightedPersonalWhenReceiptSnapshot,
   readPreflightedAttentionCommandPreview,readPreflightedAttentionReceiptSnapshot,
   type TargetAttentionReceiptSnapshot,
@@ -136,6 +136,9 @@ import {writePreflightedTargetInboxTriage,validTargetInboxTriageCommand,
 } from "./target-inbox-triage-writer";
 import {cancelPreflightedTargetInboxTriage,type TargetInboxTriageCancelResult}
   from "./target-inbox-triage-cancel";
+import {writePreflightedProjectStatus,validTargetProjectStatusCommand,
+  type TargetProjectStatusCommand,type TargetProjectStatusResult} from "./target-project-status-writer";
+import type {ProjectStatusPreview} from "./target-project-status-core";
 import {writePreflightedPersonalWhen,validTargetStagingPersonalWhenCommand,
   type TargetStagingPersonalWhenCommand,type TargetStagingPersonalWhenResult,
 } from "./target-personal-when-writer";
@@ -1142,6 +1145,25 @@ export class TargetStagingSessionAuthority {
       return { ok: false, reason: "invalid_request" };
     return writePreflightedTemporalDueOn(
       this.#store, credential, command, durableSessionTokenHash);
+  }
+
+  /** v28: project completion CAS preview (actor-scoped, one pinned snapshot). */
+  previewProjectStatus(actorUserId:string,projectId:string):ProjectStatusPreview|null {
+    if(this.#closed)return null;
+    try {
+      const credential=this.#oneShotReadCredential(actorUserId);
+      return credential?readPreflightedProjectStatusPreview(this.#store,credential,projectId):null;
+    }catch{return null;}
+  }
+
+  /** v28: atomic project completion/reopen/Undo; durable session rechecked under lock. */
+  changeProjectStatus(
+    sessionToken:string,command:TargetProjectStatusCommand,durableSessionTokenHash?:string,
+  ):TargetProjectStatusResult {
+    const credential=this.#credential(sessionToken,true);
+    if(!credential)return {ok:false,reason:"unauthorized"};
+    if(!validTargetProjectStatusCommand(command))return {ok:false,reason:"invalid_request"};
+    return writePreflightedProjectStatus(this.#store,credential,command,durableSessionTokenHash);
   }
 
   /** One authenticated pinned snapshot for the actor's own whenOn command. */

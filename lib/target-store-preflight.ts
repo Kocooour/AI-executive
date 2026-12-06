@@ -974,7 +974,7 @@ export function inspectIsolatedTargetStore(
             !allowedGenerations.has(r.restore_generation) ||
             r.project_revision_after !== r.project_revision_before + 1 ||
             (r.undo_of_receipt_key !== null && !keys.has(r.undo_of_receipt_key)) ||
-            (childCounts.get(r.receipt_key as string) ?? 0) !== r.task_count ||
+            (childCounts.get(r.receipt_key as string) ?? 0) !== (r.action === "complete" ? r.task_count : 0) ||
             (r.task_count > 0 && r.scope !== "with_open_tasks" && r.action !== "undo")) ||
             count(`SELECT COUNT(*) AS n FROM project_status_receipt_tasks c
               LEFT JOIN project_status_receipts r ON r.receipt_key=c.receipt_key WHERE r.receipt_key IS NULL`) !== 0)

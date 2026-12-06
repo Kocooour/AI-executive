@@ -184,6 +184,10 @@ export function createStagingReadRunner(
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_TITLE_SEARCH_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_PERSONAL_WHEN_WRITE_ENABLED:
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_PERSONAL_WHEN_WRITE_ENABLED || "",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED:
+          process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED || "",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED:
+          process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_WRITE_ENABLED:
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_WRITE_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTIFICATIONS_ENABLED:
@@ -2742,4 +2746,33 @@ export async function readStagingTargetInboxInChild(
   const cursor=afterTaskId?Buffer.from(afterTaskId).toString("base64url"):"_";
   return parseStagingTargetInboxPage(await runChild(
     config,"target-staging-inbox-child.mjs",[String(limit),cursor]),limit);
+}
+
+/** v28: project completion preview. Only server-derived CAS values leave the child. */
+export type StagingProjectStatusPreviewResult=
+  | {ok:true;preview:{expectedRevision:string;status:"open"|"completed";openTaskCount:number;
+      openTasksDigest:string;tooManyTasks:boolean;writeAreaId:string}}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingProjectStatusPreview(value:unknown):StagingProjectStatusPreviewResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="expectedRevision,ok,openTaskCount,openTasksDigest,status,tooManyTasks,writeAreaId"||
+    typeof v.expectedRevision!=="string"||!REVISION.test(v.expectedRevision)||
+    typeof v.openTasksDigest!=="string"||!REVISION.test(v.openTasksDigest)||
+    (v.status!=="open"&&v.status!=="completed")||
+    !Number.isSafeInteger(v.openTaskCount)||(v.openTaskCount as number)<0||
+    typeof v.tooManyTasks!=="boolean"||typeof v.writeAreaId!=="string"||!v.writeAreaId)return null;
+  return {ok:true,preview:{expectedRevision:v.expectedRevision,status:v.status,
+    openTaskCount:v.openTaskCount as number,openTasksDigest:v.openTasksDigest,
+    tooManyTasks:v.tooManyTasks,writeAreaId:v.writeAreaId}};
+}
+export async function readStagingProjectStatusPreviewInChild(
+  config:StagingPersonalReadConfig,projectId:string,
+):Promise<StagingProjectStatusPreviewResult|null>{
+  const payload=await runChild(config,"target-staging-project-status-preview-child.mjs",[projectId]);
+  const result=parseStagingProjectStatusPreview(payload);
+  if(payload!==null&&!result)logStagingFailure("project_status_preview","invalid_child_dto");
+  return result;
 }
