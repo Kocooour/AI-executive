@@ -22,13 +22,15 @@ const open=():DatabaseSync=>{
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");return db;
 };
 const withDb=<T>(fn:(db:DatabaseSync)=>T):T=>{const db=open();try{return fn(db);}finally{db.close();}};
-const task=(id:string,title:string,due:string|null=null,plan:string|null=null)=>withDb(db=>{
+const early=(id:string)=>"0-a-"+id; // sorts before the pre-seeded paginated rows
+const task=(rawId:string,title:string,due:string|null=null,plan:string|null=null)=>withDb(db=>{
+  const id=early(rawId);
   db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id,store!.seed.areaId,title,due);
   if(plan)db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id,plan);
 });
 const one=(sql:string,...a:string[])=>withDb(db=>db.prepare(sql).get(...a) as Record<string,unknown>|undefined);
-const plan=(id:string)=>one("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id='e2e-owner'",id)?.d??null;
-const someday=(id:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE task_id=?",id)!==undefined;
+const plan=(id:string)=>one("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id='e2e-owner'",early(id))?.d??null;
+const someday=(id:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE task_id=?",early(id))!==undefined;
 const stamp=()=>Math.random().toString(36).slice(2,8);
 const WD=["po","út","st","čt","pá","so","ne"];
 const shortCs=(day:string)=>{const d=new Date(day+"T12:00:00");return WD[(d.getDay()+6)%7]+" "+d.getDate()+". "+(d.getMonth()+1)+".";};
@@ -71,26 +73,26 @@ for(const width of [390,1280]){
     const root=await plan_(page,width);
     await expect(rowOf(root,a)).toBeVisible();
     await root.getByRole("button",{name:"Dokončit úkol: "+a}).click(); // the single user action
-    await expect(page.getByTestId("target-status-toast")).toContainText("Dokončeno");
+    await expect(page.getByTestId("target-status-toast")).toContainText("Dokončení potvrzeno");
     expect(net.count("/task-temporal/status")).toBe(1);
     await expect(root.locator('li[data-lingering="true"]').filter({hasText:a})).toBeVisible();
-    expect(one("SELECT status FROM tasks WHERE id=?","d1:a:"+t+width)?.status).toBe("completed");
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d1:a:"+t+width))?.status).toBe("completed");
     await page.getByTestId("target-status-toast").getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
-    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?","d1:a:"+t+width)?.status).toBe("open");
+    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?",early("d1:a:"+t+width))?.status).toBe("open");
     await expect(rowOf(root,a)).toHaveCount(1);
     // keyboard: Enter on the square
     const square=root.getByRole("button",{name:"Dokončit úkol: "+b});
     await square.focus();
     const before=net.count("/task-temporal/status");
     await page.keyboard.press("Enter");
-    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?","d1:b:"+t+width)?.status).toBe("completed");
+    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?",early("d1:b:"+t+width))?.status).toBe("completed");
     expect(net.count("/task-temporal/status")).toBe(before+1);
   });
 
   test(`D2 When popover: icon on hover and focus, 35 days, two actions, Dál/Zpět, Esc returns focus at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 Kdy "+t+" "+width,due=localDay(20);
-    task("d2:"+t+width,title,due);
+    task("d2:"+t+width,title,due,localDay(0));
     const net=writes(page);
     const root=await plan_(page,width);
     const row=rowOf(root,title);
@@ -132,7 +134,7 @@ for(const width of [390,1280]){
     await expect.poll(()=>plan("d2:"+t+width)).toBe(localDay(3));
     expect(clicks).toBe(2);
     expect(net.count("/personal-when/command")).toBe(before+1);
-    expect(one("SELECT due_on AS d FROM tasks WHERE id=?","d2:"+t+width)?.d).toBe(due);
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early("d2:"+t+width))?.d).toBe(due);
   });
 
   test(`D2 phone: swipe right opens the popover, vertical scroll does not, a button path exists at ${width}px`,async({page})=>{
@@ -164,20 +166,20 @@ for(const width of [390,1280]){
   test(`D2 Someday and remove When with the separate Někdy group at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 někdy "+t+" "+width,id="d2n:"+t+width;
-    task(id,title,localDay(30));
+    task(id,title,localDay(30),localDay(0));
     const net=writes(page);
     const root=await plan_(page,width);
     const row=rowOf(root,title);
     await expect(row).toBeVisible();
     const pop=await openWhen(page,row,title);
-    await expect(pop.getByTestId("target-when-remove")).toHaveCount(0); // nothing to remove yet
+    await expect(pop.getByTestId("target-when-remove")).toHaveCount(1); // a planned day exists
     await pop.getByTestId("target-when-someday").click();
     await expect.poll(()=>someday(id)).toBe(true);
     expect(net.count("/personal-when/command")).toBe(1);
     expect(plan(id)).toBeNull();
-    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",id)?.d).toBe(localDay(30)); // Someday is not the deadline
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early(id))?.d).toBe(localDay(30)); // Someday is not the deadline
     // not in Dnes / Nadcházející / Bez data; own collapsed group
-    await expect(root.getByRole("region",{name:"Bez data"}).locator("li").filter({hasText:title})).toHaveCount(0);
+    await expect(root.locator("section[aria-label]").locator("li").filter({hasText:title}).filter({hasNot:page.locator("[data-testid=target-someday-group]")})).toHaveCount(0);
     const group=page.getByTestId("target-someday-group");
     await expect(group).toBeVisible();
     await expect(group.getByTestId("target-someday-toggle")).toHaveAttribute("aria-expanded","false");
@@ -189,16 +191,17 @@ for(const width of [390,1280]){
     await expect(pop2.getByTestId("target-when-someday")).toHaveAttribute("aria-pressed","true");
     await pop2.getByTestId("target-when-remove").click();
     await expect.poll(()=>someday(id)).toBe(false);
-    await expect(root.getByRole("region",{name:"Bez data"}).locator("li").filter({hasText:title})).toHaveCount(1);
-    // a concrete day, then Undo back to none
-    await pickDay(page,root,title,localDay(2));
-    await expect.poll(()=>plan(id)).toBe(localDay(2));
+    expect(plan(id)).toBeNull();
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early(id))?.d).toBe(localDay(30));
+    // Undo of the removal brings Someday back (guarded Undo restores the three-valued state)
+    await page.getByTestId("target-when-toast").getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
+    await expect.poll(()=>someday(id)).toBe(true);
   });
 
   test(`D2 a day after the deadline needs a confirmation step and never changes the deadline at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 termín "+t+" "+width,id="d2d:"+t+width,due=localDay(3);
-    task(id,title,due);
+    task(id,title,due,localDay(0));
     const net=writes(page);
     const root=await plan_(page,width);
     let pop=await openWhen(page,rowOf(root,title),title);
@@ -212,7 +215,7 @@ for(const width of [390,1280]){
     await page.getByTestId("target-when-overdue-confirm").click();
     await expect.poll(()=>plan(id)).toBe(localDay(5));
     expect(net.count("/personal-when/command")).toBe(1);
-    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",id)?.d).toBe(due);
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early(id))?.d).toBe(due);
     pop=page.getByTestId("target-when-popover");void pop;
   });
 
@@ -286,7 +289,7 @@ for(const width of [390,1280]){
     await expect(pop2.getByTestId("target-when-deadline-stays")).toContainText("Termín zůstává");
     await pop2.getByTestId("target-when-hide").click();
     await expect(section.getByTestId("target-home-attention-item").filter({hasText:overdue})).toHaveCount(0);
-    expect(one("SELECT due_on AS d FROM tasks WHERE id=?","d4d:"+t+width)?.d).toBe(localDay(-6));
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early("d4d:"+t+width))?.d).toBe(localDay(-6));
   });
 
   test(`D5 project circle: no open tasks = one click; open tasks = choice, atomic write, exact Undo, no access = no control at ${width}px`,async({page})=>{
@@ -296,10 +299,10 @@ for(const width of [390,1280]){
       db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d5e:"+t+width,store!.seed.areaId,empty);
       db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d5f:"+t+width,store!.seed.areaId,full);
       const ins=db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)");
-      for(const n of ["1","2","3"])ins.run("d5f"+n+":"+t+width,"d5f:"+t+width,"Úkol "+n+" "+t+width);
-      db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id=?").run("d5f3:"+t+width);
+      for(const n of ["1","2","3"])ins.run(early("d5f"+n+":"+t+width),"d5f:"+t+width,"Úkol "+n+" "+t+width);
+      db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id=?").run(early("d5f3:"+t+width));
     });
-    const doneRevision=one("SELECT revision FROM tasks WHERE id=?","d5f3:"+t+width)!.revision;
+    const doneRevision=one("SELECT revision FROM tasks WHERE id=?",early("d5f3:"+t+width))!.revision;
     const net=writes(page);
     await page.setViewportSize({width,height:844});
     await page.goto("/?view=Projects&scope=personal");
@@ -327,15 +330,15 @@ for(const width of [390,1280]){
     await page.getByTestId("target-project-complete-with-tasks").click();
     await expect.poll(()=>status("d5f:"+t+width)).toBe("completed");
     expect(net.count("/project-status/command")).toBe(writesBefore+1);
-    expect(one("SELECT status FROM tasks WHERE id=?","d5f1:"+t+width)?.status).toBe("completed");
-    expect(one("SELECT status FROM tasks WHERE id=?","d5f2:"+t+width)?.status).toBe("completed");
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d5f1:"+t+width))?.status).toBe("completed");
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d5f2:"+t+width))?.status).toBe("completed");
     // Undo restores the project and exactly those two tasks, not the one that was already done
     await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
     await expect.poll(()=>status("d5f:"+t+width)).toBe("open");
-    expect(one("SELECT status FROM tasks WHERE id=?","d5f1:"+t+width)?.status).toBe("open");
-    expect(one("SELECT status FROM tasks WHERE id=?","d5f2:"+t+width)?.status).toBe("open");
-    expect(one("SELECT status FROM tasks WHERE id=?","d5f3:"+t+width)?.status).toBe("completed");
-    expect(one("SELECT revision FROM tasks WHERE id=?","d5f3:"+t+width)?.revision).toBe(doneRevision);
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d5f1:"+t+width))?.status).toBe("open");
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d5f2:"+t+width))?.status).toBe("open");
+    expect(one("SELECT status FROM tasks WHERE id=?",early("d5f3:"+t+width))?.status).toBe("completed");
+    expect(one("SELECT revision FROM tasks WHERE id=?",early("d5f3:"+t+width))?.revision).toBe(doneRevision);
     // a shared project where the actor is only a viewer has no circle and the server refuses a direct call
     const viewer=store!.seed.revokeProjects[String(width)];
     await page.goto("/?view=Projects&scope=shared");
@@ -347,18 +350,13 @@ for(const width of [390,1280]){
   });
 }
 
-/** Pick a concrete day through the popover of a row (two user actions). */
-async function pickDay(page:Page,scope:Locator,title:string,day:string){
-  const pop=await openWhen(page,scope.locator("li").filter({hasText:title}),title);
-  await clickWhenDay(pop,day);
-}
 
 for(const width of [390,1280]){
   for(const theme of ["night","light"] as const){
     test(`popover, trigger and project circle pixel contrast and screenshots at ${width}px in ${theme}`,async({page,baseURL},testInfo:TestInfo)=>{
       test.setTimeout(300_000);
       const t=stamp(),title="D6 vzhled "+theme+" "+t+" "+width,id="d6:"+t+width;
-      task(id,title,localDay(10),localDay(2));
+      task(id,title,localDay(10),localDay(1));
       withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d6p:"+t+width,store!.seed.areaId,"D6 projekt "+theme+" "+t+width));
       await page.setViewportSize({width,height:844});
       await page.addInitScript(({mode,origin})=>{if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);},

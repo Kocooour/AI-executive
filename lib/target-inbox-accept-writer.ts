@@ -417,7 +417,8 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
   storeReceipt(db,keyId,{
     v:1,kind:"accept",actor,taskId:c.taskId,digest,
     commandId:c.commandId.toLowerCase(),
-    restoreGeneration:c.restoreGeneration.toLowerCase(),before,
+    restoreGeneration:c.restoreGeneration.toLowerCase(),
+    before:somedayCleared?{...before,somedayCleared:true as const}:before,
     after:{projectId:nextProject,areaId:nextArea,
       effectiveAreaId:action.effectiveAreaId==="unchanged"
         ?snapshot.snapshot.currentAreaId:action.effectiveAreaId,

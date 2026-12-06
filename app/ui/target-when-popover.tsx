@@ -77,6 +77,13 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     return()=>{window.removeEventListener("resize",place);window.removeEventListener("scroll",place,true);};
   },[open,anchor]);
 
+  // Escape closes from anywhere (focus may have left the dialog, e.g. after a disabled button).
+  useEffect(()=>{
+    if(!open)return;
+    const esc=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.preventDefault();close();}};
+    document.addEventListener("keydown",esc);
+    return()=>document.removeEventListener("keydown",esc);
+  },[open,close]);
   useEffect(()=>{
     if(!open)return;
     const outside=(e:PointerEvent)=>{
@@ -95,7 +102,6 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     onChoose({kind:"day",whenOn:day,fromLumi});
   };
   const onKeyDown=(e:React.KeyboardEvent)=>{
-    if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();return;}
     if(e.key==="Tab"){
       const items=[...root.current!.querySelectorAll<HTMLElement>("button:not([disabled]),[tabindex='0']")]
         .filter(el=>el.offsetParent!==null||el===document.activeElement);
