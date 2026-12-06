@@ -53,6 +53,22 @@ async function plan_(page:Page,width:number){
 }
 const rowOf=(root:Locator,title:string)=>root.locator("li").filter({hasText:title});
 const opacity=(l:Locator)=>l.evaluate(el=>getComputedStyle(el).opacity);
+/** #533 P3: My Plan toasts get the project toast's width; the Undo label stays on one line and the
+ * toast never covers the bottom nav or the capture button. */
+async function toastLayout(page:Page,toast:Locator,button:string,width:number){
+  await expect(toast).toBeVisible();
+  const undo=toast.getByRole("button",{name:button});
+  expect(await undo.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return r.getClientRects().length;}),button+" on one line").toBe(1);
+  const tb=(await toast.boundingBox())!;
+  expect(tb.x).toBeGreaterThanOrEqual(0);expect(tb.x+tb.width).toBeLessThanOrEqual(width);
+  expect(tb.width).toBeGreaterThanOrEqual(Math.min(560,width-32)-1);
+  for(const sel of [".mobileNav",".mobileCaptureButton",".desktopCaptureFab"]){
+    const other=page.locator(sel).first();
+    if(!await other.count()||!await other.isVisible())continue;
+    const ob=(await other.boundingBox())!;
+    expect(tb.x<ob.x+ob.width&&ob.x<tb.x+tb.width&&tb.y<ob.y+ob.height&&ob.y<tb.y+tb.height,"toast overlaps "+sel).toBe(false);
+  }
+}
 async function touchSwipe(page:Page,from:[number,number],to:[number,number]){
   const cdp=await page.context().newCDPSession(page);
   await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
@@ -77,6 +93,7 @@ for(const width of [390,1280]){
     expect(net.count("/task-temporal/status")).toBe(1);
     await expect(root.locator('li[data-lingering="true"]').filter({hasText:a})).toBeVisible();
     expect(one("SELECT status FROM tasks WHERE id=?",early("d1:a:"+t+width))?.status).toBe("completed");
+    await toastLayout(page,page.getByTestId("target-status-toast"),"Vrátit dokončení (Undo)",width);
     await page.getByTestId("target-status-toast").getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
     await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?",early("d1:a:"+t+width))?.status).toBe("open");
     await expect(rowOf(root,a)).toHaveCount(1);
@@ -168,6 +185,7 @@ for(const width of [390,1280]){
     expect(plan(id)).toBeNull();
     expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early(id))?.d).toBe(localDay(30));
     // Undo of the removal brings Someday back (guarded Undo restores the three-valued state)
+    await toastLayout(page,page.getByTestId("target-when-toast"),"Vrátit osobní plán (Undo)",width);
     await page.getByTestId("target-when-toast").getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
     await expect.poll(()=>someday(id)).toBe(true);
   });

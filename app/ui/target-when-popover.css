@@ -62,11 +62,15 @@ li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigge
   background:var(--v1-completed-fill,#B3AAD2);border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33);font-weight:700}
 li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decoration:line-through}
 .stagingMyPlanMutation[data-toast=true]{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));
-  z-index:70;max-width:min(92vw,560px);display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;
+  z-index:70;width:min(560px,calc(100vw - 32px));box-sizing:border-box;margin:0;display:flex;flex-wrap:wrap;align-items:center;
+  justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;
   background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.stagingMyPlanMutation[data-toast=true] button{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;
+/* #533: same width as the project toast, so "Vrátit osobní plán (Undo)" stays on one line on phones. */
+.stagingMyPlanMutation[data-toast=true]>span{flex:1 1 12em;min-width:0}
+.stagingMyPlanMutation[data-toast=true] button{flex:0 0 auto;white-space:nowrap;font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;
   border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
 .stagingMyPlanMutation[data-toast=true] button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+@media (max-width:700px){.stagingMyPlanMutation[data-toast=true]{bottom:calc(146px + env(safe-area-inset-bottom))}}
 .targetSomedayGroup{display:grid;gap:8px}
 .targetSomedayGroup>h2{margin:0;font-size:20px;font-weight:600}
 .targetSomedayGroup>h2>button{font:inherit;color:inherit;min-height:44px;padding:6px 10px;border:1px solid var(--line-strong);
