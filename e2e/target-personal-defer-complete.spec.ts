@@ -210,8 +210,8 @@ for(const width of [390,1280]){
     expect(net.count("/personal-when/command")).toBe(0);
     await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit"}).click();
     expect(net.count("/personal-when/command")).toBe(0);
-    expect(plan(id)).toBeNull();
-    await clickWhenDay(pop,localDay(5));
+    expect(plan(id)).toBe(localDay(0)); // the seeded day is untouched until the confirmation
+    await clickWhenDay(pop,localDay(5)); // Zrušit returns to the grid, the popover stays open
     await page.getByTestId("target-when-overdue-confirm").click();
     await expect.poll(()=>plan(id)).toBe(localDay(5));
     expect(net.count("/personal-when/command")).toBe(1);

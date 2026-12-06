@@ -163,7 +163,7 @@ for(const width of [390,1280]){
     // The picker is a local draft. No attention GET may begin until it
     // closes; the actual session poll and overview revalidation still run.
     const firstRow=row(page,titles[0]);
-    await firstRow.getByRole("button",{name:"Odložit",exact:true}).click();
+    await firstRow.getByRole("button",{name:"Skrýt na čas",exact:true}).click();
     const draft=firstRow.locator('input[type="datetime-local"]');
     const drafted=localInput(Math.ceil((now+20*60_000)/60_000)*60_000);
     await draft.fill(drafted);await draft.focus();
@@ -185,10 +185,10 @@ for(const width of [390,1280]){
       await firstRow.getByRole("button",{name:"Zrušit",exact:true}).click();
       await refreshed;
       await expect(draft).toHaveCount(0);
-      await expect(firstRow.getByRole("button",{name:"Odložit",exact:true})).toBeFocused();
+      await expect(firstRow.getByRole("button",{name:"Skrýt na čas",exact:true})).toBeFocused();
     }finally{page.off("request",countRead);}
     // The morning preset is device-local, not a fixed 24-hour offset.
-    await firstRow.getByRole("button",{name:"Odložit",exact:true}).click();
+    await firstRow.getByRole("button",{name:"Skrýt na čas",exact:true}).click();
     const morning=await page.evaluate(()=>{
       const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();
     });
@@ -277,7 +277,7 @@ for(const width of [390,1280]){
     // Real snooze through the UI; shift the isolated server clock, then
     // re-read without altering the actual stored snooze row.
     const until=Math.ceil((now+10*60_000)/60_000)*60_000;
-    await row(page,titles[0]).getByRole("button",{name:"Odložit",exact:true}).click();
+    await row(page,titles[0]).getByRole("button",{name:"Skrýt na čas",exact:true}).click();
     await row(page,titles[0]).locator('input[type="datetime-local"]').fill(localInput(until));
     await row(page,titles[0]).getByRole("button",{name:"Potvrdit",exact:true}).click();
     await expect(row(page,titles[0])).toHaveCount(0);
@@ -299,7 +299,7 @@ for(const width of [390,1280]){
     // A real detail mutation emits targetChange while another snooze draft
     // is open. Its removal is deferred until the editor is explicitly closed.
     const otherRow=row(page,titles[2]);
-    await otherRow.getByRole("button",{name:"Odložit",exact:true}).click();
+    await otherRow.getByRole("button",{name:"Skrýt na čas",exact:true}).click();
     const otherDraft=otherRow.locator('input[type="datetime-local"]');
     const otherValue=localInput(Math.ceil((now+25*60_000)/60_000)*60_000);
     await otherDraft.fill(otherValue);
