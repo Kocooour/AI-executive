@@ -8,6 +8,7 @@
  * --grep-invert 'F-1:' and --grep 'F-1:'. Combining them accumulates
  * fixed-clock advances past the seven-day owner session lifetime. */
 import {test,expect,persistOwnerSession} from "./fixtures";
+import {pickWhenDay,removeWhen,plannedDayText} from "./target-when-helpers";
 import {execFile,spawn} from "node:child_process";
 import {settingsSections,signIn} from "./helpers";
 import {DatabaseSync} from "node:sqlite";
@@ -343,22 +344,20 @@ for(const width of [390,1280]){
     await expect(plan.getByRole("region",{name:"Do vybraného dne včetně"}).locator('[data-detail-row="task:'+id+'"]')).toBeVisible();
     // Explicit date controls also work on the pinned day. Shortcuts stay
     // relative to the real current day, never to the selected date.
-    const planWhen=plan.getByLabel("Vybrat den: "+title,{exact:true});
-    await expect(planWhen).toHaveValue(future);
-    await expect(plan.getByRole("button",{name:"Uložit den: "+title,exact:true})).toHaveCount(1);
-    await expect(plan.getByRole("button",{name:"Uložit den: "+otherTitle,exact:true})).toHaveCount(1);
-    await planWhen.fill(day(now+4*DAY));
-    await planWhen.locator("..").getByRole("button",{name:"Uložit den: "+title,exact:true}).click();
-    await expect(planWhen).toHaveAttribute("data-confirmed-date",day(now+4*DAY));
-    await expect(planWhen).toHaveValue(day(now+4*DAY));
+    // #529: the row's When popover replaces the inline date input; the planned day is shown on the row.
+    const planned=(d:string)=>row.locator("xpath=ancestor::li[1]").getByText(plannedDayText(d));
+    await expect(planned(future)).toBeVisible();
+    await expect(plan.getByRole("button",{name:"Naplánovat: "+title,exact:true})).toHaveCount(1);
+    await expect(plan.getByRole("button",{name:"Naplánovat: "+otherTitle,exact:true})).toHaveCount(1);
+    await pickWhenDay(page,plan,title,day(now+4*DAY));
+    await expect(planned(day(now+4*DAY))).toBeVisible();
     await plan.getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
-    await expect(planWhen).toHaveAttribute("data-confirmed-date",future);
-    await expect(planWhen).toHaveValue(future);
-    await planWhen.locator("..").getByRole("button",{name:"Odebrat Kdy: "+title,exact:true}).click();
+    await expect(planned(future)).toBeVisible();
+    await removeWhen(page,plan,title);
     await expect(plan.getByRole("region",{name:"Bez data"}).locator('[data-detail-row="task:'+id+'"]')).toBeVisible();
     await plan.getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
     await expect(plan.getByRole("region",{name:"Do vybraného dne včetně"}).locator('[data-detail-row="task:'+id+'"]')).toBeVisible();
-    await expect(planWhen).toHaveValue(future);
+    await expect(planned(future)).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
     await row.click();
     await expect(detail).toContainText(title);
@@ -445,13 +444,12 @@ for(const width of [390,1280]){
     // Reload My Plan, pin the future date and repeat with the task's row.
     await page.goto("/?view=MyPlanPreview&scope=personal");
     await dateInput.fill(future);
-    await expect(planWhen).toHaveAttribute("data-confirmed-date",future);
+    await expect(planned(future)).toBeVisible();
     const planRaceDeadline=day(now+6*DAY);
-    await planWhen.fill(detailRaceDeadline);
     await shortenDuringPreview(planRaceDeadline);
-    await plan.getByRole("button",{name:"Uložit den: "+title,exact:true}).click();
+    await pickWhenDay(page,plan,title,detailRaceDeadline);
     await expect(plan.getByRole("alert")).toContainText("Osobní plán nebo úkol se mezitím změnil",{timeout:30_000});
-    await expect(planWhen).toHaveAttribute("data-confirmed-date",future);
+    await expect(planned(future)).toBeVisible();
     expect(whenPatches).toBe(0);
     await row.click();
     const command=await saveDue(deadline,planRaceDeadline);
@@ -474,14 +472,12 @@ for(const width of [390,1280]){
     await page.goto("/?view=MyPlanPreview&scope=personal");
     await expect(page.getByRole("region",{name:/^Zítra/}).locator('[data-detail-row="task:'+id+'"]')).toBeVisible();
     await expect(row.locator("xpath=ancestor::li[1]").getByText(/^Termín: /)).toBeVisible();
-    const laterPlan=plan.getByLabel("Vybrat den: "+title,{exact:true});
-    await laterPlan.fill(after);
-    await plan.getByRole("button",{name:"Uložit den: "+title,exact:true}).click();
-    await expect(laterPlan.locator("..").getByRole("alert")).toContainText("Vybraný den je po termínu");
-    await plan.getByRole("button",{name:"Naplánovat po termínu: "+title,exact:true}).click();
-    await expect(laterPlan).toHaveAttribute("data-confirmed-date",after,{timeout:30_000});
+    await pickWhenDay(page,plan,title,after,false);
+    await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
+    await page.getByTestId("target-when-overdue-confirm").click();
+    await expect(planned(after)).toBeVisible({timeout:30_000});
     await plan.getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
-    await expect(laterPlan).toHaveAttribute("data-confirmed-date",future,{timeout:30_000});
+    await expect(planned(future)).toBeVisible({timeout:30_000});
     await row.click();
     await expect(dueInput).toHaveValue(deadline);
     await page.goto("/?view=Home&scope=personal");

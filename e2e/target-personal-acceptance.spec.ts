@@ -7,6 +7,7 @@
  * Synthetic data, default-off: only LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true runs it. */
 import {test,expect} from "./fixtures";
 import {signIn} from "./helpers";
+import {pickWhenDay,localDay} from "./target-when-helpers";
 import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import { request as upstreamRequest } from "node:http";
@@ -249,8 +250,8 @@ for(const width of [390,1280]){
     await closeDetail();
     await expect(today.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
 
-    // 4. When = tomorrow (My Plan button) moves it from today's list into tomorrow's.
-    await page.getByRole("button",{name:"Naplánovat osobně na zítřek: "+taskTitle}).click();
+    // 4. When = tomorrow (My Plan When popover, #529) moves it from today's list into tomorrow's.
+    await pickWhenDay(page,page.getByTestId("target-my-plan"),taskTitle,localDay(1));
     await expect(tomorrow.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
     await expect(today.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(0);
 

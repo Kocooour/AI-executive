@@ -3,6 +3,7 @@
 import { test, expect } from "./fixtures";
 import type { Page, BrowserContext, TestInfo, Locator } from "@playwright/test";
 import { renderedContrast, renderedAreaTint, renderedCapturePlus, persistV2Evidence } from "./v2-rendered-contrast";
+import {pickWhenDay,localDay} from "./target-when-helpers";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
   "requires isolated synthetic personal-v1 fixture");
@@ -167,7 +168,7 @@ for (const width of [390, 1280]) {
       expect((await created).status()).toBe(201);
       await expect(page.getByTestId("target-private-task-created")).toBeVisible();
       await page.getByRole("button", {name: "Skrýt"}).click();
-      await page.getByRole("button", {name: "Naplánovat osobně na dnešek: " + title}).click();
+      await pickWhenDay(page, plan, title, localDay(0));
       const today = plan.getByRole("region", {name: /^Dnes a dřívější/});
       const task = today.getByText(title, {exact: true});
       await expect(task).toBeVisible();
@@ -291,9 +292,12 @@ for (const width of [390, 1280]) {
       const taskRow=group.locator("li").filter({hasText:title});
       await expect(taskRow).toHaveCount(1);
       await measure("authorized task metadata",taskRow.locator(".stagingMyPlanTask small:visible"),4.5);
-      await measure("plan scheduling action labels",taskRow.locator(".stagingMyPlanWhenControls button:enabled:visible"),4.5);
-      await measure("plan scheduling action contours",taskRow.locator(".stagingMyPlanWhenControls button:enabled:visible"),3,"border");
-      await measure("plan date control contour",taskRow.locator('input[type="date"]:visible'),3,"border",false);
+      // #529: the inline Dnes/Zítra buttons and the raw date input were replaced by the row's When
+      // trigger; its focus contour is measured here, the popover itself in target-personal-defer-complete.spec.ts.
+      const whenTrigger=taskRow.locator(".targetWhenTrigger");
+      await taskRow.hover();
+      await whenTrigger.focus();
+      await measure("plan scheduling trigger focus contour",whenTrigger,3,"focus");
       await measure("scope labels",switcher.locator('[role="radio"] > span:nth-child(2)'),4.5);
       await expect(page.locator(".topbar")).toBeVisible();
       await measure("topbar search placeholder",page.locator(".topbar .searchField input:visible"),4.5,"placeholder");

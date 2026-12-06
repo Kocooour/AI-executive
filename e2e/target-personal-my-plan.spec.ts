@@ -3,6 +3,7 @@
  * testMatch that includes target-personal-my-plan.spec.ts. */
 import {test,expect} from "./fixtures";
 import type {Page} from "@playwright/test";
+import {pickWhenDay,localDay} from "./target-when-helpers";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -57,7 +58,7 @@ for(const width of [390,1280]){
     await page.reload();
     await expect(page.getByTestId("target-my-plan")).toBeVisible();
     await expect(undated.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(1);
-    await page.getByRole("button",{name:"Naplánovat osobně na dnešek: "+title}).click();
+    await pickWhenDay(page,page.getByTestId("target-my-plan"),title,localDay(0));
     await expect(today.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(1);
     await expect(undated.locator('[data-detail-row="task:'+id+'"]')).toHaveCount(0);
     await page.getByRole("button",{name:"Dokončit úkol: "+title}).click();
