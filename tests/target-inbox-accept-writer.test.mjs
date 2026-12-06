@@ -533,3 +533,18 @@ test("v28: dating a Someday task clears Someday, a completed target project reop
   assert.equal(epoch(),epoch0+4);
   assert.deepEqual(inspectIsolatedTargetStore({...fx.store,mode:"r2-model"}),{ok:true,mode:"r2-model",issues:[]});
 });
+
+test("#533: Accept into an OPEN project reports no reopen, neither originally nor on replay",t=>{
+  t.mock.method(Date,"now",()=>Date.parse("2026-11-27T23:30:00Z"));
+  const fx=fixture();
+  fx.db.prepare("UPDATE personal_notification_settings SET time_zone=? WHERE user_id=?").run("UTC","alice");
+  fx.db.prepare("UPDATE tasks SET title='Připravit rekonstrukce dnes' WHERE id='captured'").run();
+  assert.equal(fx.db.prepare("SELECT status FROM projects WHERE id='renovation'").get().status,"open");
+  const cmd=prepare(fx,{today:true});
+  const accept=()=>fx.authority.changeInboxSuggestedAction(fx.token,{
+    mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash});
+  assert.deepEqual(accept(),{ok:true});
+  assert.deepEqual(accept(),{ok:true,replayed:true},"a replay of an Accept into an open project has no projectReopened");
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM project_status_receipts WHERE action='auto_reopen'").get().n,0);
+  assert.equal(fx.db.prepare("SELECT status FROM projects WHERE id='renovation'").get().status,"open");
+});
