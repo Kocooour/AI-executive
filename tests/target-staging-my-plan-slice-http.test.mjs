@@ -199,7 +199,7 @@ test("BE-09 My Plan -> private whenOn -> status -> receipts -> fresh Undo stays 
 
   // Scheduling belongs to Bob, not the shared dueOn; it moves the task
   // from Tomorrow into Today under a fresh private epoch and CAS.
-  const {whenOn:oldWhen,...whenCAS}=await writePreview(
+  const {whenOn:oldWhen,someday:_soldWhen,...whenCAS}=await writePreview(
     whenGET,whenURL,"b-next",bob);
   assert.equal(oldWhen,null);
   const schedule={...whenCAS,taskId:"b-next",whenOn:"2026-11-04",
@@ -226,7 +226,7 @@ test("BE-09 My Plan -> private whenOn -> status -> receipts -> fresh Undo stays 
   assert.equal(unique(completed),true);
 
   // Undo means fresh independently authorized CAS, not old command replay.
-  const {whenOn:planned,...currentWhenCAS}=await writePreview(
+  const {whenOn:planned,someday:_splanned,...currentWhenCAS}=await writePreview(
     whenGET,whenURL,"b-next",bob);
   assert.equal(planned,"2026-11-04");
   const clear={...currentWhenCAS,taskId:"b-next",whenOn:null,
@@ -267,7 +267,7 @@ test("BE-09 role and session revocation invalidate old My Plan cursor and write 
   assert.ok(cursor);
   const savedStatus={...await writePreview(statusGET,statusURL,"s-bob",bob),
     taskId:"s-bob",status:"completed",commandId:randomUUID()};
-  const {whenOn:ignored,...whenCAS}=await writePreview(
+  const {whenOn:ignored,someday:_signored,...whenCAS}=await writePreview(
     whenGET,whenURL,"s-bob",bob);
   const savedWhen={...whenCAS,taskId:"s-bob",whenOn:"2026-11-04",
     commandId:randomUUID()};
@@ -311,7 +311,7 @@ test("BE-10 shared deadline and actor-private whenOn preserve earliest attention
 
   // Bob moves his PERSONAL whenOn after the shared deadline. The earlier
   // dueOn still determines his attention day; no duplicated row is allowed.
-  const {whenOn:prior,...privateCAS}=await writePreview(
+  const {whenOn:prior,someday:_sprior,...privateCAS}=await writePreview(
     whenGET,whenURL,"s-bob",bob);
   assert.equal(prior,null);
   const laterPlan={...privateCAS,taskId:"s-bob",whenOn:"2026-11-06",
@@ -375,7 +375,7 @@ test("BE-10 shared deadline and actor-private whenOn preserve earliest attention
     commandId:randomUUID()};
   assert.notEqual(revert.commandId,bringForward.commandId);
   await accepted(duePATCH,dueURL,revert,alice,{ok:true});
-  const {whenOn:planned,...clearCAS}=await writePreview(
+  const {whenOn:planned,someday:_splanned,...clearCAS}=await writePreview(
     whenGET,whenURL,"s-bob",bob);
   assert.equal(planned,"2026-11-06");
   const clear={...clearCAS,taskId:"s-bob",whenOn:null,
@@ -411,7 +411,7 @@ test("BE-11 committed writes can be reconciled after lost responses and reauthen
 
   // The server receives the write but the client never observes its response.
   // The next action is read-only reconciliation, NEVER a second PATCH.
-  const {whenOn:initialWhen,...whenCAS}=await writePreview(
+  const {whenOn:initialWhen,someday:_sinitialWhen,...whenCAS}=await writePreview(
     whenGET,whenURL,"b-next",firstSession);
   assert.equal(initialWhen,null);
   const scheduling={...whenCAS,taskId:"b-next",whenOn:"2026-11-04",
@@ -466,7 +466,7 @@ test("BE-11 committed writes can be reconciled after lost responses and reauthen
 
   // Both Undo mutations must obtain CURRENT CAS from the reauthenticated
   // identity and use fresh IDs. Old original-command receipts stay committed.
-  const {whenOn:nowWhen,...clearCAS}=await writePreview(
+  const {whenOn:nowWhen,someday:_snowWhen,...clearCAS}=await writePreview(
     whenGET,whenURL,"b-next",thirdSession);
   assert.equal(nowWhen,"2026-11-04");
   const clear={...clearCAS,taskId:"b-next",whenOn:null,
@@ -493,7 +493,7 @@ test("BE-11 committed writes can be reconciled after lost responses and reauthen
 test("BE-11 never-sent command stays not_recorded and does not mutate the plan",async()=>{
   const f=fixture(),bob=login(f,"bob");
   const baseline=await ok(get(query(),bob));
-  const {whenOn:before,...previewCAS}=await writePreview(
+  const {whenOn:before,someday:_sbefore,...previewCAS}=await writePreview(
     whenGET,whenURL,"b-next",bob);
   assert.equal(before,null);
   const lostBeforeDispatch={...previewCAS,taskId:"b-next",
@@ -504,7 +504,7 @@ test("BE-11 never-sent command stays not_recorded and does not mutate the plan",
   const unchanged=await ok(get(query(),bob));
   assert.deepEqual(unchanged,baseline);
   // An explicit fresh action is distinct from a replay of an uncertain one.
-  const {whenOn:stillNull,...newCAS}=await writePreview(
+  const {whenOn:stillNull,someday:_sstillNull,...newCAS}=await writePreview(
     whenGET,whenURL,"b-next",bob);
   assert.equal(stillNull,null);
   const explicit={...newCAS,taskId:"b-next",whenOn:"2026-11-04",
@@ -1050,7 +1050,7 @@ test("R3-A3 Undo restores When atomically, rejects stale and revoked completions
   const f=fixture(),bob=login(f,"bob");
   f.db.prepare("INSERT INTO tasks(id,area_id,title) VALUES ('restore-undated','bob-private','Restore day')").run();
   assert.ok(ids((await ok(get(query(),bob))).undated).includes("restore-undated"));
-  const whenCAS=await writePreview(whenGET,whenURL,"restore-undated",bob);
+  const {someday:_unusedSomeday,...whenCAS}=await writePreview(whenGET,whenURL,"restore-undated",bob);
   const schedule={...whenCAS,taskId:"restore-undated",whenOn:"2026-11-04",
     commandId:randomUUID()};
   await accepted(whenPATCH,whenURL,schedule,bob,{ok:true});

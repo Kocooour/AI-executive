@@ -196,7 +196,7 @@ test("P1 same-family: React preserves previous committed UI on definite failure 
   assert.doesNotMatch(when.slice(0,when.indexOf("let command:MyPlanWhenCommand;")),
     /confirmedWhen\.current=null/,
     "When B read-only phase must preserve When A receipt");
-  assert.match(when,/confirmedWhen\.current=undo\?null:\{command,previousWhenOn\}/);
+  assert.match(when,/confirmedWhen\.current=undo\?null:\{command,previousWhenOn,previousSomeday\}/);
   assert.match(when,/result\.kind==="uncertain"[\s\S]*?confirmedWhen\.current=null/);
 
   for(const method of [status,when]){

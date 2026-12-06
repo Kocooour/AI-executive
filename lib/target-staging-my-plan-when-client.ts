@@ -32,7 +32,7 @@ const revision=/^[a-f0-9]{64}$/;
 const area=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const fields=["commandId","taskId","whenOn","expectedRevision",
   "expectedPrivateEpoch","expectedPlanRevision","writeAreaId","restoreGeneration"];
-const previewFields=[...fields.filter(key=>key!=="commandId"&&key!=="taskId"),"someday"];
+const previewFields=fields.filter(key=>key!=="commandId"&&key!=="taskId");
 const object=(x:unknown):x is Record<string,unknown>=>
   x!==null&&typeof x==="object"&&!Array.isArray(x);
 const exact=(x:Record<string,unknown>,keys:readonly string[]):boolean=>
@@ -125,13 +125,14 @@ export async function prepareMyPlanWhen(params:{
   try{
     const data:unknown=await response.json();
     if(params.signal?.aborted)return {ok:false,reason:"aborted"};
-    if(!object(data)||!exact(data,previewFields)||
+    // `someday` is absent from a pre-v28 server: that means "not Someday".
+    if(!object(data)||!(exact(data,previewFields)||exact(data,[...previewFields,"someday"]))||
       typeof data.expectedRevision!=="string"||
       !revision.test(data.expectedRevision)||
       !epoch(data.expectedPrivateEpoch)||
       !optionalEpoch(data.expectedPlanRevision)||
       !validMyPlanWhenDate(data.whenOn)||
-      typeof data.someday!=="boolean"||(data.someday&&data.whenOn!==null)||
+      (data.someday!==undefined&&typeof data.someday!=="boolean")||(data.someday===true&&data.whenOn!==null)||
       typeof data.writeAreaId!=="string"||
       !area.test(data.writeAreaId)||
       data.writeAreaId!==params.areaId||
@@ -140,7 +141,8 @@ export async function prepareMyPlanWhen(params:{
       return {ok:false,reason:"invalid-response"};
     const wantSomeday=params.someday===true;
     if(wantSomeday&&params.whenOn!==null)return {ok:false,reason:"invalid-request"};
-    if(wantSomeday?data.someday===true:data.whenOn===params.whenOn&&data.someday===false)
+    const currentSomeday=data.someday===true;
+    if(wantSomeday?currentSomeday:data.whenOn===params.whenOn&&!currentSomeday)
       return {ok:false,reason:"unchanged"};
     if(params.expectedDueOn!==undefined&&params.whenOn!==null){
       // The authorized When preflight returns the deadline with the SAME CAS.
@@ -163,7 +165,7 @@ export async function prepareMyPlanWhen(params:{
       ...(wantSomeday?{someday:true as const}:{}),
     };
     return validMyPlanWhenCommand(command)
-      ?{ok:true,command,previousWhenOn:data.whenOn,previousSomeday:data.someday}
+      ?{ok:true,command,previousWhenOn:data.whenOn,previousSomeday:currentSomeday}
       :{ok:false,reason:"invalid-response"};
   }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
 }

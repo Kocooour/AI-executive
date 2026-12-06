@@ -3,10 +3,16 @@
 /** R3-slice/UI-03b: gated staging My Plan. Never the legacy task view.
  * Status controls require an independent SERVER opt-in. No offline queue,
  * optimistic status, persistent task cache or production UI integration. */
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {myPlanTitleCount,myPlanDeadlineTone} from "../../lib/v2-my-plan-presentation";
-import {TargetDateControls} from "./target-date-controls";
+import {TargetWhenAction} from "./target-row-actions";
+import type {WhenChoice} from "./target-when-popover";
+import {whenCopy} from "../../lib/target-when-popover-copy";
+import {fetchSomedayTasks,type SomedayTaskRow} from "../../lib/target-planning-client";
+import type {DeferCalendar} from "../../lib/target-defer-suggestion";
+import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import "./target-when-popover.css";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {
   appendMyPlanSlice,fetchMyPlanSlice,localMyPlanDate,validMyPlanDate,
@@ -52,12 +58,17 @@ type StatusOperation={
 type WhenAction=
   |{kind:"idle"|"pending"|"checking"|"uncertain"}
   |{kind:"committed";taskId:string;areaId:string;
-    whenOn:string|null;previousWhenOn:string|null;undoable:boolean}
+    whenOn:string|null;previousWhenOn:string|null;undoable:boolean;
+    /** v28: the new state is Someday / the previous state was Someday. */
+    someday?:boolean;previousSomeday?:boolean}
   |{kind:"error";reason:MyPlanWhenFailure};
 type WhenOperation={
   controller:AbortController;privacyEpoch:number;command:MyPlanWhenCommand|null;
 };
-type UncertainWhen={command:MyPlanWhenCommand;previousWhenOn:string|null;undo:boolean};
+type UncertainWhen={command:MyPlanWhenCommand;previousWhenOn:string|null;undo:boolean;previousSomeday?:boolean};
+/** A My Plan row; Someday rows come from the separate Someday read. */
+type PlanRow=MyPlanSliceTask&{someday?:boolean};
+type Linger={task:PlanRow;group:string};
 
 type ReadState=
   |{status:"loading"}
@@ -73,23 +84,26 @@ const nextHumanDate=(day:string,locale="cs-CZ")=>{
   return humanDate(following.toISOString().slice(0,10),locale);
 };
 
-function PlanDay({label,tasks,date,canComplete,onComplete,canWhen,canWhenDate,onWhen,copy,onOpenTask,openLabel}:{
-  copy:MyPlanCopy;label:string;tasks:MyPlanSliceTask[];date:string;
+function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,copy,onOpenTask,openLabel,language,planningRead,calendar,groupKey,linger,hideWhenAction=false}:{
+  copy:MyPlanCopy;label:string;tasks:PlanRow[];date:string;
+  language:"cs"|"en";planningRead:boolean;calendar?:DeferCalendar;groupKey:string;linger:Linger|null;hideWhenAction?:boolean;
   /** R3-FE-4a: embedded only; the title then opens the authorized task detail. */
   onOpenTask?:(taskId:string,opener:HTMLElement)=>void;
   openLabel?:(title:string)=>string;
-  canComplete:boolean;onComplete:(task:MyPlanSliceTask)=>void;
-  canWhen:boolean;canWhenDate:boolean;onWhen:(task:MyPlanSliceTask,whenOn:string|null,explicitDate?:boolean)=>void;
+  canComplete:boolean;onComplete:(task:PlanRow,group:string)=>void;
+  canWhenDate:boolean;onChoose:(task:PlanRow,choice:WhenChoice)=>void;
 }){
+  const lingering=linger&&linger.group===groupKey&&!tasks.some(t=>t.taskId===linger.task.taskId)?linger.task:null;
+  const shown=lingering?[...tasks,lingering]:tasks;
   const areas=new Map<string,{kind:"private"|"shared";tasks:MyPlanSliceTask[]}>();
-  for(const task of tasks){
-    const group=areas.get(task.areaId);
-    if(group)group.tasks.push(task);
+  for(const task of shown){
+    const g=areas.get(task.areaId);
+    if(g)g.tasks.push(task);
     else areas.set(task.areaId,{kind:task.areaKind,tasks:[task]});
   }
   return <section className="stagingMyPlanDay" aria-label={label}>
     <h2>{label} <span className="stagingMyPlanCount">{tasks.length}</span></h2>
-    {tasks.length===0
+    {shown.length===0
       ?<p className="stagingMyPlanEmpty">{copy.dayEmpty}</p>
       :<div className="stagingMyPlanGroups">
         {[...areas].map(([id,group])=>
@@ -97,11 +111,14 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhen,canWhenDate,on
             aria-label={group.kind==="private"?copy.areaPrivate:copy.areaShared}
             role="group" key={id}>
             <ul>{group.tasks.map(task=>
-              <li key={task.taskId} data-attention-tone={myPlanDeadlineTone(task.dueOn,localMyPlanDate())}>
-                {canComplete
+              <li key={task.taskId} data-attention-tone={myPlanDeadlineTone(task.dueOn,localMyPlanDate())}
+                data-lingering={lingering&&task.taskId===lingering.taskId?"true":undefined}>
+                {lingering&&task.taskId===lingering.taskId
+                  ?<span className="stagingMyPlanSquare stagingMyPlanDone" role="img" aria-label={copy.completedConfirmed}>✓</span>
+                :canComplete
                   ?<button type="button" className="stagingMyPlanSquare stagingMyPlanComplete"
                     aria-label={copy.completeTask(task.title)}
-                    onClick={()=>onComplete(task)}/>
+                    onClick={()=>onComplete(task,groupKey)}/>
                   :<span className="stagingMyPlanSquare" aria-hidden="true"/>}
                 <div className="stagingMyPlanTask">
                   {onOpenTask&&detailIdOk(task.taskId)
@@ -115,35 +132,19 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhen,canWhenDate,on
                     <small>{copy.attentionSince(humanDate(task.attentionOn,copy.locale))}</small>}
                   {task.dueOn&&<small>{copy.dueOn(humanDate(task.dueOn,copy.locale))}</small>}
                   {task.whenOn&&<small>{copy.plannedOn(humanDate(task.whenOn,copy.locale))}</small>}
-                  {canWhen&&<div className="stagingMyPlanWhenControls" role="group"
-                    aria-label={copy.whenGroup(task.title)}>
-                    {(["today","tomorrow"] as const).map(choice=>{
-                      const target=myPlanWhenTarget(date,choice);
-                      return target&&task.whenOn!==target
-                        ?<button key={choice} type="button"
-                            aria-label={choice==="today"
-                              ?copy.whenTodayAria(task.title)
-                              :copy.whenTomorrowAria(task.title)}
-                            onClick={()=>onWhen(task,target)}>
-                            {choice==="today"?copy.whenToday:copy.whenTomorrow}
-                          </button>:null;
-                    })}
-                  </div>}
-                  {canWhenDate&&<div className="stagingMyPlanWhenControls">
-                    <TargetDateControls key={task.taskId+":"+task.whenOn+":"+task.dueOn} value={task.whenOn}
-                      label={copy.whenDate(task.title)} save={copy.whenSave} remove={copy.whenRemove}
-                      actionContext={task.title}
-                      deadlineWarning={{dueOn:task.dueOn,message:copy.whenAfterDeadline,confirm:copy.whenConfirmAfterDeadline,cancel:copy.whenCancelAfterDeadline}}
-                      onChange={target=>onWhen(task,target,true)}/>
-                  </div>}
                 </div>
+                {canWhenDate&&!hideWhenAction&&!(lingering&&task.taskId===lingering.taskId)&&<div className="targetRowWhen">
+                  <TargetWhenAction language={language} taskId={task.taskId} title={task.title} today={localMyPlanDate()}
+                    whenOn={task.whenOn} someday={(task as PlanRow).someday===true} dueOn={task.dueOn} planningRead={planningRead}
+                    calendar={calendar} onChoose={choice=>onChoose(task,choice)}/>
+                </div>}
               </li>)}</ul>
           </div>)}
       </div>}
   </section>;
 }
 export function TargetStagingMyPlanPreview({
-  statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,
+  statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,
   language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,
 }:{
   /** R3-FE-4a: embedded only; opens the authorized task detail in the main app. */
@@ -154,6 +155,8 @@ export function TargetStagingMyPlanPreview({
    * area filter: the plan's own toolbar filter is hidden and this value is used. */
   areaFilter?:MyPlanSliceFilter;
   statusWriteEnabled?:boolean;whenWriteEnabled?:boolean;
+  /** v28: ✦ suggestion and Someday group reads (default off). */
+  planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
   /** R3-FE-2: rendered inside the main app (its <main>/<h1> own the page). */
   embedded?:boolean;
   /** R3-FE-2: called when a read or write ended signed-out (401/403). */
@@ -176,6 +179,12 @@ export function TargetStagingMyPlanPreview({
   const [undoFailure,setUndoFailure]=useState<MyPlanStatusFailure|null>(null);
   const [whenAction,setWhenAction]=useState<WhenAction>({kind:"idle"});
   const [whenFailure,setWhenFailure]=useState<MyPlanWhenFailure|null>(null);
+  const [someday,setSomeday]=useState<{status:"idle"|"loading"|"ready"|"error";tasks:PlanRow[]}>({status:"idle",tasks:[]});
+  const [somedayOpen,setSomedayOpen]=useState(false);
+  const [linger,setLinger]=useState<Linger|null>(null);
+  const lingerCandidate=useRef<Linger|null>(null);
+  const wcopy=whenCopy(language);
+  const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,date??localMyPlanDate()),[calendarFeed,date]);
   const confirmedWhen=useRef<ConfirmedWhen|null>(null);
   const uncertainWhen=useRef<UncertainWhen|null>(null);
   const whenOperation=useRef<WhenOperation|null>(null);
@@ -243,6 +252,7 @@ export function TargetStagingMyPlanPreview({
   /** Cancel old reads; show loading for deliberate revalidation, not a false
    * conflict warning. In either case prior task contents leave render state. */
   function invalidate(reason:MyPlanReadFailure,refreshing=false){
+    setSomeday(old=>old.status==="idle"?old:{status:"idle",tasks:[]});
     requestSequence.current++;
     current.current?.abort();
     moreInFlight.current=false;
@@ -342,6 +352,31 @@ export function TargetStagingMyPlanPreview({
     };
   },[date,followToday]);
 
+  // v28: the Someday group is a separate authorized read, only after a ready plan.
+  const readyPage=state.status==="ready"?state.page:null;
+  useEffect(()=>{
+    if(!planningRead||!whenWriteEnabled||!readyPage)return;
+    const controller=new AbortController();
+    setSomeday(old=>({status:"loading",tasks:old.tasks}));
+    void fetchSomedayTasks(controller.signal).then(result=>{
+      if(controller.signal.aborted)return;
+      if(result.ok===false){setSomeday({status:"error",tasks:[]});return;}
+      setSomeday({status:"ready",tasks:result.reply.tasks.map((t:SomedayTaskRow):PlanRow=>({
+        taskId:t.taskId,title:t.title,projectId:t.projectId,areaId:t.areaId,areaKind:t.areaKind,
+        dueOn:t.dueOn,whenOn:null,attentionOn:null,someday:true}) as PlanRow)});
+    });
+    return()=>controller.abort();
+  },[planningRead,whenWriteEnabled,readyPage]);
+  // The completed row stays briefly visible beside its Undo, then leaves.
+  useEffect(()=>{
+    if(action.kind==="committed"&&action.status==="completed"&&lingerCandidate.current){
+      setLinger(lingerCandidate.current);
+      const timer=window.setTimeout(()=>setLinger(null),8000);
+      return()=>window.clearTimeout(timer);
+    }
+    if(action.kind!=="committed"||action.status!=="completed")setLinger(null);
+  },[action]);
+
   function refreshAfterStatus(){
     if(document.visibilityState!=="visible"||!navigator.onLine)return;
     invalidate("stale",true);
@@ -361,7 +396,7 @@ export function TargetStagingMyPlanPreview({
       document.visibilityState!=="visible"||!navigator.onLine)return;
     if(status==="completed"&&
       ![...state.page.today.tasks,...state.page.tomorrow.tasks,
-        ...state.page.undated.tasks].some(
+        ...state.page.undated.tasks,...someday.tasks].some(
         row=>row.taskId===task.taskId&&row.areaId===task.areaId))return;
     if(status==="open"&&
       !(action.kind==="committed"&&action.status==="completed"&&
@@ -505,7 +540,7 @@ export function TargetStagingMyPlanPreview({
    * An uncertain command blocks BOTH mutation families until original receipt.
    * The same privacy generation guards status and personal-plan operations. */
   async function changeWhen(
-    task:{taskId:string;areaId:string;dueOn?:string|null},target:string|null,undo=false,explicitDate=false,
+    task:{taskId:string;areaId:string;dueOn?:string|null},target:string|null,undo=false,explicitDate=false,toSomeday=false,
   ){
     if(!whenWriteEnabled||statusOperation.current||whenOperation.current||
       action.kind==="pending"||action.kind==="checking"||
@@ -513,6 +548,7 @@ export function TargetStagingMyPlanPreview({
       whenAction.kind==="pending"||whenAction.kind==="checking"||
       whenAction.kind==="uncertain"||state.status!=="ready"||
       document.visibilityState!=="visible"||!navigator.onLine)return;
+    setLinger(null);
     const prior=undo?confirmedWhen.current:null;
     const retainedWhenUndo=prior??(!undo&&
       keepConfirmedWhenOnRefresh(whenAction,confirmedWhen.current)
@@ -523,7 +559,9 @@ export function TargetStagingMyPlanPreview({
         setWhenAction({kind:"committed",taskId:retainedWhenUndo.command.taskId,
           areaId:retainedWhenUndo.command.writeAreaId,
           whenOn:retainedWhenUndo.command.whenOn,
-          previousWhenOn:retainedWhenUndo.previousWhenOn,undoable:true});
+          previousWhenOn:retainedWhenUndo.previousWhenOn,
+          previousSomeday:retainedWhenUndo.previousSomeday,
+          someday:retainedWhenUndo.command.someday===true,undoable:true});
       }else setWhenAction({kind:"error",reason});
     };
     if(undo){
@@ -532,13 +570,14 @@ export function TargetStagingMyPlanPreview({
         prior.command.writeAreaId!==task.areaId||
         prior.previousWhenOn!==target)return;
     }else{
-      const row=[...state.page.today.tasks,...state.page.tomorrow.tasks,
-        ...state.page.undated.tasks].find(
+      const row=([...state.page.today.tasks,...state.page.tomorrow.tasks,
+        ...state.page.undated.tasks,...someday.tasks] as PlanRow[]).find(
         item=>item.taskId===task.taskId&&item.areaId===task.areaId);
       // "Dnes/Zítra" is never silently relative to a pinned historical day.
       if((!explicitDate&&(!followToday||date!==localMyPlanDate()))||
-        !row||!validMyPlanWhenDate(target)||
-        row.whenOn===target||(explicitDate&&task.dueOn===undefined))return;
+        !row||!validMyPlanWhenDate(target)||(toSomeday&&target!==null)||
+        (toSomeday?row.someday===true:(row.whenOn===target&&row.someday!==true))||
+        (explicitDate&&task.dueOn===undefined))return;
     }
     const op:WhenOperation={
       controller:new AbortController(),privacyEpoch:privacyEpoch.current,command:null,
@@ -553,6 +592,7 @@ export function TargetStagingMyPlanPreview({
 
     let command:MyPlanWhenCommand;
     let previousWhenOn:string|null;
+    let previousSomeday=false;
     if(prior){
       const prepared=await prepareConfirmedWhenUndo(
         prior,targetAppFetch,op.controller.signal);
@@ -581,9 +621,11 @@ export function TargetStagingMyPlanPreview({
       }
       command=prepared.command;
       previousWhenOn=prior.command.whenOn;
+      previousSomeday=prior.command.someday===true;
     }else{
       const prepared=await prepareMyPlanWhen({
         taskId:task.taskId,areaId:task.areaId,whenOn:target,
+        ...(toSomeday?{someday:true}:{}),
         ...(explicitDate?{expectedDueOn:task.dueOn}:{}),
         signal:op.controller.signal,
       },targetAppFetch);
@@ -611,10 +653,11 @@ export function TargetStagingMyPlanPreview({
       }
       command=prepared.command;
       previousWhenOn=prepared.previousWhenOn;
+      previousSomeday=prepared.previousSomeday;
     }
 
     op.command=command;
-    const context:UncertainWhen={command,previousWhenOn,undo};
+    const context:UncertainWhen={command,previousWhenOn,undo,previousSomeday};
     uncertainWhen.current=context; // In-memory only, before the first PATCH.
     const result=await dispatchMyPlanWhen(command,targetAppFetch,op.controller.signal);
     if(whenOperation.current!==op)return;
@@ -636,10 +679,10 @@ export function TargetStagingMyPlanPreview({
     }
     if(result.kind==="committed"){
       uncertainWhen.current=null;
-      confirmedWhen.current=undo?null:{command,previousWhenOn};
+      confirmedWhen.current=undo?null:{command,previousWhenOn,previousSomeday};
       setWhenAction({kind:"committed",taskId:task.taskId,
-        areaId:task.areaId,whenOn:command.whenOn,
-        previousWhenOn,undoable:!undo});
+        areaId:task.areaId,whenOn:command.whenOn,someday:command.someday===true,
+        previousWhenOn,previousSomeday,undoable:!undo});
     }else if(result.kind==="uncertain"){
       confirmedWhen.current=null;
       setWhenAction({kind:"uncertain"});
@@ -678,11 +721,12 @@ export function TargetStagingMyPlanPreview({
       uncertainWhen.current=null;
       confirmedWhen.current=original.undo?null:{
         command:original.command,previousWhenOn:original.previousWhenOn,
+        previousSomeday:original.previousSomeday,
       };
       setWhenAction({kind:"committed",taskId:original.command.taskId,
         areaId:original.command.writeAreaId,
-        whenOn:original.command.whenOn,
-        previousWhenOn:original.previousWhenOn,
+        whenOn:original.command.whenOn,someday:original.command.someday===true,
+        previousWhenOn:original.previousWhenOn,previousSomeday:original.previousSomeday,
         undoable:!original.undo});
       refreshAfterStatus();
     }else if(receipt.kind==="unknown"&&receipt.reason==="signed-out"){
@@ -823,9 +867,12 @@ export function TargetStagingMyPlanPreview({
     anyPending,statusInFlight:statusOperation.current!==null,
     whenInFlight:whenOperation.current!==null,
   });
+  const chooseWhen=(task:PlanRow,choice:WhenChoice)=>{
+    if(choice.kind==="day")void changeWhen(task,choice.whenOn,false,true);
+    else if(choice.kind==="none")void changeWhen(task,null,false,true);
+    else void changeWhen(task,null,false,true,true);
+  };
   const canComplete=statusWriteEnabled&&!anyPending;
-  const canWhen=whenWriteEnabled&&!anyPending&&
-    followToday&&date!==null&&date===localMyPlanDate();
   const canWhenDate=whenWriteEnabled&&!anyPending&&date!==null;
   async function more(){
     if(statusOperation.current||whenOperation.current||anyPending||
@@ -969,8 +1016,8 @@ export function TargetStagingMyPlanPreview({
           {whenReasons[whenAction.reason]}
         </p>}
       {whenWriteEnabled&&!anyPending&&whenAction.kind==="committed"&&
-        <div role="status" className="stagingMyPlanMutation">
-          <span>{copy.whenConfirmed(whenAction.whenOn?humanDate(whenAction.whenOn,copy.locale):null)}</span>
+        <div role="status" className="stagingMyPlanMutation" data-toast="true" data-testid="target-when-toast">
+          <span>{whenAction.someday?wcopy.savedSomeday:copy.whenConfirmed(whenAction.whenOn?humanDate(whenAction.whenOn,copy.locale):null)}</span>
           {whenFailure&&<span role="alert">{copy.newChangeNotMade}
             {" "+whenReasons[whenFailure]+" "+copy.whenKept}</span>}
           {whenAction.undoable&&
@@ -988,7 +1035,7 @@ export function TargetStagingMyPlanPreview({
       {statusWriteEnabled&&action.kind==="error"&&
         <p role="alert" className="stagingMyPlanWarning">{statusReasons[action.reason]}</p>}
       {statusWriteEnabled&&!anyPending&&action.kind==="committed"&&
-        <div role="status" className="stagingMyPlanMutation">
+        <div role="status" className="stagingMyPlanMutation" data-toast="true" data-testid="target-status-toast">
           <span>{action.status==="completed"?copy.completedConfirmed:copy.restoredConfirmed}</span>
           {action.status==="completed"&&undoFailure&&
             <span role="alert">{copy.newChangeNotMade} {statusReasons[undoFailure]+" "+copy.statusKept}</span>}
@@ -1000,22 +1047,27 @@ export function TargetStagingMyPlanPreview({
       {/* During an uncertain write, a read could have raced the commit.
           Never render its potentially stale open-task list until confirmed. */}
       {!anyPending&&<>
-      <PlanDay copy={copy} label={followToday?copy.dayTodayAndEarlier:copy.dayUpToSelected}
-        date={date} tasks={state.page.today.tasks}
-        canComplete={canComplete} onComplete={task=>{void changeStatus(task,"completed");}}
-        canWhen={canWhen} canWhenDate={canWhenDate} onWhen={(task,on,explicitDate)=>{void changeWhen(task,on,false,explicitDate);}}
-        onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>
-      <PlanDay copy={copy} label={(followToday?copy.dayTomorrowPrefix:copy.dayNextPrefix)+
-        nextHumanDate(date,copy.locale)}
-        date={date} tasks={state.page.tomorrow.tasks}
-        canComplete={canComplete} onComplete={task=>{void changeStatus(task,"completed");}}
-        canWhen={canWhen} canWhenDate={canWhenDate} onWhen={(task,on,explicitDate)=>{void changeWhen(task,on,false,explicitDate);}}
-        onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>
-      <PlanDay copy={copy} label={copy.dayUndated}
-        date={date} tasks={state.page.undated.tasks}
-        canComplete={canComplete} onComplete={task=>{void changeStatus(task,"completed");}}
-        canWhen={canWhen} canWhenDate={canWhenDate} onWhen={(task,on,explicitDate)=>{void changeWhen(task,on,false,explicitDate);}}
-        onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>
+      {([
+        ["today",followToday?copy.dayTodayAndEarlier:copy.dayUpToSelected,state.page.today.tasks],
+        ["tomorrow",(followToday?copy.dayTomorrowPrefix:copy.dayNextPrefix)+nextHumanDate(date,copy.locale),state.page.tomorrow.tasks],
+        ["undated",copy.dayUndated,state.page.undated.tasks],
+      ] as const).map(([key,label,tasks])=>
+        <PlanDay key={key} groupKey={key} copy={copy} label={label} date={date} tasks={tasks}
+          language={language} planningRead={planningRead} calendar={calendar} linger={linger}
+          canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
+          canWhenDate={canWhenDate} onChoose={chooseWhen}
+          onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>)}
+      {planningRead&&whenWriteEnabled&&someday.tasks.length>0&&<section className="targetSomedayGroup" data-testid="target-someday-group">
+        <h2><button type="button" aria-expanded={somedayOpen} data-testid="target-someday-toggle"
+          onClick={()=>setSomedayOpen(o=>!o)}>
+          {wcopy.somedayGroup} <span className="stagingMyPlanCount">{someday.tasks.length}</span>
+          <span className="targetSomedayHint">{somedayOpen?wcopy.somedayCollapse:wcopy.somedayExpand}</span></button></h2>
+        {somedayOpen&&<PlanDay groupKey="someday" copy={copy} label={wcopy.somedayGroup} date={date} tasks={someday.tasks}
+          language={language} planningRead={planningRead} calendar={calendar} linger={linger}
+          canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
+          canWhenDate={canWhenDate} onChoose={chooseWhen}
+          onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>}
+      </section>}
       {state.page.hasMore&&
         <button disabled={moreBusy||anyPending} type="button" onClick={()=>{void more();}}>
           {moreBusy?copy.moreBusy:copy.more}

@@ -12,6 +12,7 @@ import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from
 import {useTargetGeneration,useTargetRuntime} from "./target-data-provider";
 import {TargetDataStatus} from "./target-data-status";
 import {useTargetScope} from "./target-scope-state";
+import type {DeferCalendarFeed} from "../../lib/target-defer-calendar";
 import {TargetStagingMyPlanPreview} from "./target-staging-my-plan-preview";
 import {openTargetDetail} from "./target-detail-state";
 import {detailCopy} from "../../lib/target-detail-copy";
@@ -24,7 +25,9 @@ import "../target-staging/my-plan/preview/preview.css";
 import "./target-my-plan.css";
 import "./target-details.css";
 
-export default function TargetMyPlan({gates,language="cs",scopeDriven=false,taskDetail=false,titleAccentHost}:{
+export default function TargetMyPlan({gates,language="cs",scopeDriven=false,taskDetail=false,titleAccentHost,planningRead=false,calendarFeed}:{
+  /** v28: ✦ suggestion + Someday group (separately gated, default off). */
+  planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
   gates:{statusWrite:boolean;whenWrite:boolean};
   /** R3-FE-4a: task titles open the authorized task detail in the main app. */
   taskDetail?:boolean;
@@ -95,7 +98,7 @@ export default function TargetMyPlan({gates,language="cs",scopeDriven=false,task
         onAction={retry}/>
     </div>;
   return <TargetStagingMyPlanPreview key={gate.generation} embedded language={language}
-    statusWriteEnabled={gates.statusWrite} whenWriteEnabled={gates.whenWrite}
+    statusWriteEnabled={gates.statusWrite} whenWriteEnabled={gates.whenWrite} planningRead={planningRead} calendarFeed={calendarFeed}
     onRefusal={onRefusal} areaFilter={scopeDriven?scope:undefined}
     onOpenTask={taskDetail?(id,opener)=>openTargetDetail({kind:"task",id,view:"MyPlanPreview"},opener):undefined}
     openTaskLabel={detailCopy[language].planOpenTask} titleAccentHost={titleAccentHost}/>;

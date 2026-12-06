@@ -1,0 +1,99 @@
+"use client";
+/** Reusable row actions (#529): the hover/focus calendar trigger, the always-reachable "Naplánovat"
+ * button, a mobile swipe-right gesture and the undo toast. A swipe only OPENS the When popover; it
+ * never completes or deletes anything and is never the only path (the button is always reachable). */
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
+import {fetchDeferLoad} from "../../lib/target-planning-client";
+import {suggestNearestDay,type DeferCalendar,type DeferSuggestion} from "../../lib/target-defer-suggestion";
+import {classifySwipe} from "../../lib/target-when-grid";
+import {whenCopy,type WhenPopoverLanguage} from "../../lib/target-when-popover-copy";
+import {TargetWhenPopover,type WhenChoice,type WhenSuggestionState} from "./target-when-popover";
+
+const CalendarIcon=()=><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+  <rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4" strokeLinecap="round"/></svg>;
+
+/** Calls `open` on a deliberate rightward touch swipe of the closest list row. */
+export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=>void){
+  const openRef=useRef(open);openRef.current=open;
+  useEffect(()=>{
+    const row=anchor?.closest("li");
+    if(!row||!enabled)return;
+    let start:{id:number;x:number;y:number}|null=null;
+    let fired=false;
+    row.classList.add("targetRowSwipe");
+    const down=(e:PointerEvent)=>{
+      if(e.pointerType==="mouse"||(e.target as HTMLElement|null)?.closest?.("input,textarea,select"))return;
+      start={id:e.pointerId,x:e.clientX,y:e.clientY};fired=false;
+    };
+    const move=(e:PointerEvent)=>{
+      if(!start||e.pointerId!==start.id||fired)return;
+      const verdict=classifySwipe({startX:start.x,startY:start.y,x:e.clientX,y:e.clientY,viewportWidth:window.innerWidth});
+      if(verdict==="open"){fired=true;start=null;openRef.current();}
+      else if(verdict==="scroll"||verdict==="ignore")start=null;
+    };
+    const end=(e:PointerEvent)=>{if(start&&e.pointerId===start.id)start=null;};
+    row.addEventListener("pointerdown",down);row.addEventListener("pointermove",move);
+    row.addEventListener("pointerup",end);row.addEventListener("pointercancel",end);
+    return()=>{row.removeEventListener("pointerdown",down);row.removeEventListener("pointermove",move);
+      row.removeEventListener("pointerup",end);row.removeEventListener("pointercancel",end);
+      row.classList.remove("targetRowSwipe");};
+  },[anchor,enabled]);
+}
+
+export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
+  onChoose,deadlineStays=false,onHide,testId}:{
+  language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
+  dueOn:string|null;
+  /** The ✦ read is gated separately (default off). */
+  planningRead:boolean;calendar?:DeferCalendar;busy?:boolean;
+  onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
+}){
+  const copy=whenCopy(language);
+  const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
+  const [open,setOpen]=useState(false);
+  const [state,setState]=useState<WhenSuggestionState>(planningRead?"loading":"off");
+  const [suggestion,setSuggestion]=useState<DeferSuggestion|null>(null);
+  const cal=useMemo<DeferCalendar>(()=>calendar??{state:"unknown"},[calendar]);
+  const openIt=useCallback(()=>{if(!busy)setOpen(true);},[busy]);
+  useRowSwipeOpen(anchor,true,openIt);
+
+  // Read the load only while the popover is open: nothing is fetched for closed rows.
+  useEffect(()=>{
+    if(!open||!planningRead){setState(planningRead?"loading":"off");return;}
+    const controller=new AbortController();
+    setState("loading");setSuggestion(null);
+    void fetchDeferLoad({taskId,date:today,signal:controller.signal}).then(result=>{
+      if(controller.signal.aborted)return;
+      if(result.ok===false){setState("none");return;}
+      const s=suggestNearestDay({today,dueOn:result.load.dueOn,loads:result.load.loads,calendar:cal});
+      setSuggestion(s);setState(s?"ready":"none");
+    });
+    return()=>controller.abort();
+  },[open,planningRead,taskId,today,cal]);
+
+  return <>
+    <button type="button" ref={setAnchor} className="targetWhenTrigger" data-testid={testId??"target-when-trigger"}
+      aria-label={copy.trigger(title)} aria-haspopup="dialog" aria-expanded={open}
+      onClick={()=>setOpen(o=>!o)}><CalendarIcon/></button>
+    <TargetWhenPopover open={open} anchor={anchor} onClose={()=>setOpen(false)} language={language}
+      title={title} today={today} whenOn={whenOn} someday={someday} dueOn={dueOn}
+      suggestion={suggestion} suggestionState={state} busy={busy}
+      deadlineStays={deadlineStays} onHide={onHide} somedayEnabled={planningRead}
+      onChoose={choice=>{setOpen(false);onChoose(choice);}}/>
+  </>;
+}
+
+export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void}|null;
+/** A short, announced toast with a real Undo button (never auto-focuses, auto-hides when idle). */
+export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;onDismiss:()=>void;ms?:number}){
+  useEffect(()=>{
+    if(!toast)return;
+    const t=window.setTimeout(onDismiss,ms);
+    return()=>window.clearTimeout(t);
+  },[toast,onDismiss,ms]);
+  if(!toast)return null;
+  return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast">
+    <span>{toast.message}</span>
+    <button type="button" data-testid="target-undo-toast-undo" onClick={()=>{toast.onUndo();}}>{toast.undoLabel}</button>
+  </div>;
+}
