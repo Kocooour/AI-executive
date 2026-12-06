@@ -25,7 +25,7 @@ const previousWhenOn="2026-11-06";
 const confirmed={command,previousWhenOn};
 const snapshot={
   expectedRevision:"b".repeat(64),expectedPrivateEpoch:4,
-  expectedPlanRevision:0,whenOn:command.whenOn,
+  expectedPlanRevision:0,whenOn:command.whenOn,someday:false,
   writeAreaId:command.writeAreaId,
   restoreGeneration:command.restoreGeneration,
 };

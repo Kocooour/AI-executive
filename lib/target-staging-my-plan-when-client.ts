@@ -11,9 +11,11 @@ export type MyPlanWhenCommand={
   expectedRevision:string;expectedPrivateEpoch:number;
   expectedPlanRevision:number|null;writeAreaId:string;
   restoreGeneration:string;
+  /** v28 Someday: only with whenOn=null. Absent for a day or "no When". */
+  someday?:true;
 };
 export type MyPlanWhenPreparation=
-  |{ok:true;command:MyPlanWhenCommand;previousWhenOn:string|null}
+  |{ok:true;command:MyPlanWhenCommand;previousWhenOn:string|null;previousSomeday:boolean}
   |{ok:false;reason:MyPlanWhenFailure};
 export type MyPlanWhenReceipt=
   |{kind:"committed"|"not-recorded"}
@@ -30,7 +32,7 @@ const revision=/^[a-f0-9]{64}$/;
 const area=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const fields=["commandId","taskId","whenOn","expectedRevision",
   "expectedPrivateEpoch","expectedPlanRevision","writeAreaId","restoreGeneration"];
-const previewFields=fields.filter(key=>key!=="commandId"&&key!=="taskId");
+const previewFields=[...fields.filter(key=>key!=="commandId"&&key!=="taskId"),"someday"];
 const object=(x:unknown):x is Record<string,unknown>=>
   x!==null&&typeof x==="object"&&!Array.isArray(x);
 const exact=(x:Record<string,unknown>,keys:readonly string[]):boolean=>
@@ -65,7 +67,8 @@ export function myPlanWhenTarget(
 }
 
 export function validMyPlanWhenCommand(x:unknown):x is MyPlanWhenCommand{
-  if(!object(x)||!exact(x,fields))return false;
+  if(!object(x)||!(exact(x,fields)||
+    (exact(x,[...fields,"someday"])&&x.someday===true&&x.whenOn===null)))return false;
   return typeof x.commandId==="string"&&uuid.test(x.commandId)&&
     validStatusTaskId(x.taskId)&&validMyPlanWhenDate(x.whenOn)&&
     typeof x.expectedRevision==="string"&&revision.test(x.expectedRevision)&&
@@ -98,6 +101,8 @@ const writeOptions=(command:MyPlanWhenCommand,method:"PATCH"|"POST",
  * This is a stale-page safeguard, not an authorization token. */
 export async function prepareMyPlanWhen(params:{
   taskId:string;areaId:string;whenOn:string|null;
+  /** v28: set Someday (requires whenOn=null). */
+  someday?:boolean;
   commandId?:string;signal?:AbortSignal;
   /** Explicit date UI only: deadline the user saw when selecting/confirming. */
   expectedDueOn?:string|null;
@@ -126,13 +131,17 @@ export async function prepareMyPlanWhen(params:{
       !epoch(data.expectedPrivateEpoch)||
       !optionalEpoch(data.expectedPlanRevision)||
       !validMyPlanWhenDate(data.whenOn)||
+      typeof data.someday!=="boolean"||(data.someday&&data.whenOn!==null)||
       typeof data.writeAreaId!=="string"||
       !area.test(data.writeAreaId)||
       data.writeAreaId!==params.areaId||
       typeof data.restoreGeneration!=="string"||
       !uuid.test(data.restoreGeneration))
       return {ok:false,reason:"invalid-response"};
-    if(data.whenOn===params.whenOn)return {ok:false,reason:"unchanged"};
+    const wantSomeday=params.someday===true;
+    if(wantSomeday&&params.whenOn!==null)return {ok:false,reason:"invalid-request"};
+    if(wantSomeday?data.someday===true:data.whenOn===params.whenOn&&data.someday===false)
+      return {ok:false,reason:"unchanged"};
     if(params.expectedDueOn!==undefined&&params.whenOn!==null){
       // The authorized When preflight returns the deadline with the SAME CAS.
       // No deadline-write flag, second read or new mutation field is required.
@@ -151,9 +160,10 @@ export async function prepareMyPlanWhen(params:{
       expectedPlanRevision:data.expectedPlanRevision,
       writeAreaId:data.writeAreaId,
       restoreGeneration:data.restoreGeneration,
+      ...(wantSomeday?{someday:true as const}:{}),
     };
     return validMyPlanWhenCommand(command)
-      ?{ok:true,command,previousWhenOn:data.whenOn}
+      ?{ok:true,command,previousWhenOn:data.whenOn,previousSomeday:data.someday}
       :{ok:false,reason:"invalid-response"};
   }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
 }

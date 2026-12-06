@@ -98,7 +98,15 @@ test("Someday is exclusive with a day, ACL-bound, epoch accounted and purged on 
   assert.throws(()=>db.prepare("INSERT INTO personal_task_someday(user_id,task_id) VALUES ('bob','t')").run(),/owned or assigned/);
   db.prepare("INSERT INTO personal_task_someday(user_id,task_id) VALUES ('alice','t')").run();
   db.prepare("UPDATE tasks SET status='completed',completed_at_ms=5 WHERE id='t'").run();
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personal_task_someday").get().n,0,"completion removes Someday");
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personal_task_someday").get().n,1,"Someday survives completion so Undo restores it");
+  db.prepare("UPDATE tasks SET status='open',completed_at_ms=NULL WHERE id='t'").run();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personal_task_someday").get().n,1);
+  db.prepare("INSERT INTO identities(id) VALUES ('mallory')").run();
+  db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES ('fam','shared','alice')").run();
+  db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES ('fam-a','F','shared','fam','alice')").run();
+  db.prepare("INSERT INTO area_members(area_id,user_id,role) VALUES ('fam-a','alice','admin')").run();
+  db.prepare("UPDATE tasks SET project_id=NULL,area_id='fam-a' WHERE id='t'").run();
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personal_task_someday").get().n,0,"losing the right to plan removes Someday");
 });
 
 test("preflight rejects Someday rows forged around the guards",()=>{

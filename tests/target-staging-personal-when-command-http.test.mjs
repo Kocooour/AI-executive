@@ -123,7 +123,7 @@ async function preview(taskId,cookie=owner()){
   assert.equal(response.headers.get("cache-control"),"no-store");
   assert.deepEqual(Object.keys(result).sort(),[
     "expectedPlanRevision","expectedPrivateEpoch","expectedRevision",
-    "restoreGeneration","whenOn","writeAreaId",
+    "restoreGeneration","someday","whenOn","writeAreaId",
   ]);
   assert.equal(response.headers.get("x-lumi-task-due-on"),taskId==="p-alice"?"2027-12-31":"none");
   assert.match(result.expectedRevision,/^[a-f0-9]{64}$/);
@@ -132,7 +132,7 @@ async function preview(taskId,cookie=owner()){
 }
 async function command(taskId,whenOn,cookie=owner()){
   const state=await preview(taskId,cookie);
-  const {whenOn:prior,...cas}=state;
+  const {whenOn:prior,someday,...cas}=state;
   return {...cas,commandId:randomUUID(),taskId,whenOn};
 }
 const read=(fx,sql,...params)=>{
@@ -398,7 +398,7 @@ test("Unicode task ID, durable-session revocation and server-only live epoch gua
 
 test("child DTO parser rejects injected actor, private plan and invalid witness",()=>{
   const base={ok:true,expectedRevision:"a".repeat(64),expectedPrivateEpoch:0,
-    expectedPlanRevision:null,whenOn:null,dueOn:null,writeAreaId:"area",
+    expectedPlanRevision:null,whenOn:null,someday:false,dueOn:null,writeAreaId:"area",
     linearization:{actorUserId:"alice",areas:[{
       areaId:"area",areaKind:"private",access:"private-owner",policyRevision:0,
     }]},

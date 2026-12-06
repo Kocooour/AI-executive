@@ -54,11 +54,13 @@ END;`,
   `CREATE TRIGGER personal_task_someday_delete_epoch AFTER DELETE ON personal_task_someday BEGIN
   UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id=OLD.user_id;
 END;`,
+  // Unlike a day, Someday survives completion (so Undo restores it without extra
+  // state) and is only purged when the actor loses the right to plan the task.
   `CREATE TRIGGER personal_task_someday_task_reconcile AFTER UPDATE OF
-  assignee_user_id,status,project_id,area_id ON tasks
+  assignee_user_id,project_id,area_id ON tasks
 BEGIN
   DELETE FROM personal_task_someday WHERE task_id=NEW.id AND
-    (NEW.status<>'open' OR NOT EXISTS (
+    (NOT EXISTS (
       SELECT 1 FROM areas a LEFT JOIN area_members m
         ON m.area_id=a.id AND m.user_id=personal_task_someday.user_id
        WHERE a.id=COALESCE(NEW.area_id,
@@ -117,7 +119,6 @@ END;`,
   task_id TEXT NOT NULL,
   task_revision_after INTEGER NOT NULL CHECK(typeof(task_revision_after)='integer' AND task_revision_after>=0),
   prev_when_on TEXT DEFAULT NULL CHECK(prev_when_on IS NULL OR (length(prev_when_on)=10 AND prev_when_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')),
-  prev_someday INTEGER NOT NULL DEFAULT 0 CHECK(prev_someday IN (0,1) AND (prev_someday=0 OR prev_when_on IS NULL)),
   PRIMARY KEY(receipt_key,task_id)
 ) WITHOUT ROWID;`,
   "CREATE TRIGGER project_status_receipts_immutable_update BEFORE UPDATE ON project_status_receipts BEGIN SELECT RAISE(ABORT,'project status receipts are immutable'); END;",

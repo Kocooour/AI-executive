@@ -7,12 +7,15 @@ import type {TargetReadLinearization} from "./target-task-read-model";
 import type {TargetTemporalTaskLiveGuard} from "./target-task-temporal-read-model";
 import {targetTaskWriteRevision,checkTargetTaskWriteContract} from "./target-task-write-preflight";
 import {validTargetDueOn} from "./target-task-temporal-due-on-writer";
+import {readPersonalSomeday} from "./target-personal-someday";
 
 export type PersonalWhenCommandPreview={
   expectedRevision:string;
   expectedPrivateEpoch:number;
   expectedPlanRevision:number|null;
   whenOn:string|null;
+  /** The actor holds the separate Someday state (never together with whenOn). */
+  someday:boolean;
   /** Shared deadline from the same authorized task snapshot as the CAS. */
   dueOn:string|null;
   writeAreaId:string;
@@ -48,8 +51,11 @@ export function readAuthorizedPersonalWhenCommandPreview(
     ).get(actor,taskId) as {whenOn:string;revision:number}|undefined;
     if(plan&&(!epoch(plan.revision)||typeof plan.whenOn!=="string"||
         !validTargetDueOn(plan.whenOn)))return null;
+    const someday=readPersonalSomeday(db,actor,taskId);
+    if(plan&&someday)return null;
     return {expectedRevision,expectedPrivateEpoch:row.revision,
-      expectedPlanRevision:plan?.revision??null,whenOn:plan?.whenOn??null,
+      expectedPlanRevision:plan?.revision??someday?.revision??null,
+      whenOn:plan?.whenOn??null,someday:someday!==null,
       dueOn:detail.task.dueOn,writeAreaId:detail.task.areaId,
       linearization:detail.linearization,guard:detail.guard};
   }catch{return null;}

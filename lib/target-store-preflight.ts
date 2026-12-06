@@ -949,7 +949,7 @@ export function inspectIsolatedTargetStore(
               LEFT JOIN projects p ON p.id=t.project_id
               LEFT JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
               LEFT JOIN area_members m ON m.area_id=a.id AND m.user_id=s.user_id
-              WHERE t.id IS NULL OR t.status<>'open' OR a.id IS NULL OR
+              WHERE t.id IS NULL OR a.id IS NULL OR
                 NOT ((a.kind='private' AND a.owner_user_id=s.user_id) OR
                   (a.kind='shared' AND t.assignee_user_id IS s.user_id
                     AND COALESCE(m.role,'') IN ('editor','admin'))) OR
