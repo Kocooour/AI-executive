@@ -179,6 +179,7 @@ test("adding a task to a completed project reopens it atomically with a receipt"
     commandId:randomUUID(),projectId:"empty",taskId,title:"New work",
     restoreGeneration:fx.stage.restoreGeneration});
   assert.equal(created.ok,true,JSON.stringify(created));
+  assert.equal(created.projectReopened,true,"the create reports the reopen (#533), never silent");
   assert.deepEqual(proj(fx,"empty"),{status:"open",has:0,revision:2});
   assert.equal(fx.db.prepare("SELECT status FROM tasks WHERE id=?").get(taskId).status,"open");
   const receipt=fx.db.prepare("SELECT action,project_revision_before AS b,project_revision_after AS a FROM project_status_receipts WHERE action='auto_reopen'").get();
@@ -190,4 +191,30 @@ test("adding a task to a completed project reopens it atomically with a receipt"
     commandId:randomUUID(),projectId:"empty",taskId:randomUUID(),title:"More",
     restoreGeneration:fx.stage.restoreGeneration}).ok,true);
   assert.equal(proj(fx,"empty").revision,before);
+});
+
+test("#533 project-task create reports projectReopened from the immutable receipt: original, replay, recovery",()=>{
+  const fx=fixture(),tk=token(fx,"alice");
+  assert.equal(fx.authority.changeProjectStatus(tk,complete(fx,"alice","empty","project_only")).ok,true);
+  const command={commandId:randomUUID(),projectId:"empty",taskId:randomUUID(),title:"Reopening work",
+    restoreGeneration:fx.stage.restoreGeneration};
+  assert.deepEqual(fx.authority.createPrivateStructure(tk,"project-task",command),{ok:true,projectReopened:true});
+  // The project is open now: the replay still reports the ORIGINAL reopen (from its receipt).
+  assert.deepEqual(fx.authority.createPrivateStructure(tk,"project-task",command),
+    {ok:true,replayed:true,projectReopened:true});
+  const recovered=fx.authority.privateStructureCreateRecovery(tk,"project-task",command.commandId);
+  assert.equal(recovered.status,"committed");
+  assert.equal(recovered.projectReopened,true);
+  assert.equal(recovered.id,command.taskId);
+  // A further task into the now OPEN project: no flag, neither originally, on replay nor in recovery.
+  const plain={...command,commandId:randomUUID(),taskId:randomUUID(),title:"Plain"};
+  assert.deepEqual(fx.authority.createPrivateStructure(tk,"project-task",plain),{ok:true});
+  assert.deepEqual(fx.authority.createPrivateStructure(tk,"project-task",plain),{ok:true,replayed:true});
+  assert.equal("projectReopened" in fx.authority.privateStructureCreateRecovery(tk,"project-task",plain.commandId),false);
+  // A project create never carries the flag.
+  const area=fx.db.prepare("SELECT area_id FROM projects WHERE id='empty'").get().area_id;
+  const project={commandId:randomUUID(),projectId:randomUUID(),areaId:area,title:"New project",
+    restoreGeneration:fx.stage.restoreGeneration};
+  assert.deepEqual(fx.authority.createPrivateStructure(tk,"project",project),{ok:true});
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM project_status_receipts WHERE action='auto_reopen'").get().n,1);
 });

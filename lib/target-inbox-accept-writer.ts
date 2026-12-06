@@ -12,7 +12,7 @@
  * target metadata (v27) because the v27 C-3a receipts cannot represent
  * compound task relocation + triage revisions. Do not reuse those receipts.
  */
-import {hasProjectStatusSchema,projectAutoReopenReceiptKey,reopenCompletedProjectForTask} from "./target-project-status-core";
+import {projectAutoReopenedBy,reopenCompletedProjectForTask} from "./target-project-status-core";
 import {readPersonalSomeday} from "./target-personal-someday";
 import {createHash} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
@@ -438,9 +438,7 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
 }
 /** A replayed Accept reports the same reopen as the original (its auto-reopen receipt is immutable). */
 function acceptReopenedProject(db:DatabaseSync,actor:string,projectId:string|null,commandId:string):boolean{
-  if(!projectId||!hasProjectStatusSchema(db))return false;
-  return db.prepare("SELECT 1 FROM project_status_receipts WHERE receipt_key=? AND action='auto_reopen'")
-    .get(projectAutoReopenReceiptKey(actor,projectId,"task:"+commandId.toLowerCase()))!==undefined;
+  return projectAutoReopenedBy(db,actor,projectId,"task:"+commandId.toLowerCase());
 }
 
 /** Internal core; called exclusively under pinned BEGIN IMMEDIATE. */

@@ -433,12 +433,14 @@ for(const width of [390,1280]){
     await list.locator('[data-detail-row="project:'+pid+'"]').click();
     const detail=page.getByTestId("target-detail");
     await expect(detail).toContainText(title);
-    // the form reads the project status when it opens; wait for that read before saving
-    const statusRead=page.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname==="/api/target-staging/project-status/command");
+    // save at once: the reopen notice comes from the server's create reply (#533), not from a status pre-read
     await detail.getByTestId("target-project-task-create-open").click();
-    await statusRead;
     await detail.getByTestId("target-project-task-create-form").getByRole("textbox",{name:"Název"}).fill("P2 nový "+t);
-    await detail.getByTestId("target-project-task-create-save").click();
+    const save=detail.getByTestId("target-project-task-create-save");
+    await expect(save).toBeEnabled({timeout:20_000});
+    const created=page.waitForResponse(r=>r.request().method()==="POST"&&new URL(r.url()).pathname==="/api/target-staging/project-tasks");
+    await save.click();
+    expect(await (await created).json()).toMatchObject({ok:true,projectReopened:true});
     await expect(detail.getByTestId("target-project-reopened-notice")).toBeVisible({timeout:20_000});
     expect(status()).toBe("open");
     await page.keyboard.press("Escape");

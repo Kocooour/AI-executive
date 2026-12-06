@@ -4,8 +4,10 @@ import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {
   validStructureCommand,sendStructureCreate,checkStructureCreateStatus,
-  recoverStructureCreate,cancelStructureCreateCommand,
+  recoverStructureCreate,cancelStructureCreateCommand,structureSaved,
 } from "../lib/target-private-structure-create-client.ts";
+import {parseStructureCreateReply,parseStructureRecoveryReply}
+  from "../lib/target-staging-structure-create-process.ts";
 import {
   structureCreateMarker,runStructureCreate,verifyStructureCreate,cancelStructureCreate,
 } from "../lib/target-private-structure-create-coordinator.ts";
@@ -327,4 +329,57 @@ test("R3 A/3: recovery handles maximum escaped private project IDs without leaki
     assert.equal(await checkStructureCreateStatus("project-task",t,signal,
       async()=>json(response)).then(v=>typeof v==="object"?v.projectId:null),parent);
   }
+});
+
+test("#533 projectReopened is parsed strictly at every layer (child reply, create reply, receipt)",async()=>{
+  // child process boundary
+  assert.deepEqual(parseStructureCreateReply({ok:true,projectReopened:true}),{ok:true,projectReopened:true});
+  assert.deepEqual(parseStructureCreateReply({ok:true,replayed:true,projectReopened:true}),
+    {ok:true,replayed:true,projectReopened:true});
+  for(const bad of [{ok:true,projectReopened:false},{ok:true,projectReopened:"yes"},
+    {ok:true,replayed:false,projectReopened:true},{ok:true,projectReopened:true,extra:1}])
+    assert.equal(parseStructureCreateReply(bad),null,JSON.stringify(bad));
+  const rec={ok:true,status:"committed",id:randomUUID(),projectId:"project:legacy-123",areaId:"private-area"};
+  assert.deepEqual(parseStructureRecoveryReply({...rec,projectReopened:true}),{...rec,projectReopened:true});
+  assert.deepEqual(parseStructureRecoveryReply(rec),rec);
+  assert.equal(parseStructureRecoveryReply({...rec,projectReopened:false}),null);
+  // browser client: create reply
+  const signal=new AbortController().signal;
+  const t=child();
+  assert.equal(await sendStructureCreate("project-task",t,signal,
+    async()=>json({ok:true,id:t.taskId,projectReopened:true},201)),"saved-reopened");
+  assert.equal(await sendStructureCreate("project-task",t,signal,
+    async()=>json({ok:true,id:t.taskId,replayed:true,projectReopened:true},200)),"saved-reopened");
+  for(const bad of [json({ok:true,id:t.taskId,projectReopened:false},201),
+    json({ok:true,id:t.taskId,projectReopened:"true"},201),
+    json({ok:true,id:t.taskId,projectReopened:true},200)])
+    assert.equal(await sendStructureCreate("project-task",t,signal,async()=>bad),"uncertain");
+  // a project (not a child) can never report a reopen
+  const p=project();
+  assert.equal(await sendStructureCreate("project",p,signal,
+    async()=>json({ok:true,id:p.projectId,projectReopened:true},201)),"uncertain");
+  assert.equal(structureSaved("saved-reopened"),true);
+  assert.equal(structureSaved("saved"),true);
+  assert.equal(structureSaved("uncertain"),false);
+  // receipts (status / recovery)
+  assert.deepEqual(await checkStructureCreateStatus("project-task",t,signal,
+    async()=>json({status:"committed",id:t.taskId,projectId:t.projectId,projectReopened:true})),
+    {status:"committed",kind:"project-task",id:t.taskId,projectId:t.projectId,projectReopened:true});
+  assert.equal(await checkStructureCreateStatus("project-task",t,signal,
+    async()=>json({status:"committed",id:t.taskId,projectId:t.projectId,projectReopened:false})),"unavailable");
+  assert.equal(await checkStructureCreateStatus("project",p,signal,
+    async()=>json({status:"committed",id:p.projectId,projectReopened:true})),"unavailable");
+  // a saved-reopened create releases the tab marker like any saved create
+  await withStorage(async()=>{
+    assert.equal(await runStructureCreate(runtime(),generation,"project-task",child(),ownerScope,
+      async()=>"saved-reopened"),"saved-reopened");
+    assert.equal(structureCreateMarker().status,"clear");
+  });
+});
+
+test("#533 the detail form shows the reopen notice from the server flag, not from a status pre-read",()=>{
+  const component=readFileSync(new URL("../app/ui/target-private-project-create.tsx",import.meta.url),"utf8");
+  assert.doesNotMatch(component,/previewProjectStatus|wasCompleted/);
+  assert.match(component,/result==="saved-reopened"\?\{projectReopened:true as const\}/);
+  assert.match(component,/receipt\.projectReopened===true&&receipt\.projectId===projectId/);
 });

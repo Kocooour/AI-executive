@@ -55,7 +55,7 @@ function unchanged(base:Config,kind:PrivateStructureKind){
  */
 async function releaseCommitted(
   request:Request,identity:StagingHttpIdentity,base:Config,kind:PrivateStructureKind,
-  id:string,projectId:string,areaId:string,
+  id:string,projectId:string,areaId:string,projectReopened=false,
 ):Promise<Response>{
   const child:StagingPersonalReadConfig={...base,...stagingChildSessionConfig(identity)};
   const store:TargetStagingReadStore={
@@ -93,8 +93,9 @@ async function releaseCommitted(
   // The child parent comes from the receipt witness AND the current live
   // task-detail ACL/linearization check above. Never take it from the caller's
   // currently open project, or expose an Area/title in this receipt.
+  // #533: a project-task create that reopened its completed project says so (from the receipt).
   return Response.json(kind==="project"?{status:"committed",id}:
-    {status:"committed",id,projectId},{headers});
+    {status:"committed",id,projectId,...(projectReopened?{projectReopened:true}:{})},{headers});
 }
 async function handle(
   request:Request,kind:PrivateStructureKind,mode:"create"|"status"|"recovery"|"cancel",
@@ -160,7 +161,7 @@ async function handle(
       if(result.status==="not_recorded")
         return Response.json({status:"not_recorded"},{headers});
       return releaseCommitted(request,identity,base,kind,
-        result.id,result.projectId,result.areaId);
+        result.id,result.projectId,result.areaId,kind==="project-task"&&result.projectReopened===true);
     }
     const command=data as PrivateStructureCreateCommand;
     if(mode==="status"){
@@ -185,7 +186,7 @@ async function handle(
       if(!recovery||!recovery.ok||recovery.status!=="committed")
         return answer(503,"Staging unavailable");
       return releaseCommitted(request,identity,base,kind,
-        recovery.id,recovery.projectId,recovery.areaId);
+        recovery.id,recovery.projectId,recovery.areaId,recovery.projectReopened===true);
     }
     const result=await createStructureInChild(child,kind,command);
     const check=verifyStagingIdentityBeforeRelease(request,identity,store);
@@ -200,7 +201,8 @@ async function handle(
       return answer(503,"Staging unavailable");
     }
     const id=kind==="project"?command.projectId:(command as {taskId:string}).taskId;
-    return Response.json(result.replayed?{ok:true,id,replayed:true}:{ok:true,id},
+    const reopened=kind==="project-task"&&result.projectReopened===true?{projectReopened:true}:{};
+    return Response.json(result.replayed?{ok:true,id,replayed:true,...reopened}:{ok:true,id,...reopened},
       {status:result.replayed?200:201,headers});
   }catch(error){
     if(error instanceof HttpInputError)return answer(error.status,error.message);

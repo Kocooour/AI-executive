@@ -10,7 +10,7 @@ import type {PrivateStructureKind,PrivateStructureCreateCommand,
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const AREA=/^[A-Za-z0-9_.:@-]{1,120}$/;
 export type StructureCreateReply=
-  |{ok:true;replayed?:true}
+  |{ok:true;replayed?:true;projectReopened?:true}
   |{ok:false;reason:"unavailable"|"session_revoked"|"resync_required"|
       "idempotency_conflict"|"write_failed"};
 export type StructureStatusReply=
@@ -25,6 +25,10 @@ export function parseStructureCreateReply(v:unknown):StructureCreateReply|null{
   const keys=Object.keys(r).sort().join(",");
   if(r.ok===true&&keys==="ok")return {ok:true};
   if(r.ok===true&&keys==="ok,replayed"&&r.replayed===true)return {ok:true,replayed:true};
+  // #533: only `true` is a valid flag value; anything else is off-contract.
+  if(r.ok===true&&keys==="ok,projectReopened"&&r.projectReopened===true)return {ok:true,projectReopened:true};
+  if(r.ok===true&&keys==="ok,projectReopened,replayed"&&r.replayed===true&&r.projectReopened===true)
+    return {ok:true,replayed:true,projectReopened:true};
   if(r.ok===false&&keys==="ok,reason"&&typeof r.reason==="string"&&failure.has(r.reason))
     return {ok:false,reason:r.reason as Exclude<StructureCreateReply,{ok:true}>["reason"]};
   return null;
@@ -46,11 +50,13 @@ export function parseStructureRecoveryReply(v:unknown):PrivateStructureCreateRec
     return {ok:true,status:"not_recorded"};
   if(r.ok===false&&keys==="ok,reason"&&r.reason==="unavailable")
     return {ok:false,reason:"unavailable"};
-  if(r.ok===true&&keys==="areaId,id,ok,projectId,status"&&r.status==="committed"&&
+  const reopened=keys==="areaId,id,ok,projectId,projectReopened,status"&&r.projectReopened===true;
+  if(r.ok===true&&(keys==="areaId,id,ok,projectId,status"||reopened)&&r.status==="committed"&&
     typeof r.id==="string"&&UUID.test(r.id)&&r.id===r.id.toLowerCase()&&
     isReadableStagingProjectId(r.projectId)&&
     typeof r.areaId==="string"&&AREA.test(r.areaId))
-    return {ok:true,status:"committed",id:r.id,projectId:r.projectId,areaId:r.areaId};
+    return {ok:true,status:"committed",id:r.id,projectId:r.projectId,areaId:r.areaId,
+      ...(reopened?{projectReopened:true as const}:{})};
   return null;
 }
 async function run(config:StagingPersonalReadConfig,kind:PrivateStructureKind,

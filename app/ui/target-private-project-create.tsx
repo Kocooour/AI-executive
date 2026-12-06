@@ -3,9 +3,7 @@
  * No optimistic record, hidden persistence or client Area override for children.
  * Both use the same tab-wide uncertain-command barrier. */
 import {emitTargetChange} from "../../lib/target-data-invalidation";
-import {useContext,useEffect,useRef,useState,type FormEvent} from "react";
-import {ProjectCompleteContext} from "./target-planning-context";
-import {previewProjectStatus} from "../../lib/target-project-status-client";
+import {useEffect,useRef,useState,type FormEvent} from "react";
 import {whenCopy} from "../../lib/target-when-popover-copy";
 import {flushSync} from "react-dom";
 import {useTargetRuntime,useTargetGeneration} from "./target-data-provider";
@@ -17,7 +15,7 @@ import {validPrivateTaskAreaId,validPrivateTaskTitle} from "../../lib/target-pri
 import {structureCreateMarker,runStructureCreate,verifyStructureCreate,
   cancelStructureCreate,trackedStructureCreate}
   from "../../lib/target-private-structure-create-coordinator";
-import type {StructureKind,StructureCreateCommand,StructureCommittedReceipt}
+import {structureSaved,type StructureKind,type StructureCreateCommand,type StructureCommittedReceipt}
   from "../../lib/target-private-structure-create-client";
 
 type Props={
@@ -139,20 +137,15 @@ export default function TargetPrivateStructureCreate({
     typeof projectId==="string"&&!!projectId&&validPrivateTaskAreaId(areaId)&&
     catalog.status==="ready"&&catalog.areas.some(a=>a.id===areaId);
   const canSave=expanded&&live()&&!blocked&&!pending.current&&phase==="idle"&&available;
-  // v28: adding a task to a COMPLETED project reopens it (server-side, atomically). Say so visibly.
-  const projectComplete=useContext(ProjectCompleteContext);
-  const [wasCompleted,setWasCompleted]=useState(false);
+  // v28: adding a task to a COMPLETED project reopens it (server-side, atomically). The server says so
+  // in the create reply / receipt (#533), never a racy client-side status pre-read: say it visibly.
   const [reopened,setReopened]=useState(false);
-  useEffect(()=>{
-    if(!projectComplete||kind!=="project-task"||!projectId||!expanded)return;
-    const controller=new AbortController();
-    void previewProjectStatus(projectId,controller.signal).then(r=>{
-      if(!controller.signal.aborted)setWasCompleted(r.ok===true&&r.preview.status==="completed");
-    });
-    return()=>controller.abort();
-  },[projectComplete,kind,projectId,expanded]);
   function showCommitted(receipt:StructureCommittedReceipt){
-    if(kind==="project-task"&&receipt.kind==="project-task"&&wasCompleted){setReopened(true);setWasCompleted(false);if(projectId)emitTargetChange({kind:"task",id:projectId,change:"updated"});}
+    if(receipt.kind==="project-task"&&receipt.projectReopened===true&&receipt.projectId===projectId){
+      setReopened(true);
+      // The project list (circle) and the open project detail re-read the now open project.
+      emitTargetChange({kind:"task",id:projectId,change:"updated"});
+    }
     // Refresh only the list whose current parent actually matches the
     // recovered item. Never treat a task recovered from project A as a task
     // created in the presently open project B.
@@ -182,10 +175,11 @@ export default function TargetPrivateStructureCreate({
       if(!mounted.current||runtime.generation()!==generation)return;
       pending.current=false;
       setRevision(n=>n+1);
-      if(result==="saved"&&structureCreateMarker().status==="clear"){
+      if(structureSaved(result)&&structureCreateMarker().status==="clear"){
         setName("");setPhase("idle");setMessage(c.success);
         showCommitted(kind==="project"?{status:"committed",kind,id}:
-          {status:"committed",kind,id,projectId:projectId!});
+          {status:"committed",kind,id,projectId:projectId!,
+            ...(result==="saved-reopened"?{projectReopened:true as const}:{})});
       }else{setPhase("uncertain");setMessage(c.uncertain);}
     });
   }

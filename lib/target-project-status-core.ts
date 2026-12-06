@@ -20,6 +20,14 @@ export const projectStatusReceiptKey=(actor:string,projectId:string,commandId:st
 export const projectAutoReopenReceiptKey=(actor:string,projectId:string,taskKey:string):string=>
   sha(["lumi:project-auto-reopen",actor,projectId,taskKey]);
 
+/** True when the task command `taskKey` auto-reopened the project. The auto-reopen receipt is
+ * immutable, so an idempotent replay or a later receipt read reports the same reopen as the original. */
+export function projectAutoReopenedBy(db:DatabaseSync,actor:string,projectId:string|null,taskKey:string):boolean{
+  if(!projectId||!hasProjectStatusSchema(db))return false;
+  return db.prepare("SELECT 1 FROM project_status_receipts WHERE receipt_key=? AND action='auto_reopen' AND project_id=?")
+    .get(projectAutoReopenReceiptKey(actor,projectId,taskKey),projectId)!==undefined;
+}
+
 export type ProjectStatusRow={
   id:string;areaId:string;areaKind:"private"|"shared";status:"open"|"completed";
   completedAtMs:number|null;revision:number;policyRevision:number;
