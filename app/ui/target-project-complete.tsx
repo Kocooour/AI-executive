@@ -17,7 +17,16 @@ type Dialog={projectId:string;title:string;preview:ProjectStatusPreview};
 
 /** All project-completion state lives in the LIST CONTAINER (not in the row), so a list reload that
  * unmounts and remounts the rows (window focus revalidation, tick) can never drop the open dialog,
- * the guarded Undo toast, an error, or the status the user just set. */
+ * the guarded Undo toast, an error, or the status the user just set.
+ *
+ * #533: the toast is one slot, but every operation OWNS its toast (`owner`): a later result of
+ * project A never clears or replaces project B's toast. Undo state is per project: an Undo of A in
+ * flight never blocks B's Undo, and an unconfirmed Undo of A stays reachable on A's row (same cached
+ * undo command) even after B's toast replaced A's or the user dismissed it. */
+type UndoHeld={title:string;command:ProjectStatusCommand;taskCount:number;message:string};
+const omit=<T,>(record:Record<string,T>,key:string):Record<string,T>=>{
+  if(!(key in record))return record;const {[key]:_,...rest}=record;void _;return rest;
+};
 export function useProjectCompletion({language,onChanged}:{language:WhenPopoverLanguage;onChanged:()=>void}){
   const copy=whenCopy(language);
   const [busyId,setBusyId]=useState<string|null>(null);
@@ -27,15 +36,26 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
   const [overrides,setOverrides]=useState<Record<string,{status:Status;at:number}>>({});
   const [pending,setPending]=useState<Record<string,{command:ProjectStatusCommand;title:string}>>({});
   const pendingRef=useRef(pending);pendingRef.current=pending;
+  /** Unconfirmed Undo per project (uncertain outcome or not sent yet): retry stays on the row. */
+  const [undoHeld,setUndoHeld]=useState<Record<string,UndoHeld>>({});
+  const undoHeldRef=useRef(undoHeld);undoHeldRef.current=undoHeld;
+  const [undoBusy,setUndoBusy]=useState<Record<string,true>>({});
   const cancel=useRef<HTMLButtonElement|null>(null);
   const live=useRef(true);
-  const undoing=useRef(false);
+  /** Undo in flight, keyed by the ORIGINAL completion's commandId (one per completion). */
+  const undoing=useRef(new Set<string>());
   const changed=useRef(onChanged);changed.current=onChanged;
   useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
   useEffect(()=>{if(dialog)cancel.current?.focus();},[dialog]);
   const dismiss=useCallback(()=>setToast(null),[]);
+  /** Replace the slot (a new user action) or only fill it when empty / already ours (a late result). */
+  const showToast=(owner:string,next:NonNullable<UndoToastState>,mode:"replace"|"ownedOrEmpty")=>
+    setToast(t=>mode==="replace"||!t||t.owner===owner?{...next,owner}:t);
+  const clearToast=(owner:string)=>setToast(t=>t&&t.owner===owner?null:t);
+  const patchToast=(owner:string,patch:Partial<NonNullable<UndoToastState>>)=>
+    setToast(t=>t&&t.owner===owner?{...t,...patch}:t);
   const setError=(id:string,message:string)=>setErrors(e=>{
-    if(!message){if(!(id in e))return e;const {[id]:_,...rest}=e;return rest;}
+    if(!message)return omit(e,id);
     return {...e,[id]:message};
   });
   const focusCircle=(id:string)=>queueMicrotask(()=>
@@ -58,46 +78,66 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
    * failure, so a retried Undo can never become a second, different write. */
   const undoCommands=useRef(new Map<string,ProjectStatusCommand>());
   const completedToast=(projectId:string,title:string,command:ProjectStatusCommand,taskCount:number)=>
-    setToast({message:copy.projectCompletedMessage(title,taskCount),undoLabel:copy.undo,
-      onUndo:()=>void undo(projectId,title,command,taskCount)});
+    showToast("complete:"+command.commandId,{message:copy.projectCompletedMessage(title,taskCount),undoLabel:copy.undo,
+      onUndo:()=>void undo(projectId,title,command,taskCount)},"replace");
   async function undo(projectId:string,title:string,command:ProjectStatusCommand,taskCount:number){
+    const key=command.commandId,owner="complete:"+key;
     // One Undo in flight per completion: a second click must not send a second command.
-    if(undoing.current)return;
-    undoing.current=true;
-    const retryToast=(message:string)=>setToast({message,undoLabel:copy.undoRetry,persist:true,
-      onUndo:()=>void undo(projectId,title,command,taskCount)});
+    if(undoing.current.has(key))return;
+    undoing.current.add(key);
+    setUndoBusy(b=>({...b,[projectId]:true}));
+    const hold=(message:string)=>{
+      setUndoHeld(h=>({...h,[projectId]:{title,command,taskCount,message}}));
+      showToast(owner,{message,undoLabel:copy.undoRetry,persist:true,dismissLabel:copy.close,
+        onUndo:()=>void undo(projectId,title,command,taskCount)},"ownedOrEmpty");
+    };
+    const release=()=>setUndoHeld(h=>omit(h,projectId));
     // Keep the toast (and its Undo) visible until the Undo is committed.
-    setToast(t=>t?{...t,persist:true,busy:true}:t);
+    patchToast(owner,{persist:true,busy:true});
     try{
-      let back=undoCommands.current.get(command.commandId);
+      let back=undoCommands.current.get(key);
+      // A cached command was SENT before: its outcome is unknown until the server confirms it.
+      const sentBefore=back!==undefined;
       if(!back){
         const fresh=await previewProjectStatus(projectId);
         if(!live.current)return;
         if(fresh.ok===false){
-          if(fresh.reason==="stale"){setToast(null);setError(projectId,copy.stale);changed.current();}
-          else retryToast(copy.projectUndoFailed);
+          if(fresh.reason==="stale"){clearToast(owner);release();setError(projectId,copy.stale);changed.current();}
+          else hold(copy.projectUndoFailed);
           return;
         }
         back=undoProjectCommand(command,fresh.preview);
-        undoCommands.current.set(command.commandId,back);
+        undoCommands.current.set(key,back);
       }
       const result=await dispatchProjectStatus(back);
       if(!live.current)return;
       if(result.kind==="committed"){
-        undoCommands.current.delete(command.commandId);
-        setToast(null);setError(projectId,"");setOverrides(o=>({...o,[projectId]:{status:"open",at:Date.now()}}));changed.current();
-      }else if(result.kind==="uncertain")retryToast(copy.projectUndoUncertain);
+        undoCommands.current.delete(key);
+        clearToast(owner);release();setError(projectId,"");
+        setOverrides(o=>({...o,[projectId]:{status:"open",at:Date.now()}}));changed.current();
+      }else if(result.kind==="uncertain"||(result.reason==="signed-out"&&sentBefore))
+        // Signed out after an uncertain attempt proves nothing about that attempt: keep the SAME command.
+        hold(copy.projectUndoUncertain);
       else{
-        undoCommands.current.delete(command.commandId);
-        setToast(null);
+        undoCommands.current.delete(key);
+        clearToast(owner);release();
         setError(projectId,result.reason==="stale"||result.reason==="open-tasks"?copy.stale:copy.failed);
         if(result.reason==="stale")changed.current();
       }
-    }finally{undoing.current=false;}
+    }finally{
+      undoing.current.delete(key);
+      setUndoBusy(b=>omit(b,projectId));
+    }
   }
-  const forgetOverride=(projectId:string)=>setOverrides(o=>{if(!(projectId in o))return o;const {[projectId]:_,...rest}=o;return rest;});
+  /** Row retry of an unconfirmed Undo (also after its toast was replaced or dismissed). */
+  async function retryUndo(projectId:string){
+    const held=undoHeldRef.current[projectId];
+    if(!held)return;
+    await undo(projectId,held.title,held.command,held.taskCount);
+  }
+  const forgetOverride=(projectId:string)=>setOverrides(o=>omit(o,projectId));
   const setUncertain=(projectId:string,value:{command:ProjectStatusCommand;title:string}|null)=>setPending(p=>{
-    if(!value){if(!(projectId in p))return p;const {[projectId]:_,...rest}=p;return rest;}
+    if(!value)return omit(p,projectId);
     return {...p,[projectId]:value};
   });
   async function write(projectId:string,title:string,command:ProjectStatusCommand){
@@ -110,7 +150,7 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
       setOverrides(o=>({...o,[projectId]:{status:command.status==="completed"?"completed":"open",at:Date.now()}}));
       changed.current();
       if(command.status==="completed")completedToast(projectId,title,command,result.taskCount);
-      else setToast({message:copy.projectReopened,undoLabel:copy.close,onUndo:dismiss});
+      else showToast("reopen:"+command.commandId,{message:copy.projectReopened,undoLabel:copy.close,onUndo:dismiss},"replace");
     }else if(result.kind==="uncertain"){
       // The write may have committed: never show it as a plain failure, and never let the next click
       // derive the opposite command from a stale circle. Only the same command may be retried.
@@ -133,6 +173,8 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
   async function click(projectId:string,title:string,rendered:Status){
     if(busyId)return;
     if(pendingRef.current[projectId]){await retry(projectId);return;}
+    // An unconfirmed Undo is held: the circle re-sends exactly that Undo, never a different write.
+    if(undoHeldRef.current[projectId]){await retryUndo(projectId);return;}
     setBusyId(projectId);setError(projectId,"");
     const p=await previewProjectStatus(projectId);
     if(!live.current)return;
@@ -179,26 +221,41 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
     </div>,document.body)}
   </>;
   const uncertainFor=(id:string)=>id in pending;
-  return {overlay,statusFor,reconcile,busyId,errors,click,retry,uncertainFor,retryLabel:copy.projectRetry};
+  /** Everything a row's circle needs; one place decides what a click on that row does. */
+  const rowProps=(id:string,title:string,server:Status)=>{
+    const status=statusFor(id,server);
+    const write=pending[id],held=undoHeld[id];
+    const retryKind:RetryKind|undefined=write?(write.command.status==="completed"?"complete":"reopen"):held?"undo":undefined;
+    return {projectId:id,title,status,language,busy:busyId===id||id in undoBusy,
+      error:held?.message??errors[id],uncertain:!!write||!!held,retryKind,
+      retryLabel:held?copy.undoRetry:copy.projectRetry,
+      onRetry:()=>void (write?retry(id):retryUndo(id)),
+      onClick:()=>void click(id,title,status)};
+  };
+  return {overlay,statusFor,reconcile,busyId,errors,click,retry,retryUndo,uncertainFor,rowProps,retryLabel:copy.projectRetry};
 }
+type RetryKind="complete"|"reopen"|"undo";
 
 /** The row's circle: purely presentational, all state comes from `useProjectCompletion`. */
-export function ProjectCompleteControl({projectId,title,status,language,busy,error,onClick,uncertain=false,onRetry}:{
+export function ProjectCompleteControl({projectId,title,status,language,busy,error,onClick,uncertain=false,onRetry,retryKind,retryLabel}:{
   projectId:string;title:string;status:Status;language:WhenPopoverLanguage;busy:boolean;error?:string;
   onClick:()=>void;uncertain?:boolean;onRetry?:()=>void;
+  /** Set while an unconfirmed command is held: the click re-sends it, and the label says so. */
+  retryKind?:RetryKind;retryLabel?:string;
 }){
   const copy=whenCopy(language);
   return <>
     <button type="button" className="targetProjectCircle" data-testid="target-project-circle"
       data-project-circle={projectId}
       data-completed={status==="completed"?"true":undefined} disabled={busy}
-      aria-label={status==="completed"?copy.reopenProject(title):copy.completeProject(title)}
+      aria-label={retryKind?copy.retryProjectAction(retryKind,title)
+        :status==="completed"?copy.reopenProject(title):copy.completeProject(title)}
       aria-pressed={status==="completed"} onClick={onClick}>
       <span className="targetProjectCircleShape" aria-hidden="true">{status==="completed"?"✓":""}</span>
     </button>
     {error&&<span role="alert" className="targetProjectError" data-testid="target-project-error"
       data-uncertain={uncertain?"true":undefined}>{error}</span>}
     {uncertain&&onRetry&&<button type="button" className="targetProjectRetry" data-testid="target-project-retry"
-      disabled={busy} onClick={onRetry}>{copy.projectRetry}</button>}
+      disabled={busy} onClick={onRetry}>{retryLabel??copy.projectRetry}</button>}
   </>;
 }

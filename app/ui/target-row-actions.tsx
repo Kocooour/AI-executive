@@ -94,7 +94,11 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
 
 /** `persist` keeps the toast until the action resolves (an in-flight or unconfirmed Undo must not
  * time out); `busy` marks the Undo as in flight (the caller still guards against a second command). */
-export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void;persist?:boolean;busy?:boolean}|null;
+export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void;persist?:boolean;busy?:boolean;
+  /** The operation that owns this toast: only it may clear or replace it with a late result. */
+  owner?:string;
+  /** A persistent toast gets a close control; closing never drops the retry path the owner keeps elsewhere. */
+  dismissLabel?:string}|null;
 /** A short, announced toast with a real Undo button (never auto-focuses, auto-hides when idle). */
 export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;onDismiss:()=>void;ms?:number}){
   useEffect(()=>{
@@ -107,5 +111,6 @@ export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;
     <span>{toast.message}</span>
     <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
       onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
+    {toast.dismissLabel&&<button type="button" data-testid="target-undo-toast-close" onClick={onDismiss}>{toast.dismissLabel}</button>}
   </div>;
 }

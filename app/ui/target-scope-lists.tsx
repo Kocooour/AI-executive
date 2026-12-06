@@ -266,12 +266,8 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
         aria-label={group.areaKind==="private"?copy.groupPersonal:copy.groupShared}>
         {group.items.map(entry=><li key={entry.item.id} className="targetScopeRow" data-project-status={kind==="project"?(entry.item as {status?:string}).status:undefined}>
           {projectComplete&&kind==="project"&&(entry.item as {writable?:boolean}).writable===true&&
-            <ProjectCompleteControl projectId={entry.item.id} title={entry.item.title}
-              status={completion.statusFor(entry.item.id,(entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open")}
-              language={language} busy={completion.busyId===entry.item.id} error={completion.errors[entry.item.id]}
-              uncertain={completion.uncertainFor(entry.item.id)} onRetry={()=>void completion.retry(entry.item.id)}
-              onClick={()=>void completion.click(entry.item.id,entry.item.title,
-                completion.statusFor(entry.item.id,(entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open"))}/>}
+            <ProjectCompleteControl {...completion.rowProps(entry.item.id,entry.item.title,
+              (entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open")}/>}
           {detail&&detailIdOk(entry.item.id)
             ?<button type="button" className="targetScopeRowButton"
                 data-detail-row={detailRowKey(kind,entry.item.id)}
