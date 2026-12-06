@@ -513,9 +513,21 @@ test(`P2-7/8 project write and Undo: uncertain outcome is honest, retries reuse 
   expect(bodies[3].commandId).toBe(bodies[2].commandId);
   expect(bodies[2].undoOf).toBeTruthy();
   expect(one("SELECT status FROM tasks WHERE id=?",early("p7t:"+t))?.status).toBe("open");
-  // P2-7 stale circle: another tab completed the project; the click refreshes, it never sends a reopen
+  // P2-7 stale circle: another tab completes the project through the real API (this list is not
+  // told); the next click refreshes, it never sends a reopen.
   await page.unroute(URL_);
-  withDb(db=>db.prepare("UPDATE projects SET status='completed', completed_at_ms=? WHERE id=?").run(Date.now(),pid));
+  const otherTab=await page.evaluate(async id=>{
+    const url="/api/target-staging/project-status/command";
+    const p=await (await fetch(url+"?projectId="+encodeURIComponent(id),{headers:{accept:"application/json"}})).json();
+    const r=await fetch(url,{method:"PATCH",headers:{accept:"application/json","content-type":"application/json",
+      "x-lumi-target-protocol":"1"},body:JSON.stringify({commandId:crypto.randomUUID(),projectId:id,status:"completed",
+      scope:"with_open_tasks",expectedRevision:p.expectedRevision,expectedOpenTasksDigest:p.openTasksDigest,
+      writeAreaId:p.writeAreaId,restoreGeneration:p.restoreGeneration})});
+    return r.status;
+  },pid);
+  expect(otherTab).toBe(200);
+  expect(status()).toBe("completed");
+  await expect(circle).toHaveAttribute("aria-pressed","false");
   const before=bodies.length;
   await circle.click();
   await expect(error).toContainText("Údaje se mezitím změnily");
