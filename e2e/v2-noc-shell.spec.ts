@@ -296,6 +296,7 @@ for (const width of [390, 1280]) {
       // trigger; its focus contour is measured here, the popover itself in target-personal-defer-complete.spec.ts.
       const whenTrigger=taskRow.locator(".targetWhenTrigger");
       await taskRow.hover();
+      await page.keyboard.press("Shift"); // last input modality = keyboard, so the programmatic focus is :focus-visible
       await whenTrigger.focus();
       await measure("plan scheduling trigger focus contour",whenTrigger,3,"focus");
       await measure("scope labels",switcher.locator('[role="radio"] > span:nth-child(2)'),4.5);
