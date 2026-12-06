@@ -1,7 +1,7 @@
 "use client";
 /** E-1: private task candidates only. Mounted inside the verified Home reader;
  * no local persistence, no legacy fallback, no project inference. */
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useTargetWake,useTargetTick} from "./use-target-revalidation";
 import {wakeRetryDelay} from "../../lib/target-wake";
 import {useTargetRuntime} from "./target-data-provider";
@@ -82,7 +82,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const pendingSnooze=useRef<string|null>(null);
   const [whenUndo,setWhenUndo]=useState<{original:ConfirmedWhen;title:string}|null>(null);
   const wc=whenCopy(language);
-  const calendar=deferCalendarFromFeed(calendarFeed,localMyPlanDate());
+  // Stable identity: the open When popover refetches its load whenever this object changes.
+  const calendarDay=localMyPlanDate();
+  const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,calendarDay),[calendarFeed,calendarDay]);
   const heading=useRef<HTMLHeadingElement>(null);
   const sectionRef=useRef<HTMLElement>(null),feedbackRef=useRef<HTMLParagraphElement>(null);
   const undoRef=useRef<HTMLButtonElement>(null),retryRef=useRef<HTMLButtonElement>(null);

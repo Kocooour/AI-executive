@@ -40,7 +40,7 @@ export type WhenCopy={
   /** project completion */
   completeProject:(title:string)=>string;reopenProject:(title:string)=>string;
   projectOpenTasks:(n:number)=>string;completeWithTasks:string;cancel:string;
-  projectTooMany:(n:number)=>string;projectCompleted:(title:string)=>string;projectTasksCompleted:(n:number)=>string;
+  projectTooMany:(n:number)=>string;projectTooManyNow:string;projectCompleted:(title:string)=>string;projectTasksCompleted:(n:number)=>string;
   projectReopened:string;projectAutoReopened:string;
   /** Someday group */
   somedayGroup:string;somedayEmpty:string;somedayLoading:string;somedayExpand:string;somedayCollapse:string;
@@ -68,6 +68,7 @@ const cs:WhenCopy={
   projectOpenTasks:n=>n===1?"Projekt má 1 otevřený úkol.":n>=2&&n<=4?`Projekt má ${n} otevřené úkoly.`:`Projekt má ${n} otevřených úkolů.`,
   completeWithTasks:"Dokončit i úkoly",cancel:"Zrušit",
   projectTooMany:n=>`Projekt má ${n} otevřených úkolů. Najednou lze dokončit nejvýše 200, dokončete část úkolů ručně.`,
+  projectTooManyNow:"Projekt má víc než 200 otevřených úkolů. Najednou lze dokončit nejvýše 200, dokončete část úkolů ručně.",
   projectCompleted:t=>"Projekt dokončen: "+t,projectTasksCompleted:n=>n===1?"Dokončen i 1 úkol.":n>=2&&n<=4?`Dokončeny i ${n} úkoly.`:`Dokončeno i ${n} úkolů.`,
   projectReopened:"Projekt znovu otevřen.",projectAutoReopened:"Projekt byl znovu otevřen, protože do něj přibyl úkol.",
   somedayGroup:"Někdy",somedayEmpty:"Nic v Někdy.",somedayLoading:"Načítám Někdy…",somedayExpand:"Zobrazit Někdy",somedayCollapse:"Skrýt Někdy",
@@ -95,6 +96,7 @@ const en:WhenCopy={
   projectOpenTasks:n=>n===1?"The project has 1 open task.":`The project has ${n} open tasks.`,
   completeWithTasks:"Complete tasks too",cancel:"Cancel",
   projectTooMany:n=>`The project has ${n} open tasks. At most 200 can be completed at once, complete some manually.`,
+  projectTooManyNow:"The project has more than 200 open tasks. At most 200 can be completed at once, complete some manually.",
   projectCompleted:t=>"Project completed: "+t,projectTasksCompleted:n=>n===1?"1 task completed too.":`${n} tasks completed too.`,
   projectReopened:"Project reopened.",projectAutoReopened:"The project was reopened because a task was added.",
   somedayGroup:"Someday",somedayEmpty:"Nothing in Someday.",somedayLoading:"Loading Someday…",somedayExpand:"Show Someday",somedayCollapse:"Hide Someday",
