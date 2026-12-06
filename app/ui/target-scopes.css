@@ -40,3 +40,9 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
   border-radius:10px;border:1px solid var(--line,#9da99e);background:var(--surface,#fff);
   color:inherit;cursor:pointer;justify-self:start;}
 .targetScopeList button:disabled{opacity:.6;cursor:default;}
+
+.targetScopeList button:not(.targetScopeRowButton), .targetScopeGate button { border-color: var(--control-border); }
+.targetScopeList .targetScopeRowButton { border: 0; background: transparent; }
+.targetScopeList :is(button,input,select):focus-visible, .targetScopeGate button:focus-visible {
+  outline: 3px solid var(--focus-ring); outline-offset: 2px;
+}

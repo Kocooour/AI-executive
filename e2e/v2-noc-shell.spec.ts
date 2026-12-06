@@ -694,3 +694,120 @@ for (const theme of ["night", "light"] as const) {
     } finally {await ctx.close();}
   });
 }
+
+// #527: same isolated real-store profile and pixel witness, not a legacy
+// fallback or fabricated completion DTO. Unavailable states remain open.
+for (const width of [390, 1280]) {
+  for (const theme of ["night", "light"] as const) {
+    test("V2 authorized screens and completed task detail " + width + " " + theme, async ({page, baseURL}, testInfo) => {
+      test.setTimeout(300_000);
+      if (!baseURL) throw Error("isolated base URL required");
+      const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as {
+        seed: { areaTitle: string }
+      } | null;
+      if (!store) throw Error("real synthetic store required");
+      await page.setViewportSize({width, height: 844});
+      await page.addInitScript(({theme, origin}) => {
+        if (location.origin === origin) localStorage.setItem("ai-executive-theme", theme);
+      }, {theme, origin: new URL(baseURL).origin});
+      const externalFonts: string[] = [];
+      page.on("request", request => {
+        if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(baseURL).origin)
+          externalFonts.push(request.url());
+      });
+      const evidence: {subject:string; witness:Awaited<ReturnType<typeof renderedContrast>>}[] = [];
+      const shot = async (name: string) => {
+        await expectTheme(page, theme);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.screenshot({path:testInfo.outputPath("pr3-" + name + "-" + theme + "-" + width + ".png"), animations:"disabled", scale:"css"});
+      };
+      const measure = async (subject: string, el: Locator, minimum = 4.5,
+        kind: Parameters<typeof renderedContrast>[3] = "text") => {
+        await expect(el).toBeVisible();
+        const witness = await renderedContrast(page, el, minimum, kind, testInfo, "pr3-" + subject);
+        evidence.push({subject,witness});
+        await persistV2Evidence(testInfo,"pr3-contrast",{body:JSON.stringify({width,theme,evidence},null,2),contentType:"application/json"});
+        expect(witness.minimum, subject).toBeGreaterThanOrEqual(minimum);
+      };
+      const route = async (view: string, surface: Locator) => {
+        await page.goto("/?view=" + view + "&scope=personal");
+        await expect(surface).toBeVisible();
+        await expect(surface).toHaveCSS("font-family", /^Figtree/);
+        await shot(view);
+        const h1 = page.locator(".pageTitleRow h1");
+        expect(parseFloat(await h1.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
+        await measure(view + "-heading", h1, 3);
+      };
+      await route("Home", page.getByTestId("target-home"));
+      await measure("home-summary", page.getByTestId("target-home").locator(".targetOverviewSubtle").first());
+      await route("Inbox", page.getByTestId("target-inbox"));
+      await measure("inbox-count", page.getByTestId("target-inbox-count"));
+      await route("Upcoming", page.getByTestId("target-upcoming"));
+      await route("Calendar", page.locator(".calendarView"));
+      await route("Projects", page.getByTestId("target-scope-list"));
+      const projectList = page.getByTestId("target-scope-list");
+      await expect(projectList).toHaveAttribute("data-state", "ready");
+      const project = projectList.locator("[data-detail-row^='project:']").first();
+      await expect(project).toBeVisible();
+      await measure("project-row", project);
+      await project.click();
+      const detail = page.getByTestId("target-detail");
+      const article = detail.locator(".targetDetailContent");
+      await expect(article).toBeVisible();
+      await measure("project-detail-title", article.locator("h2"));
+      await shot("project-detail");
+      await route("Notes", page.getByTestId("target-scope-list"));
+      await route("Search", page.getByTestId("target-main-title-search"));
+      const chat = page.locator(".topbar .aiButton");
+      await expect(chat.locator(".v2LumiSpark")).toHaveAttribute("aria-hidden", "true");
+      await expect(chat).toHaveAccessibleName(/Lumi|AI/i);
+      await chat.click();
+      const assistant = page.locator(".assistantPanel");
+      await expect(assistant).toBeVisible();
+      await expect(assistant).toHaveCSS("font-family", /^Figtree/);
+      await measure("chat-heading", assistant.locator(".assistantHead b"));
+      await shot("chat");
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      await expect(page.getByTestId("target-my-plan")).toBeVisible();
+      const fab = page.locator('[data-target-private-capture-fab="' + (width === 390 ? "mobile" : "desktop") + '"]');
+      await expect(fab).toHaveCSS("width", "56px");
+      await expect(fab).toHaveCSS("height", "56px");
+      await fab.click();
+      const capture = page.getByTestId("target-private-quick-capture");
+      await expect(capture).toBeVisible();
+      await shot("capture");
+      await page.getByTestId("target-capture-task-kind").click();
+      await page.getByTestId("target-private-task-area").selectOption({label:store.seed.areaTitle});
+      const title = "V2 PR3 " + width + " " + theme;
+      await page.getByTestId("target-private-task-form").getByRole("textbox", {name:"Název úkolu"}).fill(title);
+      await page.getByTestId("target-private-task-save").click();
+      await expect(page.getByTestId("target-private-task-created")).toBeVisible();
+      await page.getByTestId("target-private-task-open").click();
+      await expect(article.locator("h2")).toHaveText(title);
+      const toggle = detail.getByTestId("target-detail-edit-status-toggle");
+      await expect(toggle).toBeEnabled();
+      await measure("open-square", article.locator(".v2TaskStatusSquare"), 3, "border");
+      await shot("task-detail-open");
+      await toggle.click();
+      const completed = article.locator('.v2TaskStatus[data-task-status="completed"]');
+      await expect(completed).toHaveText("Dokončeno");
+      if (theme === "night") await expect(article.locator("h2")).toHaveCSS("color", "rgb(179, 170, 210)");
+      await measure("completed-title", article.locator("h2"));
+      await measure("completed-status", completed);
+      // The filled square has no separate border against its identical fill;
+      // its functional check is painted by currentColor on the pseudo element.
+      await measure("completed-check", completed.locator(".v2TaskStatusSquare"), 3, "text");
+      await shot("task-detail-completed");
+      await expect(detail.getByTestId("target-detail-edit-undo")).toBeEnabled();
+      await detail.getByTestId("target-detail-edit-undo").click();
+      await expect(article.locator('.v2TaskStatus[data-task-status="open"]')).toHaveText("Otevřeno");
+      await page.goto("/offline");
+      await expect(page.locator(".offlinePage h1")).toHaveText("Jste offline");
+      await expect(page.locator(".offlinePage")).toHaveCSS("font-family", /^Figtree/);
+      await measure("offline-copy", page.locator(".offlinePage p"));
+      await measure("offline-action", page.locator(".offlinePage a"));
+      await shot("offline");
+      expect(externalFonts).toEqual([]);
+    });
+  }
+}

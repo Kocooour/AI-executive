@@ -152,8 +152,11 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
     return <article className="targetDetailContent" data-area-kind={task.areaKind} data-refreshing-task={refreshingTask?"true":undefined}>
       {!refreshingTask&&<>
       <p className="eyebrow">{copy.kindTask} · {area(task.areaKind)}</p>
-      <h2>{task.title}</h2>
-      <p>{task.status==="completed"?copy.statusCompleted:copy.statusOpen}</p>
+      <h2 data-task-status={task.status}>{task.title}</h2>
+      <p className="v2TaskStatus" data-task-status={task.status}>
+        <span className="v2TaskStatusSquare" aria-hidden="true"/>
+        {task.status==="completed"?copy.statusCompleted:copy.statusOpen}
+      </p>
       {task.dueOn&&<p>{copy.dueOn(humanDate(task.dueOn,copy.locale))}</p>}
       {task.assignedToMe&&<p>{copy.assignedToMe}</p>}
       {content.parentTitle!==null&&<p className="targetDetailParent">
