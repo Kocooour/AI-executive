@@ -334,6 +334,12 @@ test.describe("D2 phone gesture (touch device emulation)",()=>{
     const root=await plan_(page,width);
     const row=rowOf(root,title);
     await expect(row).toBeVisible({timeout:30_000});
+    // An edge swipe that the app (correctly) ignores would otherwise fall through to
+    // Chromium's overscroll history navigation and leave the page for about:blank,
+    // which made the edge assertion below vacuous or flaky. Disable only that browser
+    // gesture so the test observes the app's own handling; the URL is asserted too.
+    await page.addStyleTag({content:"html,body{overscroll-behavior-x:none}"});
+    const planUrl=page.url();
     // The page scrolls during the vertical swipe, so the row position is re-measured for every gesture.
     const point=async():Promise<[number,number]>=>{
       await row.evaluate(el=>el.scrollIntoView({block:"center"})); // clear of the fixed bottom navigation
@@ -345,6 +351,8 @@ test.describe("D2 phone gesture (touch device emulation)",()=>{
     await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
     [x,y]=await point();
     await touchSwipe(page,[8,y],[200,y]); // started at the screen edge: ignored
+    await expect(page).toHaveURL(planUrl);
+    await expect(row).toBeVisible();
     await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
     [x,y]=await point();
     await touchSwipe(page,[x,y],[x+130,y+4]); // deliberate rightward swipe
