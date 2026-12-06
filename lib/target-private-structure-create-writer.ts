@@ -2,6 +2,7 @@
  * A child task NEVER supplies areaId: its effective Area is the live parent Area.
  * All decisions and idempotency state live inside the pinned BEGIN IMMEDIATE.
  */
+import {reopenCompletedProjectForTask} from "./target-project-status-core";
 import {createHash} from "node:crypto";
 import {actorScopedCreateCancelPrefix} from "./target-private-create-cancel-key";
 import type {DatabaseSync} from "node:sqlite";
@@ -220,6 +221,11 @@ export function createPreflightedPrivateStructure(
       const t=db.prepare("SELECT revision,status,assignee_user_id FROM tasks WHERE id=?")
         .get(id) as {revision:number;status:string;assignee_user_id:string|null}|undefined;
       if(t?.revision!==0||t.status!=="open"||t.assignee_user_id!==null)return failed();
+      // v28: adding a task to a completed project reopens it in this transaction.
+      // It needs the same write right as the insert; "denied" rolls everything back.
+      const reopened=reopenCompletedProjectForTask(db,actor,projectId,
+        "task:"+command.commandId.toLowerCase(),Date.now());
+      if(reopened==="denied")return failed();
     }
     db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)").run(k,hash);
     db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)")

@@ -170,3 +170,24 @@ test("reopen: completed project reopens; unchanged and stale CAS are refused",()
   const again=fx.authority.previewProjectStatus("alice","empty");
   assert.equal(fx.authority.changeProjectStatus(tk,{...reopen,commandId:randomUUID(),expectedRevision:again.expectedRevision}).reason,"unchanged");
 });
+
+test("adding a task to a completed project reopens it atomically with a receipt",()=>{
+  const fx=fixture(),tk=token(fx,"alice");
+  assert.equal(fx.authority.changeProjectStatus(tk,complete(fx,"alice","empty","project_only")).ok,true);
+  const taskId=randomUUID();
+  const created=fx.authority.createPrivateStructure(tk,"project-task",{
+    commandId:randomUUID(),projectId:"empty",taskId,title:"New work",
+    restoreGeneration:fx.stage.restoreGeneration});
+  assert.equal(created.ok,true,JSON.stringify(created));
+  assert.deepEqual(proj(fx,"empty"),{status:"open",has:0,revision:2});
+  assert.equal(fx.db.prepare("SELECT status FROM tasks WHERE id=?").get(taskId).status,"open");
+  const receipt=fx.db.prepare("SELECT action,project_revision_before AS b,project_revision_after AS a FROM project_status_receipts WHERE action='auto_reopen'").get();
+  assert.deepEqual({...receipt},{action:"auto_reopen",b:1,a:2});
+  assert.equal(inspectIsolatedTargetStore({...fx.store,mode:"r2-model"}).ok,true);
+  // An already open project is untouched by a further task.
+  const before=proj(fx,"empty").revision;
+  assert.equal(fx.authority.createPrivateStructure(tk,"project-task",{
+    commandId:randomUUID(),projectId:"empty",taskId:randomUUID(),title:"More",
+    restoreGeneration:fx.stage.restoreGeneration}).ok,true);
+  assert.equal(proj(fx,"empty").revision,before);
+});

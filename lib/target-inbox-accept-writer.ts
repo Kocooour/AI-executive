@@ -12,6 +12,8 @@
  * target metadata (v27) because the v27 C-3a receipts cannot represent
  * compound task relocation + triage revisions. Do not reuse those receipts.
  */
+import {reopenCompletedProjectForTask} from "./target-project-status-core";
+import {readPersonalSomeday} from "./target-personal-someday";
 import {createHash} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
 import type {TargetStagingReadStore} from "./target-task-staging-reader";
@@ -90,7 +92,9 @@ type Receipt={
   v:1;kind:"accept";actor:string;taskId:string;digest:string;
   commandId:string;restoreGeneration:string;
   before:{projectId:string|null;areaId:string|null;effectiveAreaId:string;whenOn:string|null;
-    planRevision:number|null;taskRevision:number;triageRevision:number};
+    planRevision:number|null;taskRevision:number;triageRevision:number;
+    /** v28: a Someday row cleared by dating the task; Undo restores it. */
+    somedayCleared?:true};
   after:{projectId:string|null;areaId:string|null;effectiveAreaId:string;whenOn:string|null;
     planRevision:number|null;taskRevision:number;triageRevision:number;
     triagedAtMs:number};
@@ -367,6 +371,17 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
         task.project_id,task.area_id);
     if(moved.changes!==1)return bad("stale_revision");
   }
+  if(relocated&&nextProject!==null){
+    // Owner decision 2026-12-06: moving a task into a COMPLETED project reopens
+    // it atomically; Undo of the accept leaves the project open.
+    const reopened=reopenCompletedProjectForTask(db,actor,nextProject,
+      "task:"+c.commandId.toLowerCase(),Date.now());
+    if(reopened==="denied")return bad("unavailable");
+  }
+  // v28: dating a Someday task clears Someday (exclusive states); Undo restores it.
+  const somedayCleared=planning&&nextWhen!==null&&readPersonalSomeday(db,actor,c.taskId)!==null;
+  if(somedayCleared&&db.prepare("DELETE FROM personal_task_someday WHERE user_id=? AND task_id=?")
+    .run(actor,c.taskId).changes!==1)return bad("write_failed");
   if(planning){
     if(!plan){
       const inserted=db.prepare(`INSERT INTO personal_task_plans
@@ -397,7 +412,7 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
      after.project_id!==nextProject||after.area_id!==nextArea||
      (afterPlan?.when_on??null)!==nextWhen||
      (afterPlan?.revision??null)!==expectedPlanRevision||
-     afterEpoch!==snapshot.personalPlanEpoch+(planning?1:0))
+     afterEpoch!==snapshot.personalPlanEpoch+(planning?1:0)+(somedayCleared?1:0))
     return bad("write_failed");
   storeReceipt(db,keyId,{
     v:1,kind:"accept",actor,taskId:c.taskId,digest,
@@ -491,6 +506,9 @@ function undoLocked(db:DatabaseSync,actor:string,c:InboxAcceptUndoCommand):Inbox
         WHERE user_id=? AND task_id=? AND revision=? AND when_on=?`)
         .run(actor,c.taskId,original.after.planRevision,original.after.whenOn);
       if(removed.changes!==1)return bad("stale_revision");
+      if(original.before.somedayCleared===true&&
+        db.prepare("INSERT INTO personal_task_someday(user_id,task_id) VALUES (?,?)")
+          .run(actor,c.taskId).changes!==1)return bad("write_failed");
     }else{
       if(!plan||original.after.planRevision===null)return bad("stale_revision");
       const restored=db.prepare(`UPDATE personal_task_plans SET when_on=?
@@ -519,7 +537,8 @@ function undoLocked(db:DatabaseSync,actor:string,c:InboxAcceptUndoCommand):Inbox
      after.area_id!==original.before.areaId||
      (afterPlan?.when_on??null)!==original.before.whenOn||
      (afterPlan?.revision??null)!==expectedRevertedPlanRevision||
-     currentPrivateEpoch(db,actor)!==epoch+(planning?1:0))
+     currentPrivateEpoch(db,actor)!==epoch+(planning?1:0)+
+       (original.before.somedayCleared===true?1:0))
     return bad("write_failed");
   storeReceipt(db,undoKey,{
     v:1,kind:"undo",actor,taskId:c.taskId,
