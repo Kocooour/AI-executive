@@ -137,32 +137,6 @@ for(const width of [390,1280]){
     expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early("d2:"+t+width))?.d).toBe(due);
   });
 
-  test(`D2 phone: swipe right opens the popover, vertical scroll does not, a button path exists at ${width}px`,async({page})=>{
-    test.skip(width!==390,"gesture is a phone behaviour");
-    const t=stamp(),title="D2 tah "+t;
-    task("d2s:"+t,title);
-    const net=writes(page);
-    const root=await plan_(page,width);
-    const row=rowOf(root,title);
-    await row.evaluate(el=>el.scrollIntoView({block:"center"})); // clear of the fixed bottom navigation
-    const box=(await row.boundingBox())!;
-    const y=box.y+box.height/2,x=box.x+Math.min(120,box.width/2);
-    // vertical intent never opens it
-    await touchSwipe(page,[x,y],[x+6,Math.max(5,y-140)]);
-    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
-    // a swipe that starts at the left screen edge is ignored
-    await touchSwipe(page,[8,y],[200,y]);
-    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
-    // deliberate rightward swipe
-    await touchSwipe(page,[x,y],[x+130,y+4]);
-    await expect(page.getByTestId("target-when-popover")).toBeVisible();
-    expect(net.all().filter(p=>p.includes("personal-when")||p.includes("/status"))).toHaveLength(0); // a swipe never writes or completes
-    await page.keyboard.press("Escape");
-    // the gesture is never the only way: the labelled button opens the same popover
-    await openWhen(page,row,title);
-    await expect(page.getByTestId("target-when-popover")).toBeVisible();
-  });
-
   test(`D2 Someday and remove When with the separate Někdy group at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 někdy "+t+" "+width,id="d2n:"+t+width;
@@ -351,6 +325,37 @@ for(const width of [390,1280]){
 }
 
 
+test.describe("D2 phone gesture (touch device emulation)",()=>{
+  test.use({hasTouch:true});
+  test("D2 phone: swipe right opens the popover, vertical scroll and edge starts do not, a button path exists at 390px",async({page})=>{
+    const width=390,t=stamp(),title="D2 tah "+t;
+    task("d2s:"+t,title);
+    const net=writes(page);
+    const root=await plan_(page,width);
+    const row=rowOf(root,title);
+    // The page scrolls during the vertical swipe, so the row position is re-measured for every gesture.
+    const point=async():Promise<[number,number]>=>{
+      await row.evaluate(el=>el.scrollIntoView({block:"center"})); // clear of the fixed bottom navigation
+      const box=(await row.boundingBox())!;
+      return [box.x+Math.min(120,box.width/2),box.y+box.height/2];
+    };
+    let [x,y]=await point();
+    await touchSwipe(page,[x,y],[x+6,Math.max(5,y-140)]); // vertical intent never opens it
+    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+    [x,y]=await point();
+    await touchSwipe(page,[8,y],[200,y]); // started at the screen edge: ignored
+    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+    [x,y]=await point();
+    await touchSwipe(page,[x,y],[x+130,y+4]); // deliberate rightward swipe
+    await expect(page.getByTestId("target-when-popover")).toBeVisible();
+    expect(net.all().filter(p=>p.includes("personal-when")||p.includes("/status"))).toHaveLength(0); // a swipe never writes or completes
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+    // the gesture is never the only way: the labelled button opens the same popover
+    await openWhen(page,row,title);
+  });
+});
+
 for(const width of [390,1280]){
   for(const theme of ["night","light"] as const){
     test(`popover, trigger and project circle pixel contrast and screenshots at ${width}px in ${theme}`,async({page,baseURL},testInfo:TestInfo)=>{
@@ -388,7 +393,10 @@ for(const width of [390,1280]){
       await measure("popover navigation contour",pop.getByTestId("target-when-next"),3,"border");
       await measure("popover Someday",pop.getByTestId("target-when-someday"),4.5);
       const dayCell=pop.locator('[data-day="'+localDay(5)+'"]');
-      await dayCell.focus();
+      // real keyboard focus (arrow keys from the grid), so :focus-visible applies
+      await pop.locator('[data-day="'+localDay(4)+'"]').focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(dayCell).toBeFocused();
       await measure("popover day focus contour",dayCell,3,"focus");
       await persistV2Evidence(testInfo,"when-popover-"+theme+"-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
       await page.keyboard.press("Escape");
