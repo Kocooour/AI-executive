@@ -326,6 +326,8 @@ for(const width of [390,1280]){
       catch(snapshotError){browser={snapshotError:String(snapshotError)};}
       const parsedSessionMarks=await sessionMarks().catch(()=>[]);
       const record={status,phase,width,
+        strictReleaseGate:strict,
+        evidenceMode:strict?"strict-release":"pr-diagnostic",
         parsedSessionMarks,
         cacheMissSessionProof,
         checkedOutSha:process.env.LUMI_TESTED_CHECKOUT_SHA??null,
@@ -497,19 +499,20 @@ for(const width of [390,1280]){
         // Strict validation already required a matching browser CDP reason
         // for this precise Back/loader (or rejected the unexplained miss).
         // Require a fresh direct GET 200 and the request-scoped mark emitted
-        // only after strict session-body validation. As in the existing E-1
-        // native proof, CDP's late ERR_ABORTED alone cannot invalidate a parsed
-        // body; without that exact mark an aborted or unfinished read fails.
-        // On an actual restoration the unchanged completion gate above applies.
+        // only after strict session-body validation. C17 strict release mode
+        // additionally REQUIRES CDP loadingFinished, as the runbook specifies.
+        // Only a non-strict PR diagnostic may accept the correlated late abort;
+        // it cannot certify the release gate. The restored branch is unchanged.
         const session=await waitFor("fresh parsed authorized session after native Back",async()=>{
           const marks=await sessionMarks();
           for(const read of reads){
-            const proof=nativeParsedSessionProof(read,marks,backReadMark);
+            const proof=nativeParsedSessionProof(read,marks,backReadMark,{strict});
             if(proof)return {read,...proof};
           }
           return null;
         });
         cacheMissSessionProof=session;
+        if(strict)expect(session.transport,"C17 strict release requires completed HTTP session").toBe("completed");
         expect(taskCreatePosts,"Automatic CREATE during cache-miss reload")
           .toHaveLength(0);
         enter("reopening private editor after newly authorized reload");
@@ -535,14 +538,14 @@ for(const width of [390,1280]){
               proof.name==="lumi-e2e:area-parsed:"+read.witness&&
               proof.at>=read.startedWallMs))||null;
         });
-        // Preserve the original HTTP completion ordering where CDP supplied
-        // loadingFinished. For a late abort the validated-body timestamp and
-        // direct response event must still precede the new Area request.
+        // Preserve the original HTTP completion ordering in strict release
+        // mode. Only a diagnostic late-abort path uses the validated-body
+        // timestamp and response ordering in lieu of loadingFinished.
         expect(session.read.responseOrder,"Session HTTP response must precede private Area access")
           .toBeLessThan(areaRead.requestOrder);
         expect(session.parsedAt,"Session body validation must precede private Area access")
           .toBeLessThanOrEqual(areaRead.startedWallMs);
-        if(session.transport==="completed")
+        if(strict||session.transport==="completed")
           expect(session.read.finishedOrder,"Session HTTP completion must precede private Area access")
             .toBeLessThan(areaRead.requestOrder);
         const label=JSON.stringify(store!.seed!.areaTitle);

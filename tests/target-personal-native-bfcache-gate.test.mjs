@@ -93,18 +93,32 @@ test("native cache-miss authorization requires the exact validated session mark"
   assert.equal(nativeParsedSessionProof(read,parsed(),11),null);
   assert.equal(nativeParsedSessionProof(read,parsed(),null),null);
 });
-test("late Chromium abort needs a correlated strict parsed-body proof",()=>{
+test("late Chromium abort is diagnostic-only and needs a correlated parsed-body proof",()=>{
   const read={...nativeRead(),failed:true,cancelled:true,failureReason:"net::ERR_ABORTED"};
-  assert.deepEqual(nativeParsedSessionProof(read,parsed(),10),{parsedAt:1001,transport:"late-abort"});
-  assert.equal(nativeParsedSessionProof(read,[],10),null);
-  assert.equal(nativeParsedSessionProof({...read,cancelled:false},parsed(),10),null);
-  assert.equal(nativeParsedSessionProof({...read,failureReason:"net::ERR_FAILED"},parsed(),10),null);
-  assert.equal(nativeParsedSessionProof(nativeRead(),parsed(),10),null);
+  assert.deepEqual(nativeParsedSessionProof(read,parsed(),10,{strict:false}),
+    {parsedAt:1001,transport:"late-abort"});
+  assert.equal(nativeParsedSessionProof(read,[],10,{strict:false}),null);
+  assert.equal(nativeParsedSessionProof({...read,cancelled:false},parsed(),10,{strict:false}),null);
+  assert.equal(nativeParsedSessionProof({...read,failureReason:"net::ERR_FAILED"},parsed(),10,{strict:false}),null);
+  assert.equal(nativeParsedSessionProof(nativeRead(),parsed(),10,{strict:false}),null);
+});
+test("C17 strict release and default mode reject even a correlated late abort",()=>{
+  const aborted={...nativeRead(),failed:true,cancelled:true,failureReason:"net::ERR_ABORTED"};
+  const pending=nativeRead();
+  for(const options of [undefined,{}, {strict:true}]){
+    assert.equal(nativeParsedSessionProof(aborted,parsed(),10,options),null);
+    assert.equal(nativeParsedSessionProof(pending,parsed(),10,options),null);
+    assert.equal(nativeParsedSessionProof({...aborted,finishedOrder:13},parsed(),10,options),null);
+    assert.equal(nativeParsedSessionProof({...pending,cancelled:true,finishedOrder:13},parsed(),10,options),null);
+    assert.deepEqual(nativeParsedSessionProof({...pending,finishedOrder:13},parsed(),10,options),
+      {parsedAt:1001,transport:"completed"});
+  }
 });
 test("parsed mark never certifies cached, non-GET, non-200 or unobserved HTTP reads",()=>{
   const read={...nativeRead(),finishedOrder:13};
   for(const change of [{fromServiceWorker:true},{fromDiskCache:true},{fromPrefetchCache:true},
     {cacheServed:true},{method:"POST"},{status:403},{status:503},{responseOrder:undefined},
     {witness:null},{path:"/api/target-staging/notes/create-targets"},{finishedOrder:11}])
-    assert.equal(nativeParsedSessionProof({...read,...change},parsed(),10),null);
+    for(const strict of [true,false])
+      assert.equal(nativeParsedSessionProof({...read,...change},parsed(),10,{strict}),null);
 });
