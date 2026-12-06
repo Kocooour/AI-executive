@@ -2781,3 +2781,75 @@ export async function readStagingProjectStatusPreviewInChild(
   if(payload!==null&&!result)logStagingFailure("project_status_preview","invalid_child_dto");
   return result;
 }
+
+/** v28: planning reads. Counts and Someday task rows only; nothing foreign. */
+export type StagingDeferLoadResult=
+  | {ok:true;load:{dueOn:string|null;evaluationDate:string;loads:{day:string;own:number;shared:number}[]}}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingDeferLoad(value:unknown,evaluationDate:string):StagingDeferLoadResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="dueOn,evaluationDate,kind,loads,ok"||v.kind!=="defer-load"||
+    v.evaluationDate!==evaluationDate||
+    !(v.dueOn===null||temporalCalendarOrdinal(v.dueOn)!==null)||!Array.isArray(v.loads)||
+    v.loads.length>120)return null;
+  const loads:{day:string;own:number;shared:number}[]=[];
+  let previous="";
+  for(const raw of v.loads){
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+    const l=raw as Record<string,unknown>;
+    if(Object.keys(l).sort().join(",")!=="day,own,shared"||typeof l.day!=="string"||
+      temporalCalendarOrdinal(l.day)===null||l.day<=previous||
+      !Number.isSafeInteger(l.own)||!Number.isSafeInteger(l.shared)||
+      (l.own as number)<0||(l.shared as number)<0||(l.own as number)>100000||(l.shared as number)>100000)return null;
+    previous=l.day;
+    loads.push({day:l.day,own:l.own as number,shared:l.shared as number});
+  }
+  return {ok:true,load:{dueOn:v.dueOn as string|null,evaluationDate,loads}};
+}
+export async function readStagingDeferLoadInChild(
+  config:StagingPersonalReadConfig,taskId:string,evaluationDate:string,
+):Promise<StagingDeferLoadResult|null>{
+  const payload=await runChild(config,"target-staging-planning-read-child.mjs",["defer-load",taskId,evaluationDate]);
+  const result=parseStagingDeferLoad(payload,evaluationDate);
+  if(payload!==null&&!result)logStagingFailure("defer_load","invalid_child_dto");
+  return result;
+}
+export type StagingSomedayResult=
+  | {ok:true;tasks:{taskId:string;title:string;projectId:string|null;areaId:string;
+      areaKind:"private"|"shared";dueOn:string|null}[];hasMore:boolean}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingSomedayTasks(value:unknown):StagingSomedayResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="hasMore,kind,ok,tasks"||v.kind!=="someday"||typeof v.hasMore!=="boolean"||
+    !Array.isArray(v.tasks)||v.tasks.length>100)return null;
+  const tasks:Extract<StagingSomedayResult,{ok:true}>["tasks"]=[];
+  for(const raw of v.tasks){
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+    const t=raw as Record<string,unknown>;
+    if(Object.keys(t).sort().join(",")!=="areaId,areaKind,dueOn,projectId,taskId,title"||
+      typeof t.taskId!=="string"||!t.taskId||Buffer.byteLength(t.taskId,"utf8")>4096||
+      typeof t.title!=="string"||!t.title.trim()||!t.title.isWellFormed()||
+      Buffer.byteLength(t.title,"utf8")>4096||
+      typeof t.areaId!=="string"||!t.areaId||
+      (t.areaKind!=="private"&&t.areaKind!=="shared")||
+      !(t.projectId===null||typeof t.projectId==="string")||
+      !(t.dueOn===null||temporalCalendarOrdinal(t.dueOn)!==null))return null;
+    tasks.push({taskId:t.taskId,title:t.title,projectId:t.projectId as string|null,
+      areaId:t.areaId,areaKind:t.areaKind,dueOn:t.dueOn as string|null});
+  }
+  return {ok:true,tasks,hasMore:v.hasMore};
+}
+export async function readStagingSomedayTasksInChild(
+  config:StagingPersonalReadConfig,
+):Promise<StagingSomedayResult|null>{
+  const payload=await runChild(config,"target-staging-planning-read-child.mjs",["someday"]);
+  const result=parseStagingSomedayTasks(payload);
+  if(payload!==null&&!result)logStagingFailure("someday_tasks","invalid_child_dto");
+  return result;
+}

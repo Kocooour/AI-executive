@@ -77,7 +77,7 @@ import {
   readPreflightedGlobalNotePage,
   readPreflightedGlobalCombinedPage,
   readPreflightedAuthorizedTitleSearchPage,
-  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,readPreflightedProjectStatusPreview,
+  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,readPreflightedProjectStatusPreview,readPreflightedDeferLoad,readPreflightedSomedayTasks,
   readPreflightedPersonalWhenReceiptSnapshot,
   readPreflightedAttentionCommandPreview,readPreflightedAttentionReceiptSnapshot,
   type TargetAttentionReceiptSnapshot,
@@ -139,6 +139,7 @@ import {cancelPreflightedTargetInboxTriage,type TargetInboxTriageCancelResult}
 import {writePreflightedProjectStatus,validTargetProjectStatusCommand,
   type TargetProjectStatusCommand,type TargetProjectStatusResult} from "./target-project-status-writer";
 import type {ProjectStatusPreview} from "./target-project-status-core";
+import type {DeferLoad,SomedayTask} from "./target-defer-load-read-model";
 import {writePreflightedPersonalWhen,validTargetStagingPersonalWhenCommand,
   type TargetStagingPersonalWhenCommand,type TargetStagingPersonalWhenResult,
 } from "./target-personal-when-writer";
@@ -1145,6 +1146,23 @@ export class TargetStagingSessionAuthority {
       return { ok: false, reason: "invalid_request" };
     return writePreflightedTemporalDueOn(
       this.#store, credential, command, durableSessionTokenHash);
+  }
+
+  /** v28: planning load counts for one plannable task (read-only). */
+  deferLoad(actorUserId:string,taskId:string,evaluationDate:string):DeferLoad|null {
+    if(this.#closed)return null;
+    try {
+      const credential=this.#oneShotReadCredential(actorUserId);
+      return credential?readPreflightedDeferLoad(this.#store,credential,taskId,evaluationDate):null;
+    }catch{return null;}
+  }
+  /** v28: the actor's own Someday tasks (read-only). */
+  somedayTasks(actorUserId:string):{tasks:SomedayTask[];hasMore:boolean}|null {
+    if(this.#closed)return null;
+    try {
+      const credential=this.#oneShotReadCredential(actorUserId);
+      return credential?readPreflightedSomedayTasks(this.#store,credential):null;
+    }catch{return null;}
   }
 
   /** v28: project completion CAS preview (actor-scoped, one pinned snapshot). */
