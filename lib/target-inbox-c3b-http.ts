@@ -81,7 +81,8 @@ const issue=(request:Request,operation:string)=>{
 const writeResult=(result:Awaited<ReturnType<typeof acceptC3bInChild>>)=>{
   if(!result)return answer(503,"Staging unavailable");
   if(result.ok===true)
-    return Response.json(result.replayed?{ok:true,replayed:true}:{ok:true},{headers});
+    return Response.json({ok:true,...(result.replayed?{replayed:true}:{}),
+      ...(result.projectReopened?{projectReopened:true}:{})},{headers});
   if(result.reason==="invalid_request")return answer(400,"Invalid request");
   if(result.reason==="unavailable")return answer(503,"Staging unavailable");
   if(["stale_revision","idempotency_conflict","resync_required"]

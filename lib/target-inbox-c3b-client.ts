@@ -109,8 +109,18 @@ const parseOK=(x:unknown):boolean|null=>object(x)&&x.ok===true&&
   (Object.keys(x).sort().join(",")==="ok"||
    Object.keys(x).sort().join(",")==="ok,replayed"&&x.replayed===true)
   ?true:null;
+export type C3bAcceptReply={projectReopened:boolean};
+/** Accept may additionally report that it reopened the completed target project. */
+export const parseC3bAcceptReply=(x:unknown):C3bAcceptReply|null=>{
+  if(!object(x)||x.ok!==true)return null;
+  const keys=Object.keys(x).sort().join(",");
+  if(keys==="ok"||keys==="ok,replayed"&&x.replayed===true)return {projectReopened:false};
+  if(x.projectReopened===true&&(keys==="ok,projectReopened"||keys==="ok,projectReopened,replayed"&&x.replayed===true))
+    return {projectReopened:true};
+  return null;
+};
 export const acceptC3b=(command:C3bAccept)=>
-  post("accept",{command},parseOK);
+  post("accept",{command},parseC3bAcceptReply);
 export const undoC3b=(command:C3bUndo)=>
   post("undo",{command},parseOK);
 const parseReceipt=(x:unknown):C3bReceipt|null=>{

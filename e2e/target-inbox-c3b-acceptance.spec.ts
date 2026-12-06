@@ -13,6 +13,8 @@ test.skip(process.env.LUMI_TARGET_INBOX_C3B_E2E!=="true",
 const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as {
   directory:string;restoreGeneration:string;ownerUserId:string;
   seed:{createAreaTitle:string;c3bProjects:Record<string,{
+    projectId:string;projectTitle:string;taskId:string;taskTitle:string}>;
+    c3bCompletedProjects:Record<string,{
     projectId:string;projectTitle:string;taskId:string;taskTitle:string}>};
 }|null;
 const readTask=(id:string)=>{
@@ -411,4 +413,32 @@ test("C-3b 390px: stale Accept 409 plus pinned cancellation unlocks Inbox",async
   await page.unroute("**/api/target-staging/inbox/c3b/accept");
   await locateRow(page,seeded.taskId);
   expect(readTask(seeded.taskId).task?.triageState).toBe("unprocessed");
+});
+
+test("C-3b: Accept into a completed project reopens it and tells the user (#533 P2-9)",async({page})=>{
+  test.setTimeout(90_000);
+  if(!store)throw Error("C-3b needs isolated store");
+  const width=Number(process.env.LUMI_TARGET_C3B_VIEWPORT||390);
+  await page.setViewportSize({width,height:844});
+  const seeded=store.seed.c3bCompletedProjects[String(width)];
+  const projectStatus=()=>{
+    const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"),{readOnly:true,timeout:2000});
+    try{return (db.prepare("SELECT status FROM projects WHERE id=?").get(seeded.projectId) as {status:string}).status;}
+    finally{db.close();}
+  };
+  expect(projectStatus()).toBe("completed");
+  await openInbox(page);
+  const suggestion=await locateRow(page,seeded.taskId);
+  await expect(suggestion).toContainText(seeded.projectTitle,{timeout:25000});
+  const accepted=page.waitForResponse(r=>r.request().method()==="POST"&&
+    new URL(r.url()).pathname==="/api/target-staging/inbox/c3b/accept");
+  await suggestion.getByRole("button",{name:"Přijmout"}).click();
+  const reply=await accepted;
+  expect(await reply.json()).toEqual({ok:true,projectReopened:true});
+  const committed=page.getByTestId("target-c3b-committed");
+  await expect(committed).toBeVisible({timeout:25000});
+  await expect(committed.getByTestId("target-c3b-project-reopened"))
+    .toHaveText("Projekt byl znovu otevřen, protože do něj přibyl úkol.");
+  expect(projectStatus()).toBe("open");
+  expect(readTask(seeded.taskId).task?.projectId).toBe(seeded.projectId);
 });

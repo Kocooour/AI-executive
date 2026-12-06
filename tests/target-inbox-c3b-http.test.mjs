@@ -179,7 +179,8 @@ test("C-3b HTTP: rule Accept+Today+project/triage receipt, single atomic Undo",a
     "a fresh owner cookie must not accept an old session's sealed proposal");
   assert.equal(db.prepare("SELECT triage_state AS t FROM tasks WHERE id='captured'")
     .get().t,"unprocessed");
-  await read(post(ACCEPT,"accept",{command}));
+  assert.deepEqual(await read(post(ACCEPT,"accept",{command})),{ok:true},
+    "an open target project is not reported as reopened");
   await read(post(ACCEPT,"accept",{command})); // idempotent retry
   const receipt=await read(post(RECEIPT,"receipt",{command:{
     commandId:command.commandId,taskId:command.taskId,
@@ -206,6 +207,30 @@ test("C-3b HTTP: rule Accept+Today+project/triage receipt, single atomic Undo",a
   assert.equal(row.t,"unprocessed");
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM personal_task_plans WHERE task_id='captured'")
     .get().n,0);
+});
+test("C-3b HTTP: Accept into a COMPLETED project reports projectReopened, also on replay (#533 P2-9)",async()=>{
+  db.prepare("UPDATE projects SET status='completed',completed_at_ms=? WHERE id='project:c3b:home'")
+    .run(Date.now());
+  const p=await read(preview());
+  assert.equal(p.changes.projectId,"project:c3b:home");
+  const command={commandId:randomUUID(),taskId:p.taskId,
+    restoreGeneration:p.restoreGeneration,token:p.token,
+    displayedWhy:p.why,displayedChanges:p.changes};
+  assert.deepEqual(await read(post(ACCEPT,"accept",{command})),{ok:true,projectReopened:true});
+  assert.equal(db.prepare("SELECT status FROM projects WHERE id='project:c3b:home'").get().status,"open");
+  assert.deepEqual(await read(post(ACCEPT,"accept",{command})),
+    {ok:true,replayed:true,projectReopened:true},"a replay reports the same reopen");
+  const receipt=await read(post(RECEIPT,"receipt",{command:{
+    commandId:command.commandId,taskId:command.taskId,
+    restoreGeneration:command.restoreGeneration,
+  }}));
+  assert.equal(receipt.status,"committed");
+  // restore the shared fixture for later tests (Undo leaves the project open)
+  const undo={commandId:randomUUID(),undoOfCommandId:command.commandId,
+    taskId:command.taskId,restoreGeneration:command.restoreGeneration,...receipt.next};
+  assert.deepEqual(await read(post(UNDO,"undo",{command:undo})),{ok:true});
+  assert.equal(db.prepare("SELECT triage_state AS t FROM tasks WHERE id='captured'").get().t,"unprocessed");
+  assert.equal(db.prepare("SELECT status FROM projects WHERE id='project:c3b:home'").get().status,"open");
 });
 test("C-3b HTTP: explicit consent, mock OpenAI, revoke and fail-closed fallback",async()=>{
   await read(post(CONSENT_WRITE,"consent",{enabled:true}));

@@ -42,3 +42,16 @@ test("C-3b local rules queue leaves detail GET ahead of the next preview",async(
     globalThis.fetch=originalFetch;
   }
 });
+
+test("C-3b Accept reply: projectReopened is parsed strictly (#533 P2-9)",async()=>{
+  const {parseC3bAcceptReply}=await import("../lib/target-inbox-c3b-client.ts");
+  assert.deepEqual(parseC3bAcceptReply({ok:true}),{projectReopened:false});
+  assert.deepEqual(parseC3bAcceptReply({ok:true,replayed:true}),{projectReopened:false});
+  assert.deepEqual(parseC3bAcceptReply({ok:true,projectReopened:true}),{projectReopened:true});
+  assert.deepEqual(parseC3bAcceptReply({ok:true,replayed:true,projectReopened:true}),{projectReopened:true});
+  assert.equal(parseC3bAcceptReply({ok:true,projectReopened:false}),null);
+  assert.equal(parseC3bAcceptReply({ok:true,projectReopened:"yes"}),null);
+  assert.equal(parseC3bAcceptReply({ok:true,replayed:false}),null);
+  assert.equal(parseC3bAcceptReply({ok:true,extra:1}),null);
+  assert.equal(parseC3bAcceptReply({ok:false}),null);
+});

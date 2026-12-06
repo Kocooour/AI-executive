@@ -75,6 +75,10 @@ function parseWrite(value:unknown):InboxAcceptResult|null{
   if(value.ok===true&&keys==="ok")return {ok:true};
   if(value.ok===true&&keys==="ok,replayed"&&value.replayed===true)
     return {ok:true,replayed:true};
+  if(value.ok===true&&keys==="ok,projectReopened"&&value.projectReopened===true)
+    return {ok:true,projectReopened:true};
+  if(value.ok===true&&keys==="ok,projectReopened,replayed"&&value.replayed===true&&value.projectReopened===true)
+    return {ok:true,replayed:true,projectReopened:true};
   const reasons=["invalid_request","unavailable","stale_revision",
     "session_revoked","resync_required","idempotency_conflict","write_failed"];
   if(value.ok===false&&keys==="ok,reason"&&reasons.includes(value.reason as string))

@@ -511,7 +511,10 @@ test("v28: dating a Someday task clears Someday, a completed target project reop
   const cmd=prepare(fx,{today:true});
   assert.deepEqual(fx.authority.changeInboxSuggestedAction(fx.token,{
     mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash,
-  }),{ok:true});
+  }),{ok:true,projectReopened:true},"the reopen is reported, never silent (#533 P2-9)");
+  assert.deepEqual(fx.authority.changeInboxSuggestedAction(fx.token,{
+    mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash,
+  }),{ok:true,replayed:true,projectReopened:true},"a replay reports the same reopen");
   assert.equal(somedayRows(),0,"a dated task is no longer Someday");
   assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM personal_task_plans WHERE task_id='captured'").get().n,1);
   assert.equal(projectStatus(),"open","moving a task into a completed project reopens it atomically");

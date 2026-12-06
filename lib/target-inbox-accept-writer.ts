@@ -12,7 +12,7 @@
  * target metadata (v27) because the v27 C-3a receipts cannot represent
  * compound task relocation + triage revisions. Do not reuse those receipts.
  */
-import {reopenCompletedProjectForTask} from "./target-project-status-core";
+import {hasProjectStatusSchema,projectAutoReopenReceiptKey,reopenCompletedProjectForTask} from "./target-project-status-core";
 import {readPersonalSomeday} from "./target-personal-someday";
 import {createHash} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
@@ -72,7 +72,9 @@ export type InboxAcceptUndoCommand={
   expectedPrivateEpoch:number;expectedPlanRevision:number|null;
 };
 export type InboxAcceptResult=
-  |{ok:true;replayed?:true}
+  /** `projectReopened`: this Accept moved the task into a COMPLETED project, which it reopened
+   * atomically (UX-UI point 9 / D5: the user is told, never a silent reopen). */
+  |{ok:true;replayed?:true;projectReopened?:true}
   |{ok:false;reason:"invalid_request"|"unavailable"|"stale_revision"|
       "session_revoked"|"resync_required"|"idempotency_conflict"|"write_failed"};
 type TaskRow={
@@ -288,7 +290,10 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
   const keyId=receiptKey(ACCEPT,actor,c.commandId),digest=acceptDigest(c);
   const existing=readReceipt(db,keyId);
   if(existing)return existing.actor===actor&&existing.taskId===c.taskId&&
-      existing.digest===digest?{ok:true,replayed:true}:bad("idempotency_conflict");
+      existing.digest===digest
+      ?{ok:true,replayed:true,...(acceptReopenedProject(db,actor,existing.after.projectId,c.commandId)
+        ?{projectReopened:true as const}:{})}
+      :bad("idempotency_conflict");
   if(db.prepare("SELECT 1 FROM metadata WHERE key=?").get(keyId))
     return bad("idempotency_conflict");
   if(!checkCapacity(db,"accept"))return bad("write_failed");
@@ -371,12 +376,14 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
         task.project_id,task.area_id);
     if(moved.changes!==1)return bad("stale_revision");
   }
+  let projectReopened=false;
   if(relocated&&nextProject!==null){
     // Owner decision 2026-12-06: moving a task into a COMPLETED project reopens
     // it atomically; Undo of the accept leaves the project open.
     const reopened=reopenCompletedProjectForTask(db,actor,nextProject,
       "task:"+c.commandId.toLowerCase(),Date.now());
     if(reopened==="denied")return bad("unavailable");
+    projectReopened=reopened==="reopened";
   }
   // v28: dating a Someday task clears Someday (exclusive states); Undo restores it.
   const somedayCleared=planning&&nextWhen!==null&&readPersonalSomeday(db,actor,c.taskId)!==null;
@@ -427,7 +434,13 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
       taskRevision:after.revision,triageRevision:after.triage_revision,
       triagedAtMs:now},committedAtMs:now,
   } satisfies Receipt);
-  return {ok:true};
+  return projectReopened?{ok:true,projectReopened:true}:{ok:true};
+}
+/** A replayed Accept reports the same reopen as the original (its auto-reopen receipt is immutable). */
+function acceptReopenedProject(db:DatabaseSync,actor:string,projectId:string|null,commandId:string):boolean{
+  if(!projectId||!hasProjectStatusSchema(db))return false;
+  return db.prepare("SELECT 1 FROM project_status_receipts WHERE receipt_key=? AND action='auto_reopen'")
+    .get(projectAutoReopenReceiptKey(actor,projectId,"task:"+commandId.toLowerCase()))!==undefined;
 }
 
 /** Internal core; called exclusively under pinned BEGIN IMMEDIATE. */
