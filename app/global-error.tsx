@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { normalizeThemePreference, THEME_STORAGE_KEY } from "../lib/theme-preference";
+import { themeBootstrapScript, normalizeThemePreference, THEME_STORAGE_KEY } from "../lib/theme-preference";
 import "./lumi-fonts.css";
 import "../docs/design-system/tokens.css";
 import "./lumi-v2-screens.css";
@@ -34,10 +34,11 @@ export default function GlobalError({
   }, [error]);
   return (
     <html lang="cs" data-theme="night" suppressHydrationWarning>
+      <head><script id="theme-bootstrap" dangerouslySetInnerHTML={{ __html: themeBootstrapScript }} /></head>
       <body className="v2GlobalErrorBody">
         <main className="v2GlobalError">
           <div style={{ width: "min(82vw, 360px)", textAlign: "center" }}>
-            <img src="/icons/lumi-icon-v3-192.png" alt="" width="48" height="48" />
+            <span className="v2LumiSpark" aria-hidden="true">✦</span>
             <h1>Aplikaci se nepodařilo načíst</h1>
             <p>Chyba byla bezpečně odeslána k diagnostice.</p>
             <button type="button" onClick={reset}>Zkusit znovu</button>

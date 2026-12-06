@@ -29,3 +29,8 @@
   background: var(--surface);
   font: inherit;
 }
+
+.targetHomeAttention .targetHomeAttentionMarker { border-color: var(--v1-neutral-stroke); }
+.targetHomeAttention [data-rule="deadline_overdue"] .targetHomeAttentionMarker { border-color: var(--v1-attention-red); }
+.targetHomeAttention [data-rule="deadline_soon"] .targetHomeAttentionMarker { border-color: var(--v1-attention-orange); }
+.targetHomeAttentionFeedback:focus-visible { outline-color: var(--focus-ring); }

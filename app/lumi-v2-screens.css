@@ -11,7 +11,7 @@ html[data-theme="night"] :is(.authShell,.offlinePage,.v2GlobalErrorBody) {
 .authCard { max-width: 420px; }
 .authCard label, .offlinePage p { color: var(--muted); }
 .authCard input { border-color: var(--control-border); }
-.authCard button:not(.secondaryAction), .offlinePage a, .v2GlobalError button {
+.authCard button:not(.secondaryAction), .offlinePage a, .offlinePage button, .v2GlobalError button {
   background: var(--v1-accent);
   color: var(--v1-on-accent);
   border: 1px solid var(--v1-accent);
@@ -48,19 +48,19 @@ html[data-theme="night"] :is(.authShell,.offlinePage,.v2GlobalErrorBody) {
 .authMark .v2LumiSpark { font-size: 32px; }
 .aiButton .v2LumiSpark { font-size: 22px; color: var(--text); }
 /* A decorative top rule, not a gradient fill. Preserve modal geometry and focus. */
-.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.undo) {
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.undo,.tabNotice,[data-testid="target-private-task-created"],.inspectorDetail) {
   background-image: var(--v2-rainbow-border);
   background-repeat: no-repeat;
   background-size: 100% 2px;
   background-position: top left;
 }
-.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet) {
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail) {
   background-color: var(--surface-raised);
   color: var(--text);
 }
-.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet)
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail)
   :is(input,textarea,select) { border-color: var(--control-border); color: var(--text); }
-.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet)
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail)
   :is(button,input,textarea,select,summary):focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
@@ -94,3 +94,57 @@ html[data-theme="night"] :is(.entityIcon.projectIcon,.entityIcon.areaIcon,.entit
   background: var(--surface-raised);
   color: var(--text);
 }
+
+/* C6: the existing proposal stays distinguishable from ordinary chat and identity.
+   This changes neither proposal creation nor the existing confirmation path. */
+.appShell[data-design-system="lumi-v1"] .aiProposal {
+  border: 1px dashed var(--v1-proposal-stroke);
+  background: var(--v1-proposal-surface);
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .aiProposal {
+  background: var(--v2-proposal-gradient);
+}
+.appShell[data-design-system="lumi-v1"] .proposalOrigin {
+  color: var(--v1-on-proposal);
+}
+.appShell[data-design-system="lumi-v1"] .aiProposal.resolved { opacity: 1; }
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) {
+  background-color: var(--surface-raised);
+  color: var(--text) !important;
+  border: 1px solid var(--control-border);
+}
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) button {
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  min-height: 44px;
+  font: inherit;
+}
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) button:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.appShell[data-design-system="lumi-v1"] .mobileMore .mobileMoreHeader {
+  background-image: var(--v2-rainbow-border);
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  background-position: top left;
+}
+.appShell[data-design-system="lumi-v1"] .captureModal :is(input,textarea,select) {
+  font: inherit;
+  background: var(--input-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+  min-height: 44px;
+}
+.appShell[data-design-system="lumi-v1"] .captureModal form button:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent);
+  min-height: 44px;
+  font: inherit;
+  border-radius: 10px;
+}
+.offlinePage button { padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+body:has(> :is(.authShell,.offlinePage)) { padding-bottom: 0; }

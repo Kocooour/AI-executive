@@ -53,3 +53,14 @@
 }
 .targetInboxSuggestionWhy { color: var(--muted); }
 .targetInbox :is(button,input,select):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Keep the symbol aligned with its title when the actions wrap on phones.
+   The text column (including Why/Accept) still receives the remaining width. */
+.targetInboxRow { display: grid; grid-template-columns: 23px minmax(0,1fr) auto; align-items: start; }
+.targetInboxRow > .v2TaskStatusSquare { margin-block-start: 4px; }
+.targetInboxRowText { min-width: 0; }
+.targetInboxDetailLink { max-width: 100%; }
+@media (max-width:480px) {
+  .targetInboxRow { grid-template-columns: 23px minmax(0,1fr); }
+  .targetInboxRow > :is(button,.targetInboxReadOnly) { grid-column: 2; justify-self: end; }
+}
