@@ -34,3 +34,9 @@
 .targetHomeAttention [data-rule="deadline_overdue"] .targetHomeAttentionMarker { border-color: var(--v1-attention-red); }
 .targetHomeAttention [data-rule="deadline_soon"] .targetHomeAttentionMarker { border-color: var(--v1-attention-orange); }
 .targetHomeAttentionFeedback:focus-visible { outline-color: var(--focus-ring); }
+
+/* Reserve the complete focus band around Why? and the date picker. */
+.targetHomeAttention .targetOverviewWhy { margin-block: 10px; }
+.targetHomeAttention .targetOverviewWhy p { margin-block-start: 10px; }
+.targetHomeAttentionActions label { gap: 10px; }
+.targetHomeAttentionActions { gap: 10px; }

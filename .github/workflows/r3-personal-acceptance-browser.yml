@@ -137,10 +137,11 @@ jobs:
           done
           for theme in night light; do
             for width in 390 1280; do
-              for screen in my-plan settings pr3-Home pr3-Inbox pr3-Upcoming pr3-Calendar pr3-Projects pr3-project-detail pr3-Notes-ready pr3-note-detail pr3-Search pr3-chat pr3-capture pr3-task-form pr3-created-toast pr3-task-detail-open pr3-task-detail-completed pr3-confirm pr3-attention-why pr3-inbox-completed pr3-login pr3-offline; do
+              for screen in my-plan settings pr3-Home pr3-Inbox pr3-Upcoming pr3-Calendar pr3-Projects pr3-project-detail pr3-note-form pr3-Notes-ready pr3-note-detail pr3-Search pr3-chat pr3-capture pr3-task-form pr3-created-toast pr3-task-detail-open pr3-task-detail-completed pr3-confirm pr3-attention-why pr3-inbox-completed pr3-login pr3-offline; do
                 test "$(find test-results/v2-noc -type f -name "$screen-$theme-$width.png" -size +0c | wc -l)" -eq 1
               done
             done
+            test "$(find test-results/v2-noc -type f -name "pr3-more-$theme-390.png" -size +0c | wc -l)" -eq 1
             test "$(find test-results/v2-noc -type f -name "my-plan-inspector-$theme.png" -size +0c | wc -l)" -eq 1
           done
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)

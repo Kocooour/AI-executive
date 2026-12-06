@@ -597,13 +597,17 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #both-good {width:100px;height:60px;border:4px solid #000;background:#fff;margin:12px}
     #focus-good:focus-visible {outline:3px solid #000;outline-offset:2px}
     #focus-bad:focus-visible {outline:3px solid #ddd;outline-offset:2px}
+    #fill-good,#fill-bad {width:23px;height:23px;box-sizing:border-box;border:2px solid currentColor;border-radius:5px;display:inline-grid;place-items:center;margin:12px;background:currentColor;}
+    #fill-good {color:#000}
+    #fill-bad {color:#eee}
+    #fill-good::after,#fill-bad::after {content:"";width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
     #placeholder-good::placeholder {color:#000}
     #placeholder-bad::placeholder {color:#aaa}
     input,button {margin:20px;background:#fff;color:#000;font:700 24px sans-serif;}
   </style>
   <p id="good">Readable</p><p id="bad">Unreadable</p>
   <p id="gradient">Text   gradient</p><p id="good-gradient">Text gradient</p><div id="edge"></div><div id="missing"></div>
-  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div><button id="focus-good">Focus good</button><button id="focus-bad">Focus bad</button><input id="placeholder-good" placeholder="Readable"><input id="placeholder-bad" placeholder="Unreadable">`);
+  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div><button id="focus-good">Focus good</button><button id="focus-bad">Focus bad</button><input id="placeholder-good" placeholder="Readable"><input id="placeholder-bad" placeholder="Unreadable"><span id="fill-good"></span><span id="fill-bad"></span>`);
   const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
   const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
   const edge=await renderedContrast(page,page.locator("#edge"),3,"border");
@@ -639,6 +643,8 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect((await renderedContrast(page,page.locator("#focus-bad"),3,"focus")).minimum).toBeLessThan(3);
   expect((await renderedContrast(page,page.locator("#placeholder-good"),4.5,"placeholder")).minimum).toBeGreaterThan(4.5);
   expect((await renderedContrast(page,page.locator("#placeholder-bad"),4.5,"placeholder")).minimum).toBeLessThan(4.5);
+  expect((await renderedContrast(page,page.locator("#fill-good"),3,"fill")).minimum).toBeGreaterThan(20);
+  expect((await renderedContrast(page,page.locator("#fill-bad"),3,"fill")).minimum).toBeLessThan(3);
   await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
 });
 
@@ -775,6 +781,11 @@ for (const width of [390, 1280]) {
       const noteForm = page.getByTestId("target-private-create-form");
       await noteForm.getByRole("textbox",{name:"Název"}).fill(noteTitle);
       await noteForm.getByRole("textbox",{name:"Text poznámky"}).fill(noteBody);
+      const noteTitleInput = noteForm.getByRole("textbox",{name:"Název",exact:true});
+      await measure("note-form-title-contour",noteTitleInput,3,"border");
+      await focus("note-form-title-focus",noteTitleInput);
+      await focus("note-form-body-focus",noteForm.getByRole("textbox",{name:"Text poznámky"}));
+      await shot("note-form");
       const noteSave = page.waitForResponse(r => r.request().method()==="POST" && new URL(r.url()).pathname==="/api/target-staging/notes");
       await noteForm.getByTestId("target-private-create-save").click();
       expect((await noteSave).status()).toBe(201);
@@ -826,6 +837,9 @@ for (const width of [390, 1280]) {
       const title = token + " dlouhý název dokončeného úkolu pro kontrolu zalomení";
       const taskInput = page.getByTestId("target-private-task-form").getByRole("textbox", {name:"Název úkolu"});
       await taskInput.fill(title);
+      // Regression: the failed screenshot showed the focus band touching the
+      // preceding label glyphs; assert the actual layout as well as pixels.
+      expect(await taskInput.evaluate(el => parseFloat(getComputedStyle(el.parentElement!).rowGap))).toBeGreaterThanOrEqual(10);
       await measure("task-form-contour",taskInput,3,"border");
       await focus("task-form-focus",taskInput);
       await measure("task-form-save",page.getByTestId("target-private-task-save"));
