@@ -2725,7 +2725,6 @@ textarea {
   color: var(--muted-light);
 }
 
-.themeToggle,
 .aiButton {
   min-width: 34px;
   min-height: 34px;
@@ -2742,12 +2741,6 @@ textarea {
   box-shadow: none;
 }
 
-.themeToggle {
-  padding: 0;
-  font-size: 16px;
-}
-
-.themeToggle:hover,
 .aiButton:hover {
   background: var(--surface-subtle);
   color: var(--text);
@@ -3063,7 +3056,6 @@ h3 {
   .appPane .topbar {
     background: color-mix(in srgb, var(--app-bg) 91%, transparent);
   }
-  .appPane .topbar .themeToggle,
   .appPane .topbar .aiButton {
     width: 44px;
     height: 44px;
@@ -3155,10 +3147,6 @@ h3 {
     width: 100%;
     max-width: 100%;
     min-height: 42px;
-  }
-
-  .appPane .topbar .themeToggle {
-    grid-area: theme;
   }
 
   .appPane .topbar .aiButton {

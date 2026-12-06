@@ -10,3 +10,7 @@ Unmodified WOFF2 binaries from [Fontsource font-files at 5a72889057f592bb0659629
 | [source-serif-4-latin-400-normal.woff2](https://github.com/fontsource/font-files/blob/5a72889057f592bb0659629e38337359f94d53b2/fonts/google/source-serif-4/files/source-serif-4-latin-400-normal.woff2) | 20088 | `e8c6f71d1b291f87020cea6c07cdb21d00fcd844` |
 
 The upstream Git blob hash identifies the exact bytes with the Git blob header; it is not a SHA-256 checksum. Local assets are verified against these upstream Git object IDs.
+
+## Updating a font
+
+The service worker serves these fonts cache-first under file names without a content hash. When a font file is replaced, bump `CACHE` in `public/sw.js`; otherwise installed clients keep the old file.

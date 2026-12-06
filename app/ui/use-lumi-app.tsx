@@ -156,7 +156,6 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     [settingsSection, setSettingsSection] = useState("general"),
     [language, setLanguage] = useState<Language>("cs"),
     [themeMode, setThemeMode] = useState<ThemeMode>(DEFAULT_THEME),
-    [resolvedTheme, setResolvedTheme] = useState<ThemeMode>(DEFAULT_THEME),
     [themeReady, setThemeReady] = useState(false),
     [standalone, setStandalone] = useState(false),
     [badgeNow, setBadgeNow] = useState(() => Date.now()),
@@ -2233,14 +2232,12 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   useEffect(() => {
     const migrated = migrateThemePreference(() => localStorage);
     setThemeMode(migrated);
-    setResolvedTheme(migrated);
     applyThemePreference(migrated, document);
     setThemeReady(true);
   }, []);
 
   useEffect(() => {
     if (!themeReady) return;
-    setResolvedTheme(themeMode);
     applyThemePreference(themeMode, document);
   }, [themeMode, themeReady]);
 
@@ -2470,7 +2467,6 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   function saveTheme(nextTheme: ThemeMode) {
     setThemeReady(true);
     setThemeMode(nextTheme);
-    setResolvedTheme(nextTheme);
     applyThemePreference(nextTheme, document);
     // The preference remains usable in this session if storage is unavailable.
     try { localStorage.setItem(THEME_STORAGE_KEY, nextTheme); } catch { /* no persistence */ }
@@ -5084,7 +5080,6 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     reopenTask,
     resetClaimDraft,
     resolveAIProposal,
-    resolvedTheme,
     restore,
     restoreAppBadge,
     restoreServerBackup,

@@ -54,7 +54,8 @@ export async function visitScreens(page: Page, record: (where: string) => Promis
   await page.keyboard.press("Escape");
   await page.goto("/?view=Inbox");
   await waitUntilSynced(page);
-  await page.locator("button", { hasText: "＋" }).first().click();
+  // Language-independent: the capture action carries the shared SVG plus icon.
+  await page.locator("button:has([data-capture-plus])").first().click();
   await page.locator(".captureModal").locator("input, textarea").first().fill("Kontrola kontrastu 25. 10. !");
   await expect(page.locator(".captureSuggestion, .capturePreview").first()).toBeVisible();
   await record("Capture dialog");

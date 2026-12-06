@@ -46,7 +46,7 @@ test("a task in a project shows the project's area read-only; a Quick Capture ta
     await page.goto("/");
     await waitUntilSynced(page);
     await page.route("**/api/task-suggestions", (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' }));
-    await page.locator("button", { hasText: "＋" }).first().click();
+    await page.locator("button:has([data-capture-plus])").first().click();
     const modal = page.locator(".captureModal");
     await modal.getByLabel("Název úkolu").fill(names.captured);
     await expect(modal.getByLabel("Oblast").locator("option:checked")).toHaveText("Nezařazeno");
