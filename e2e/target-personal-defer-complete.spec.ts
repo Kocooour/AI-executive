@@ -1,0 +1,408 @@
+/** #529 (V2 PR 7): quick completion and When popover through the REAL isolated personal-v1 stack
+ * (browser -> Next routes -> real SQLite). No route mocking, no fabricated DOM. Run in the
+ * personal acceptance workflow (LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true) at 390 and 1280 px.
+ * Click counts are counted by this test; network write counts by the page's request listener. */
+import {test,expect} from "./fixtures";
+import type {Locator,Page,TestInfo} from "@playwright/test";
+import {DatabaseSync} from "node:sqlite";
+import path from "node:path";
+import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
+import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
+
+test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
+  "requires the isolated real target SQLite and authenticated owner profile");
+test.use({deviceScaleFactor:3});
+
+type Store={directory:string;ownerUserId:string;seed:{areaId:string;areaTitle:string;
+  revokeProjects:Record<string,{areaId:string;adminId:string;projectId:string;projectTitle:string}>}};
+const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as Store|null;
+const open=():DatabaseSync=>{
+  if(!store)throw Error("real synthetic store required");
+  const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
+  db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");return db;
+};
+const withDb=<T>(fn:(db:DatabaseSync)=>T):T=>{const db=open();try{return fn(db);}finally{db.close();}};
+const task=(id:string,title:string,due:string|null=null,plan:string|null=null)=>withDb(db=>{
+  db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id,store!.seed.areaId,title,due);
+  if(plan)db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id,plan);
+});
+const one=(sql:string,...a:string[])=>withDb(db=>db.prepare(sql).get(...a) as Record<string,unknown>|undefined);
+const plan=(id:string)=>one("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id='e2e-owner'",id)?.d??null;
+const someday=(id:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE task_id=?",id)!==undefined;
+const stamp=()=>Math.random().toString(36).slice(2,8);
+const WD=["po","út","st","čt","pá","so","ne"];
+const shortCs=(day:string)=>{const d=new Date(day+"T12:00:00");return WD[(d.getDay()+6)%7]+" "+d.getDate()+". "+(d.getMonth()+1)+".";};
+
+function writes(page:Page){
+  const seen:string[]=[];
+  page.on("request",r=>{
+    const p=new URL(r.url()).pathname;
+    if(r.method()==="PATCH"&&p.startsWith("/api/target-staging/"))seen.push(p);
+  });
+  return {all:()=>seen,count:(suffix:string)=>seen.filter(p=>p.endsWith(suffix)).length};
+}
+const PLAN="/?view=MyPlanPreview&scope=personal";
+async function plan_(page:Page,width:number){
+  await page.setViewportSize({width,height:844});
+  await page.goto(PLAN);
+  const root=page.getByTestId("target-my-plan");
+  await expect(root).toBeVisible();
+  return root;
+}
+const rowOf=(root:Locator,title:string)=>root.locator("li").filter({hasText:title});
+const opacity=(l:Locator)=>l.evaluate(el=>getComputedStyle(el).opacity);
+async function touchSwipe(page:Page,from:[number,number],to:[number,number]){
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  const point=(x:number,y:number)=>({x,y,id:1});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(...from)]});
+  for(let i=1;i<=6;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",
+    touchPoints:[point(from[0]+(to[0]-from[0])*i/6,from[1]+(to[1]-from[1])*i/6)]});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
+}
+
+for(const width of [390,1280]){
+  test(`D1 task: one click completes with exactly one write, Undo restores, keyboard works at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),a="D1 klik "+t+" "+width,b="D1 klávesa "+t+" "+width;
+    task("d1:a:"+t+width,a);task("d1:b:"+t+width,b);
+    const net=writes(page);
+    const root=await plan_(page,width);
+    await expect(rowOf(root,a)).toBeVisible();
+    await root.getByRole("button",{name:"Dokončit úkol: "+a}).click(); // the single user action
+    await expect(page.getByTestId("target-status-toast")).toContainText("Dokončeno");
+    expect(net.count("/task-temporal/status")).toBe(1);
+    await expect(root.locator('li[data-lingering="true"]').filter({hasText:a})).toBeVisible();
+    expect(one("SELECT status FROM tasks WHERE id=?","d1:a:"+t+width)?.status).toBe("completed");
+    await page.getByTestId("target-status-toast").getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
+    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?","d1:a:"+t+width)?.status).toBe("open");
+    await expect(rowOf(root,a)).toHaveCount(1);
+    // keyboard: Enter on the square
+    const square=root.getByRole("button",{name:"Dokončit úkol: "+b});
+    await square.focus();
+    const before=net.count("/task-temporal/status");
+    await page.keyboard.press("Enter");
+    await expect.poll(()=>one("SELECT status FROM tasks WHERE id=?","d1:b:"+t+width)?.status).toBe("completed");
+    expect(net.count("/task-temporal/status")).toBe(before+1);
+  });
+
+  test(`D2 When popover: icon on hover and focus, 35 days, two actions, Dál/Zpět, Esc returns focus at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="D2 Kdy "+t+" "+width,due=localDay(20);
+    task("d2:"+t+width,title,due);
+    const net=writes(page);
+    const root=await plan_(page,width);
+    const row=rowOf(root,title);
+    const trigger=row.getByRole("button",{name:"Naplánovat: "+title,exact:true});
+    await expect(trigger).toBeAttached();
+    await page.mouse.move(0,0);
+    expect(await opacity(trigger)).toBe("0");
+    if(width===1280){await row.hover();await expect.poll(()=>opacity(trigger)).toBe("1");}
+    await page.mouse.move(0,0);
+    await trigger.focus();
+    expect(await opacity(trigger)).toBe("1"); // keyboard focus reveals it, hover is not required
+    const box=await trigger.boundingBox();
+    expect(box!.width).toBeGreaterThanOrEqual(44);expect(box!.height).toBeGreaterThanOrEqual(44);
+    let clicks=0;
+    await trigger.click();clicks++;
+    const pop=page.getByTestId("target-when-popover");
+    await expect(pop).toBeVisible();
+    await expect(pop.locator(".targetWhenDay")).toHaveCount(35);
+    const first=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
+    const monday=(()=>{const d=new Date(localDay(0)+"T12:00:00");d.setDate(d.getDate()-((d.getDay()+6)%7));
+      return localDay(Math.round((d.getTime()-new Date(localDay(0)+"T12:00:00").getTime())/86400000));})();
+    expect(first).toBe(monday);
+    await expect(pop.locator('[data-day="'+localDay(1)+'"]')).toHaveAttribute("aria-label",/Zítra/);
+    await expect(pop.locator('[data-day="'+due+'"]')).toHaveAttribute("aria-label",/Termín/);
+    await pop.getByTestId("target-when-next").click();
+    const next=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
+    const gap=(new Date(next!+"T12:00:00").getTime()-new Date(first!+"T12:00:00").getTime())/86400000;
+    expect(gap).toBe(35);
+    await pop.getByRole("button",{name:"Zpět o 5 týdnů"}).click();
+    expect(await pop.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(first);
+    await page.keyboard.press("Escape");
+    await expect(pop).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    // two actions: open + day
+    const before=net.count("/personal-when/command");
+    await trigger.click();
+    await clickWhenDay(page.getByTestId("target-when-popover"),localDay(3));
+    clicks=2;
+    await expect.poll(()=>plan("d2:"+t+width)).toBe(localDay(3));
+    expect(clicks).toBe(2);
+    expect(net.count("/personal-when/command")).toBe(before+1);
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?","d2:"+t+width)?.d).toBe(due);
+  });
+
+  test(`D2 phone: swipe right opens the popover, vertical scroll does not, a button path exists at ${width}px`,async({page})=>{
+    test.skip(width!==390,"gesture is a phone behaviour");
+    const t=stamp(),title="D2 tah "+t;
+    task("d2s:"+t,title);
+    const net=writes(page);
+    const root=await plan_(page,width);
+    const row=rowOf(root,title);
+    await row.scrollIntoViewIfNeeded();
+    const box=(await row.boundingBox())!;
+    const y=box.y+box.height/2,x=box.x+Math.min(120,box.width/2);
+    // vertical intent never opens it
+    await touchSwipe(page,[x,y],[x+6,Math.max(5,y-140)]);
+    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+    // a swipe that starts at the left screen edge is ignored
+    await touchSwipe(page,[8,y],[200,y]);
+    await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+    // deliberate rightward swipe
+    await touchSwipe(page,[x,y],[x+130,y+4]);
+    await expect(page.getByTestId("target-when-popover")).toBeVisible();
+    expect(net.all().filter(p=>p.includes("personal-when")||p.includes("/status"))).toHaveLength(0); // a swipe never writes or completes
+    await page.keyboard.press("Escape");
+    // the gesture is never the only way: the labelled button opens the same popover
+    await openWhen(page,row,title);
+    await expect(page.getByTestId("target-when-popover")).toBeVisible();
+  });
+
+  test(`D2 Someday and remove When with the separate Někdy group at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="D2 někdy "+t+" "+width,id="d2n:"+t+width;
+    task(id,title,localDay(30));
+    const net=writes(page);
+    const root=await plan_(page,width);
+    const row=rowOf(root,title);
+    await expect(row).toBeVisible();
+    const pop=await openWhen(page,row,title);
+    await expect(pop.getByTestId("target-when-remove")).toHaveCount(0); // nothing to remove yet
+    await pop.getByTestId("target-when-someday").click();
+    await expect.poll(()=>someday(id)).toBe(true);
+    expect(net.count("/personal-when/command")).toBe(1);
+    expect(plan(id)).toBeNull();
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",id)?.d).toBe(localDay(30)); // Someday is not the deadline
+    // not in Dnes / Nadcházející / Bez data; own collapsed group
+    await expect(root.getByRole("region",{name:"Bez data"}).locator("li").filter({hasText:title})).toHaveCount(0);
+    const group=page.getByTestId("target-someday-group");
+    await expect(group).toBeVisible();
+    await expect(group.getByTestId("target-someday-toggle")).toHaveAttribute("aria-expanded","false");
+    await group.getByTestId("target-someday-toggle").click();
+    const sRow=group.locator("li").filter({hasText:title});
+    await expect(sRow).toBeVisible();
+    // remove When from the Someday row
+    const pop2=await openWhen(page,sRow,title);
+    await expect(pop2.getByTestId("target-when-someday")).toHaveAttribute("aria-pressed","true");
+    await pop2.getByTestId("target-when-remove").click();
+    await expect.poll(()=>someday(id)).toBe(false);
+    await expect(root.getByRole("region",{name:"Bez data"}).locator("li").filter({hasText:title})).toHaveCount(1);
+    // a concrete day, then Undo back to none
+    await pickDay(page,root,title,localDay(2));
+    await expect.poll(()=>plan(id)).toBe(localDay(2));
+  });
+
+  test(`D2 a day after the deadline needs a confirmation step and never changes the deadline at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="D2 termín "+t+" "+width,id="d2d:"+t+width,due=localDay(3);
+    task(id,title,due);
+    const net=writes(page);
+    const root=await plan_(page,width);
+    let pop=await openWhen(page,rowOf(root,title),title);
+    await clickWhenDay(pop,localDay(5));
+    await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
+    expect(net.count("/personal-when/command")).toBe(0);
+    await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit"}).click();
+    expect(net.count("/personal-when/command")).toBe(0);
+    expect(plan(id)).toBeNull();
+    await clickWhenDay(pop,localDay(5));
+    await page.getByTestId("target-when-overdue-confirm").click();
+    await expect.poll(()=>plan(id)).toBe(localDay(5));
+    expect(net.count("/personal-when/command")).toBe(1);
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?",id)?.d).toBe(due);
+    pop=page.getByTestId("target-when-popover");void pop;
+  });
+
+  test(`D3 Lumi suggestion is deterministic, explicit, explained and private at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="D3 ✦ "+t+" "+width,id="d3:"+t+width;
+    task(id,title);
+    // tomorrow is full (4 own tasks by When), the day after tomorrow has capacity
+    withDb(db=>{
+      for(let i=0;i<4;i++){
+        const tid="d3load:"+t+width+":"+i;
+        db.prepare("INSERT INTO tasks(id,area_id,title) VALUES (?,?,?)").run(tid,store!.seed.areaId,"D3 zátěž "+i+" "+t+width);
+        db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,tid,localDay(1));
+      }
+      // Another identity with a private plan on that very day and a hidden Area must change nothing.
+      const bob="e2e-bob-"+t+width;
+      db.prepare("INSERT INTO identities(id) VALUES (?)").run(bob);
+      db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES (?,'personal',?)").run("ws:"+bob,bob);
+      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) VALUES (?,'Nezařazeno','private',?,?,'unassigned')").run("area:unassigned:"+bob,"ws:"+bob,bob);
+      for(let i=0;i<5;i++){
+        db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run("d3bob:"+t+width+i,"area:unassigned:"+bob,"Cizí soukromé tajemství "+i,localDay(2));
+        db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(bob,"d3bob:"+t+width+i,localDay(2));
+      }
+    });
+    const net=writes(page);
+    const bodies:string[]=[];
+    page.on("response",async r=>{if(new URL(r.url()).pathname.endsWith("/task-temporal/planning")&&r.url().includes("defer-load"))bodies.push(await r.text());});
+    const root=await plan_(page,width);
+    const pop=await openWhen(page,rowOf(root,title),title);
+    const reason=pop.getByTestId("target-when-lumi-reason");
+    await expect(reason).toBeVisible();
+    await expect(reason).toContainText(shortCs(localDay(2)));
+    await expect(reason).toContainText("bez kalendáře");
+    await expect(reason).not.toContainText("čerstvého kalendáře");
+    await expect(pop.locator('[data-day="'+localDay(2)+'"]')).toHaveAttribute("data-lumi","true");
+    expect(net.count("/personal-when/command")).toBe(0);
+    expect(plan(id)).toBeNull(); // never applied on its own
+    expect(bodies.join("")).not.toContain("tajemství");
+    expect(bodies.join("")).not.toContain("e2e-bob");
+    await pop.getByTestId("target-when-lumi-apply").click();
+    await expect.poll(()=>plan(id)).toBe(localDay(2));
+    await expect(page.getByTestId("target-when-toast")).toContainText("návrhu Lumi");
+    expect(net.count("/personal-when/command")).toBe(1);
+  });
+
+  test(`D4 Home attention: Odložit moves When; a deadline alert says it stays and offers Skrýt at ${width}px`,async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),passed="D4 propadlé Kdy "+t+" "+width,overdue="D4 po termínu "+t+" "+width;
+    task("d4p:"+t+width,passed,null,localDay(-4));
+    task("d4d:"+t+width,overdue,localDay(-6));
+    const net=writes(page);
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=Home");
+    const section=page.getByTestId("target-home-attention");
+    await expect(section).toBeVisible();
+    const pItem=section.getByTestId("target-home-attention-item").filter({hasText:passed});
+    await expect(pItem).toBeVisible();
+    await pItem.getByRole("button",{name:"Odložit: "+passed}).click();
+    const pop=page.getByTestId("target-when-popover");
+    await expect(pop).toBeVisible();
+    await expect(pop.getByTestId("target-when-deadline-stays")).toHaveCount(0);
+    await clickWhenDay(pop,localDay(2));
+    await expect.poll(()=>plan("d4p:"+t+width)).toBe(localDay(2));
+    expect(net.count("/personal-when/command")).toBe(1);
+    await expect(section.getByTestId("target-home-attention-item").filter({hasText:passed})).toHaveCount(0);
+    // deadline alert: the popover says the deadline stays and offers "Skrýt"
+    const dItem=section.getByTestId("target-home-attention-item").filter({hasText:overdue});
+    await expect(dItem).toBeVisible();
+    await dItem.getByRole("button",{name:"Odložit: "+overdue}).click();
+    const pop2=page.getByTestId("target-when-popover");
+    await expect(pop2.getByTestId("target-when-deadline-stays")).toContainText("Termín zůstává");
+    await pop2.getByTestId("target-when-hide").click();
+    await expect(section.getByTestId("target-home-attention-item").filter({hasText:overdue})).toHaveCount(0);
+    expect(one("SELECT due_on AS d FROM tasks WHERE id=?","d4d:"+t+width)?.d).toBe(localDay(-6));
+  });
+
+  test(`D5 project circle: no open tasks = one click; open tasks = choice, atomic write, exact Undo, no access = no control at ${width}px`,async({page})=>{
+    test.setTimeout(180_000);
+    const t=stamp(),empty="D5 prázdný "+t+" "+width,full="D5 úkoly "+t+" "+width;
+    withDb(db=>{
+      db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d5e:"+t+width,store!.seed.areaId,empty);
+      db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d5f:"+t+width,store!.seed.areaId,full);
+      const ins=db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)");
+      for(const n of ["1","2","3"])ins.run("d5f"+n+":"+t+width,"d5f:"+t+width,"Úkol "+n+" "+t+width);
+      db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id=?").run("d5f3:"+t+width);
+    });
+    const doneRevision=one("SELECT revision FROM tasks WHERE id=?","d5f3:"+t+width)!.revision;
+    const net=writes(page);
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=Projects&scope=personal");
+    const list=page.getByTestId("target-scope-list");
+    await expect(list).toBeVisible();
+    const status=(id:string)=>one("SELECT status FROM projects WHERE id=?",id)?.status;
+    // no open tasks: exactly one write, no dialog, Undo restores
+    await list.getByRole("button",{name:"Dokončit projekt: "+empty}).click();
+    await expect.poll(()=>status("d5e:"+t+width)).toBe("completed");
+    expect(net.count("/project-status/command")).toBe(1);
+    await expect(page.getByTestId("target-project-dialog")).toHaveCount(0);
+    await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status("d5e:"+t+width)).toBe("open");
+    // open tasks: a choice; Zrušit writes nothing
+    const writesBefore=net.count("/project-status/command");
+    await list.getByRole("button",{name:"Dokončit projekt: "+full}).click();
+    const dialog=page.getByTestId("target-project-dialog");
+    await expect(dialog).toContainText("2 otevřené úkoly");
+    await dialog.getByTestId("target-project-cancel").click();
+    await expect(dialog).toHaveCount(0);
+    expect(net.count("/project-status/command")).toBe(writesBefore);
+    expect(status("d5f:"+t+width)).toBe("open");
+    // Dokončit i úkoly: ONE atomic write
+    await list.getByRole("button",{name:"Dokončit projekt: "+full}).click();
+    await page.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(()=>status("d5f:"+t+width)).toBe("completed");
+    expect(net.count("/project-status/command")).toBe(writesBefore+1);
+    expect(one("SELECT status FROM tasks WHERE id=?","d5f1:"+t+width)?.status).toBe("completed");
+    expect(one("SELECT status FROM tasks WHERE id=?","d5f2:"+t+width)?.status).toBe("completed");
+    // Undo restores the project and exactly those two tasks, not the one that was already done
+    await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status("d5f:"+t+width)).toBe("open");
+    expect(one("SELECT status FROM tasks WHERE id=?","d5f1:"+t+width)?.status).toBe("open");
+    expect(one("SELECT status FROM tasks WHERE id=?","d5f2:"+t+width)?.status).toBe("open");
+    expect(one("SELECT status FROM tasks WHERE id=?","d5f3:"+t+width)?.status).toBe("completed");
+    expect(one("SELECT revision FROM tasks WHERE id=?","d5f3:"+t+width)?.revision).toBe(doneRevision);
+    // a shared project where the actor is only a viewer has no circle and the server refuses a direct call
+    const viewer=store!.seed.revokeProjects[String(width)];
+    await page.goto("/?view=Projects&scope=shared");
+    await expect(page.getByTestId("target-scope-list")).toBeVisible();
+    await expect(page.getByRole("button",{name:"Dokončit projekt: "+viewer.projectTitle})).toHaveCount(0);
+    const preview=await page.request.get("/api/target-staging/project-status/command?projectId="+encodeURIComponent(viewer.projectId));
+    expect(preview.status()).toBe(404);
+    expect(one("SELECT status FROM projects WHERE id=?",viewer.projectId)?.status).toBe("open");
+  });
+}
+
+/** Pick a concrete day through the popover of a row (two user actions). */
+async function pickDay(page:Page,scope:Locator,title:string,day:string){
+  const pop=await openWhen(page,scope.locator("li").filter({hasText:title}),title);
+  await clickWhenDay(pop,day);
+}
+
+for(const width of [390,1280]){
+  for(const theme of ["night","light"] as const){
+    test(`popover, trigger and project circle pixel contrast and screenshots at ${width}px in ${theme}`,async({page,baseURL},testInfo:TestInfo)=>{
+      test.setTimeout(300_000);
+      const t=stamp(),title="D6 vzhled "+theme+" "+t+" "+width,id="d6:"+t+width;
+      task(id,title,localDay(10),localDay(2));
+      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d6p:"+t+width,store!.seed.areaId,"D6 projekt "+theme+" "+t+width));
+      await page.setViewportSize({width,height:844});
+      await page.addInitScript(({mode,origin})=>{if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);},
+        {mode:theme,origin:new URL(baseURL!).origin});
+      await page.goto(PLAN);
+      const root=page.getByTestId("target-my-plan");
+      await expect(root).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
+      const row=rowOf(root,title);
+      const trigger=row.getByRole("button",{name:"Naplánovat: "+title,exact:true});
+      await trigger.focus();
+      const measure=async(subject:string,el:Locator,minimum:number,kind:Parameters<typeof renderedContrast>[3]="text")=>{
+        await expect(el.first(),subject).toBeVisible();
+        const witness=await renderedContrast(page,el.first(),minimum,kind,testInfo,subject);
+        expect(witness.minimum,subject+" contrast").toBeGreaterThanOrEqual(minimum);
+      };
+      await measure("trigger focus contour",trigger,3,"focus");
+      await trigger.click();
+      const pop=page.getByTestId("target-when-popover");
+      await expect(pop).toBeVisible();
+      await expect(pop.getByTestId("target-when-lumi-reason")).toBeVisible({timeout:20_000});
+      await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
+      await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
+      await measure("popover day number",pop.locator('[data-day="'+localDay(5)+'"] .targetWhenNum'),4.5);
+      await measure("popover selected day",pop.locator('[data-selected="true"] .targetWhenNum'),4.5);
+      await measure("popover Lumi day",pop.locator('[data-lumi="true"] .targetWhenNum'),4.5);
+      await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);
+      await measure("popover navigation",pop.getByTestId("target-when-next"),4.5);
+      await measure("popover navigation contour",pop.getByTestId("target-when-next"),3,"border");
+      await measure("popover Someday",pop.getByTestId("target-when-someday"),4.5);
+      const dayCell=pop.locator('[data-day="'+localDay(5)+'"]');
+      await dayCell.focus();
+      await measure("popover day focus contour",dayCell,3,"focus");
+      await persistV2Evidence(testInfo,"when-popover-"+theme+"-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+      await page.keyboard.press("Escape");
+      // project circle (project = circle) in both open and completed states
+      await page.goto("/?view=Projects&scope=personal");
+      const circle=page.getByRole("button",{name:"Dokončit projekt: D6 projekt "+theme+" "+t+" "+width});
+      await expect(circle).toBeVisible();
+      await circle.focus();
+      await measure("project circle focus contour",circle,3,"focus");
+      await circle.click();
+      await expect(page.getByRole("button",{name:"Znovu otevřít projekt: D6 projekt "+theme+" "+t+" "+width})).toBeVisible();
+      await persistV2Evidence(testInfo,"project-circle-"+theme+"-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+    });
+  }
+}

@@ -8,7 +8,7 @@ import {createPortal} from "react-dom";
 import {myPlanTitleCount,myPlanDeadlineTone} from "../../lib/v2-my-plan-presentation";
 import {TargetWhenAction} from "./target-row-actions";
 import type {WhenChoice} from "./target-when-popover";
-import {whenCopy} from "../../lib/target-when-popover-copy";
+import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
 import {fetchSomedayTasks,type SomedayTaskRow} from "../../lib/target-planning-client";
 import type {DeferCalendar} from "../../lib/target-defer-suggestion";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
@@ -60,7 +60,9 @@ type WhenAction=
   |{kind:"committed";taskId:string;areaId:string;
     whenOn:string|null;previousWhenOn:string|null;undoable:boolean;
     /** v28: the new state is Someday / the previous state was Someday. */
-    someday?:boolean;previousSomeday?:boolean}
+    someday?:boolean;previousSomeday?:boolean;
+    /** The day was chosen from the explicit ✦ Lumi suggestion. */
+    lumi?:boolean}
   |{kind:"error";reason:MyPlanWhenFailure};
 type WhenOperation={
   controller:AbortController;privacyEpoch:number;command:MyPlanWhenCommand|null;
@@ -183,6 +185,7 @@ export function TargetStagingMyPlanPreview({
   const [somedayOpen,setSomedayOpen]=useState(false);
   const [linger,setLinger]=useState<Linger|null>(null);
   const lingerCandidate=useRef<Linger|null>(null);
+  const lumiChoice=useRef(false);
   const wcopy=whenCopy(language);
   const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,date??localMyPlanDate()),[calendarFeed,date]);
   const confirmedWhen=useRef<ConfirmedWhen|null>(null);
@@ -549,6 +552,7 @@ export function TargetStagingMyPlanPreview({
       whenAction.kind==="uncertain"||state.status!=="ready"||
       document.visibilityState!=="visible"||!navigator.onLine)return;
     setLinger(null);
+    const viaLumi=lumiChoice.current&&!undo;lumiChoice.current=false;
     const prior=undo?confirmedWhen.current:null;
     const retainedWhenUndo=prior??(!undo&&
       keepConfirmedWhenOnRefresh(whenAction,confirmedWhen.current)
@@ -681,7 +685,7 @@ export function TargetStagingMyPlanPreview({
       uncertainWhen.current=null;
       confirmedWhen.current=undo?null:{command,previousWhenOn,previousSomeday};
       setWhenAction({kind:"committed",taskId:task.taskId,
-        areaId:task.areaId,whenOn:command.whenOn,someday:command.someday===true,
+        areaId:task.areaId,whenOn:command.whenOn,someday:command.someday===true,lumi:viaLumi,
         previousWhenOn,previousSomeday,undoable:!undo});
     }else if(result.kind==="uncertain"){
       confirmedWhen.current=null;
@@ -868,6 +872,7 @@ export function TargetStagingMyPlanPreview({
     whenInFlight:whenOperation.current!==null,
   });
   const chooseWhen=(task:PlanRow,choice:WhenChoice)=>{
+    lumiChoice.current=choice.kind==="day"&&choice.fromLumi===true;
     if(choice.kind==="day")void changeWhen(task,choice.whenOn,false,true);
     else if(choice.kind==="none")void changeWhen(task,null,false,true);
     else void changeWhen(task,null,false,true,true);
@@ -1017,7 +1022,7 @@ export function TargetStagingMyPlanPreview({
         </p>}
       {whenWriteEnabled&&!anyPending&&whenAction.kind==="committed"&&
         <div role="status" className="stagingMyPlanMutation" data-toast="true" data-testid="target-when-toast">
-          <span>{whenAction.someday?wcopy.savedSomeday:copy.whenConfirmed(whenAction.whenOn?humanDate(whenAction.whenOn,copy.locale):null)}</span>
+          <span>{whenAction.someday?wcopy.savedSomeday:whenAction.lumi&&whenAction.whenOn?wcopy.savedLumi(shortDay(whenAction.whenOn,language)):copy.whenConfirmed(whenAction.whenOn?humanDate(whenAction.whenOn,copy.locale):null)}</span>
           {whenFailure&&<span role="alert">{copy.newChangeNotMade}
             {" "+whenReasons[whenFailure]+" "+copy.whenKept}</span>}
           {whenAction.undoable&&
