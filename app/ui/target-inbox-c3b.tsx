@@ -197,8 +197,9 @@ export default function TargetInboxC3b({item,restoreGeneration,
       const checked=await receiptC3b(command);
       if(!runtime.known()||runtime.generation()!==generation)return;
       if(checked.ok&&checked.value.status==="committed"){
+        // The receipt carries the reopen too (#533), also when the Accept reply was lost.
         onOutcome({command,title:item.title,status:"committed",next:checked.value.next,
-          ...(reopened?{projectReopened:true}:{})});
+          ...(reopened||checked.value.projectReopened?{projectReopened:true}:{})});
         return;
       }
       // 409 is not proof against late commit. Atomically cancel the ORIGINAL
@@ -212,7 +213,7 @@ export default function TargetInboxC3b({item,restoreGeneration,
         }
         if(cancelled.ok&&cancelled.value.status==="committed"){
           onOutcome({command,title:item.title,status:"committed",next:cancelled.value.next,
-            ...(reopened?{projectReopened:true}:{})});
+            ...(reopened||cancelled.value.projectReopened?{projectReopened:true}:{})});
           return;
         }
       }

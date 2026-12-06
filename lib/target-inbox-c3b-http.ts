@@ -292,7 +292,8 @@ export async function postC3b(
       if(!reply||!c3bUnchanged(base,operation==="cancel"))
         return answer(503,"Staging unavailable");
       if(reply.status==="conflict")return answer(409,"Idempotency conflict");
-      return Response.json({ok:true,status:reply.status,next:reply.next},{headers});
+      return Response.json({ok:true,status:reply.status,next:reply.next,
+        ...(reply.status==="committed"&&reply.projectReopened===true?{projectReopened:true}:{})},{headers});
     }
     const reply=operation==="accept"
       ?await acceptC3bInChild(actorChild,obj.command as InboxAcceptCommand)

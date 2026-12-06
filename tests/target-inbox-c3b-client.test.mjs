@@ -55,3 +55,24 @@ test("C-3b Accept reply: projectReopened is parsed strictly (#533 P2-9)",async()
   assert.equal(parseC3bAcceptReply({ok:true,extra:1}),null);
   assert.equal(parseC3bAcceptReply({ok:false}),null);
 });
+
+test("C-3b receipt: projectReopened only true and only on a committed Accept (#533)",async()=>{
+  const {parseC3bReceipt}=await import("../lib/target-inbox-c3b-client.ts");
+  const next={expectedTaskRevision:2,expectedTriageRevision:1,expectedPrivateEpoch:3,expectedPlanRevision:null};
+  assert.deepEqual(parseC3bReceipt({ok:true,status:"committed",next}),{status:"committed",next});
+  assert.deepEqual(parseC3bReceipt({ok:true,status:"committed",next,projectReopened:true}),
+    {status:"committed",next,projectReopened:true});
+  assert.equal(parseC3bReceipt({ok:true,status:"committed",next,projectReopened:false}),null);
+  assert.equal(parseC3bReceipt({ok:true,status:"committed",next,projectReopened:"true"}),null);
+  assert.equal(parseC3bReceipt({ok:true,status:"undone",next:null,projectReopened:true}),null);
+  assert.equal(parseC3bReceipt({ok:true,status:"not_recorded",next:null,projectReopened:true}),null);
+});
+test("C-3b UI keeps the reopen notice when the Accept is confirmed later by receipt, cancel or verify (#533)",async()=>{
+  const {readFileSync}=await import("node:fs");
+  const c3b=readFileSync(new URL("../app/ui/target-inbox-c3b.tsx",import.meta.url),"utf8");
+  const inbox=readFileSync(new URL("../app/ui/target-inbox.tsx",import.meta.url),"utf8");
+  assert.match(c3b,/reopened\|\|checked\.value\.projectReopened/);
+  assert.match(c3b,/reopened\|\|cancelled\.value\.projectReopened/);
+  assert.match(inbox,/result\.value\.projectReopened\?\{projectReopened:true\}/);
+  assert.match(inbox,/cancelled\.value\.projectReopened\?\{projectReopened:true\}/);
+});

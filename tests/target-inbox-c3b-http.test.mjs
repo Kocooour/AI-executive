@@ -188,6 +188,7 @@ test("C-3b HTTP: rule Accept+Today+project/triage receipt, single atomic Undo",a
   }}));
   assert.equal(receipt.status,"committed");
   assert.ok(receipt.next);
+  assert.equal("projectReopened" in receipt,false,"an Accept into an open project reports no reopen (#533)");
   assert.equal(db.prepare("SELECT project_id AS p FROM tasks WHERE id='captured'")
     .get().p,"project:c3b:home");
   assert.equal(db.prepare("SELECT triage_state AS t FROM tasks WHERE id='captured'")
@@ -225,6 +226,8 @@ test("C-3b HTTP: Accept into a COMPLETED project reports projectReopened, also o
     restoreGeneration:command.restoreGeneration,
   }}));
   assert.equal(receipt.status,"committed");
+  assert.equal(receipt.projectReopened,true,"the receipt carries the reopen for a late-confirmed Accept (#533)");
+  assert.deepEqual(Object.keys(receipt).sort(),["next","ok","projectReopened","status"]);
   // restore the shared fixture for later tests (Undo leaves the project open)
   const undo={commandId:randomUUID(),undoOfCommandId:command.commandId,
     taskId:command.taskId,restoreGeneration:command.restoreGeneration,...receipt.next};

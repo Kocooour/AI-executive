@@ -351,7 +351,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
     }else if(result.ok===true&&result.value.status==="committed"&&
       !current.undoCommand){
       onC3bOutcome({command:current.command as C3bAccept,
-        status:"committed",next:result.value.next,title:current.title});
+        status:"committed",next:result.value.next,title:current.title,
+        ...(result.value.projectReopened?{projectReopened:true}:{})});
     }else if(result.ok===false&&result.reason==="signed-out"){
       c3bClear();setC3bOutcome(null);revoke();
     }
@@ -377,7 +378,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
       reload();
     }else if(cancelled.ok&&cancelled.value.status==="committed"){
       onC3bOutcome({command:original.command as C3bAccept,
-        status:"committed",next:cancelled.value.next});
+        status:"committed",next:cancelled.value.next,
+        ...(cancelled.value.projectReopened?{projectReopened:true}:{})});
     }else if(cancelled.ok&&cancelled.value.status==="undone"){
       c3bClear();c3bOutcomeRef.current=null;setC3bOutcome(null);
       setC3bUndoneNotice(true);reload();

@@ -573,6 +573,9 @@ export type InboxAcceptReceiptView={
   status:"committed"|"undone"|"not_recorded"|"conflict"|"cancelled"|"undo_cancelled";
   next:{expectedTaskRevision:number;expectedTriageRevision:number;
     expectedPrivateEpoch:number;expectedPlanRevision:number|null}|null;
+  /** #533: only on "committed": that Accept reopened a completed project (immutable auto-reopen
+   * receipt), so a client that confirms an uncertain Accept late still shows the notice. */
+  projectReopened?:true;
 };
 export function readInboxAcceptReceiptInSnapshot(
   db:DatabaseSync,actor:string,
@@ -634,7 +637,8 @@ export function readInboxAcceptReceiptInSnapshot(
           expectedTriageRevision:row.triage_revision,
           expectedPrivateEpoch:epoch,
           expectedPlanRevision:plan?.revision??null}:null;
-    return {status:"committed",next};
+    return acceptReopenedProject(db,actor,old.after.projectId,command.commandId)
+      ?{status:"committed",next,projectReopened:true}:{status:"committed",next};
   }catch{return null;}
 }
 

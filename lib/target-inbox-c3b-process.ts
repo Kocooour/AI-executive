@@ -85,10 +85,13 @@ function parseWrite(value:unknown):InboxAcceptResult|null{
     return {ok:false,reason:value.reason as Extract<InboxAcceptResult,{ok:false}>["reason"]};
   return null;
 }
-function parseReceipt(value:unknown):C3bReceipt|null{
+export function parseC3bChildReceipt(value:unknown):C3bReceipt|null{
+  // #533: projectReopened is only ever `true` and only on a committed Accept.
+  const reopened=primitive(value)&&value.status==="committed"&&value.projectReopened===true&&
+    Object.keys(value).sort().join(",")==="areaEpochs,linearization,next,ok,projectReopened,status";
   if(!primitive(value)||value.ok!==true||
-    Object.keys(value).sort().join(",")!==
-      "areaEpochs,linearization,next,ok,status"||
+    (!reopened&&Object.keys(value).sort().join(",")!==
+      "areaEpochs,linearization,next,ok,status")||
     !["committed","undone","not_recorded","conflict","cancelled","undo_cancelled"].includes(value.status as string))
     return null;
   const w=witness(value);
@@ -102,7 +105,7 @@ function parseReceipt(value:unknown):C3bReceipt|null{
     (n.expectedPlanRevision!==null&&!Number.isSafeInteger(n.expectedPlanRevision))))
     return null;
   return {...w,status:value.status as C3bReceipt["status"],
-    next:n as C3bReceipt["next"]};
+    next:n as C3bReceipt["next"],...(reopened?{projectReopened:true as const}:{})};
 }
 function parseConsent(value:unknown,read:boolean):C3bConsentRead|C3bConsentWrite|null{
   if(!primitive(value)||value.ok!==true||typeof value.enabled!=="boolean"||
@@ -140,7 +143,7 @@ export const undoC3bInChild=async(config:StagingPersonalReadConfig,command:Inbox
   parseWrite(await call(config,{operation:"undo",command}));
 export const receiptC3bInChild=async(config:StagingPersonalReadConfig,
   command:InboxAcceptCommand|InboxAcceptReceiptQuery)=>
-  parseReceipt(await call(config,{operation:"receipt",command}));
+  parseC3bChildReceipt(await call(config,{operation:"receipt",command}));
 /** A terminal cancel is idempotent under the actor+UUID target lock.
  * Brief bounded retries tolerate contention with an already-running
  * preview/receipt child (the shared subprocess pool admits only two).
@@ -151,7 +154,7 @@ export async function cancelC3bInChild(
   command:InboxAcceptReceiptQuery|InboxAcceptUndoCommand,
 ):Promise<C3bReceipt|null>{
   for(let attempt=0;attempt<4;attempt++){
-    const parsed=parseReceipt(await call(config,{operation:"cancel",command}));
+    const parsed=parseC3bChildReceipt(await call(config,{operation:"cancel",command}));
     if(parsed)return parsed;
     if(attempt<3)await new Promise<void>(resolve=>
       setTimeout(resolve,125*(attempt+1)));
