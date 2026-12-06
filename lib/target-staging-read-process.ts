@@ -940,7 +940,7 @@ export function parseStagingGlobalCombinedPage(
     const x=e.item as Record<string,unknown>;
     const kind=e.kind as "project"|"task"|"note";
     const shared=x.areaKind==="shared";
-    const keys=kind==="project"?"areaId,areaKind,id,title":
+    const keys=kind==="project"?"areaId,areaKind,id,status,title,writable":
       kind==="task"?["areaId","areaKind","dueOn","id","projectId",
         "status","title",...(shared?["assignedToMe"]:[])].sort().join(","):
         "areaId,areaKind,id,projectId,revision,title";
@@ -958,6 +958,8 @@ export function parseStagingGlobalCombinedPage(
         (typeof x.dueOn!=="string"||temporalCalendarOrdinal(x.dueOn)===null))||
       (shared&&typeof x.assignedToMe!=="boolean")))return null;
     if(kind==="note"&&!safeNumber(x.revision))return null;
+    if(kind==="project"&&((x.status!=="open"&&x.status!=="completed")||
+      typeof x.writable!=="boolean"))return null;
     const prev=items[items.length-1];
     if(prev){
       const order=Buffer.compare(Buffer.from(prev.item.id),Buffer.from(x.id as string));
@@ -970,6 +972,7 @@ export function parseStagingGlobalCombinedPage(
       items.push({kind,item:{
         id:x.id as string,title:x.title as string,
         areaId:x.areaId as string,areaKind:x.areaKind as "private"|"shared",
+        status:x.status as "open"|"completed",writable:x.writable as boolean,
       }});
     }else if(kind==="task"){
       counts.tasks++;
@@ -1267,7 +1270,8 @@ export function parseStagingGlobalProjectPage(
   for(const raw of p.projects){
     if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
     const project=raw as Record<string,unknown>;
-    if(Object.keys(project).sort().join(",")!=="areaId,areaKind,id,title"||
+    if(Object.keys(project).sort().join(",")!=="areaId,areaKind,id,status,title,writable"||
+      (project.status!=="open"&&project.status!=="completed")||typeof project.writable!=="boolean"||
       !isReadableStagingProjectId(project.id)||typeof project.title!=="string"||
       typeof project.areaId!=="string"||!project.areaId||
       (project.areaKind!=="private"&&project.areaKind!=="shared")||
@@ -1281,7 +1285,8 @@ export function parseStagingGlobalProjectPage(
       return null;
     rowAreas.set(project.areaId,project.areaKind as "private"|"shared");
     projects.push({id,title:project.title as string,
-      areaId:project.areaId,areaKind:project.areaKind as "private"|"shared"});
+      areaId:project.areaId,areaKind:project.areaKind as "private"|"shared",
+      status:project.status,writable:project.writable});
   }
   const linearization=parseLinearization(p.linearization,rowAreas);
   if(!linearization||p.areaEpochs.length!==linearization.areas.length)

@@ -4,7 +4,8 @@
  * No persistence, prefetch, writes, retries, or production UI activation. */
 export type GlobalIndexScope="all"|"personal"|"shared";
 type AreaKind="private"|"shared";
-export type GlobalProject={id:string;title:string;areaId:string;areaKind:AreaKind};
+export type GlobalProject={id:string;title:string;areaId:string;areaKind:AreaKind;
+  status:"open"|"completed";writable:boolean};
 export type GlobalTask={id:string;title:string;projectId:string|null;
   areaId:string;areaKind:AreaKind;status:"open"|"completed";dueOn:string|null;
   assignedToMe?:boolean};
@@ -57,7 +58,9 @@ function parseItem(raw:unknown,scope:GlobalIndexScope):GlobalIndexItem|null{
     (scope==="personal"&&value.areaKind!=="private")||
     (scope==="shared"&&value.areaKind!=="shared"))return null;
   if(raw.kind==="project"){
-    if(!keys(value,["id","title","areaId","areaKind"]))return null;
+    if(!keys(value,["id","title","areaId","areaKind","status","writable"])||
+      !["open","completed"].includes(String(value.status))||
+      typeof value.writable!=="boolean")return null;
   }else if(raw.kind==="task"){
     const fields=["id","title","projectId","areaId","areaKind","status","dueOn"];
     if(value.areaKind==="shared")fields.push("assignedToMe");
