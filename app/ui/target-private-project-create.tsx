@@ -2,7 +2,10 @@
 /** R3 A/3: in-memory inline create for private projects and child tasks.
  * No optimistic record, hidden persistence or client Area override for children.
  * Both use the same tab-wide uncertain-command barrier. */
-import {useEffect,useRef,useState,type FormEvent} from "react";
+import {useContext,useEffect,useRef,useState,type FormEvent} from "react";
+import {ProjectCompleteContext} from "./target-planning-context";
+import {previewProjectStatus} from "../../lib/target-project-status-client";
+import {whenCopy} from "../../lib/target-when-popover-copy";
 import {flushSync} from "react-dom";
 import {useTargetRuntime,useTargetGeneration} from "./target-data-provider";
 import {useTargetWake} from "./use-target-revalidation";
@@ -135,7 +138,20 @@ export default function TargetPrivateStructureCreate({
     typeof projectId==="string"&&!!projectId&&validPrivateTaskAreaId(areaId)&&
     catalog.status==="ready"&&catalog.areas.some(a=>a.id===areaId);
   const canSave=expanded&&live()&&!blocked&&!pending.current&&phase==="idle"&&available;
+  // v28: adding a task to a COMPLETED project reopens it (server-side, atomically). Say so visibly.
+  const projectComplete=useContext(ProjectCompleteContext);
+  const [wasCompleted,setWasCompleted]=useState(false);
+  const [reopened,setReopened]=useState(false);
+  useEffect(()=>{
+    if(!projectComplete||kind!=="project-task"||!projectId||!expanded)return;
+    const controller=new AbortController();
+    void previewProjectStatus(projectId,controller.signal).then(r=>{
+      if(!controller.signal.aborted)setWasCompleted(r.ok===true&&r.preview.status==="completed");
+    });
+    return()=>controller.abort();
+  },[projectComplete,kind,projectId,expanded]);
   function showCommitted(receipt:StructureCommittedReceipt){
+    if(kind==="project-task"&&receipt.kind==="project-task"&&wasCompleted){setReopened(true);setWasCompleted(false);}
     // Refresh only the list whose current parent actually matches the
     // recovered item. Never treat a task recovered from project A as a task
     // created in the presently open project B.
@@ -154,7 +170,7 @@ export default function TargetPrivateStructureCreate({
     if(!chosenArea||catalog.status!=="ready"||!catalog.restoreGeneration||!catalog.ownerScope||
       structureCreateMarker().status!=="clear")return;
     pending.current=true;
-    setMessage("");setSaved(null);
+    setMessage("");setSaved(null);setReopened(false);
     const id=crypto.randomUUID(),commandId=crypto.randomUUID();
     const command:StructureCreateCommand=kind==="project"
       ?{projectId:id,commandId,areaId:chosenArea,restoreGeneration:catalog.restoreGeneration,title:name}
@@ -255,6 +271,7 @@ export default function TargetPrivateStructureCreate({
           {phase==="checking"?c.checking:phase==="saving"?c.saving:c.submit}</button>
       </form>}
       {message&&<p role={message===c.success||message===c.cancelled||message===c.settled||message===c.settledUnknown?"status":"alert"}>{message}</p>}
+      {reopened&&<p role="status" data-testid="target-project-reopened-notice">{whenCopy(language).projectAutoReopened}</p>}
       {saved&&<button type="button"
         data-testid={saved.kind==="project"?"target-project-created-open":"target-project-task-created-open"}
         onClick={event=>openTargetDetail(saved.kind==="project"
