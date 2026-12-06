@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {targetDataNeeded,targetUiConfig,targetHomeAttentionEnabled,TARGET_UI_DETAILS_FLAGS,TARGET_UI_MY_PLAN_FLAGS,TARGET_UI_SCOPES_FLAGS} from "../lib/target-ui-config.ts";
+import {targetDataNeeded,targetUiConfig,targetPlanningUiConfig,targetHomeAttentionEnabled,TARGET_UI_DETAILS_FLAGS,TARGET_UI_MY_PLAN_FLAGS,TARGET_UI_SCOPES_FLAGS} from "../lib/target-ui-config.ts";
 
 const T="true";
 const base={
@@ -185,4 +185,23 @@ test("E-1 Home attention requires complete Home and existing attention route gat
   assert.equal(targetHomeAttentionEnabled(full),true);
   for(const key of Object.keys(full))
     assert.equal(targetHomeAttentionEnabled({...full,[key]:"false"}),false,key);
+});
+
+test("v28 planning gates: ✦ read needs When write; project circle needs scopes, status write and its UI flag",()=>{
+  const scopesEnv={AI_EXECUTIVE_TARGET_UI_SCOPES_ENABLED:T,AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED:T,
+    AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_NOTES_ENABLED:T};
+  const planning=targetPlanningUiConfig;
+  assert.deepEqual(planning({}),{deferLoad:false,projectComplete:false});
+  const on={...base,...whenWrite,AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED:T};
+  assert.deepEqual(planning(on),{deferLoad:true,projectComplete:false});
+  const {AI_EXECUTIVE_TARGET_STAGING_MY_PLAN_WHEN_UI_ENABLED:_w,...noWhen}=on;void _w;
+  assert.equal(planning(noWhen).deferLoad,false,"the read is useless without the When write UI");
+  const proj={...base,...scopesEnv,AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED:T,
+    AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED:T,AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED:T};
+  assert.equal(planning(proj).projectComplete,true);
+  for(const name of ["AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED",
+    "AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED"]){
+    const e={...proj};delete e[name];
+    assert.equal(planning(e).projectComplete,false,name);
+  }
 });

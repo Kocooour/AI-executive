@@ -147,3 +147,18 @@ export function targetUiConfig(env:TargetUiEnv):TargetUiConfig|null {
     whenWrite:enabled&&myPlanStagingWhenUiEnabled(env),
   }};
 }
+
+/** v28 (#529): the When popover's ✦ read and the project circle are SEPARATE default-off gates so the
+ * main config contract stays unchanged. Rendering permission is never an ACL grant. */
+export type TargetPlanningUi={deferLoad:boolean;projectComplete:boolean};
+export function targetPlanningUiConfig(env:TargetUiEnv):TargetPlanningUi{
+  const config=targetUiConfig(env);
+  if(!config)return {deferLoad:false,projectComplete:false};
+  return {
+    deferLoad:config.myPlan.whenWrite&&env["AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED"]==="true",
+    projectComplete:config.scopes.projects&&
+      env["AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED"]==="true"&&
+      env["AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED"]==="true"&&
+      env["AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED"]==="true",
+  };
+}
