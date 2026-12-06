@@ -70,13 +70,17 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
       if(typeof window==="undefined"||window.matchMedia("(max-width:700px)").matches){setPlace(undefined);return;}
       const r=anchor.getBoundingClientRect(),w=Math.min(360,window.innerWidth-16);
       const left=Math.max(8,Math.min(r.left,window.innerWidth-w-8));
-      const spaceBelow=window.innerHeight-r.bottom;
-      setPlace({position:"fixed",left,width:w,
-        ...(spaceBelow>440||spaceBelow>r.top?{top:r.bottom+6,maxHeight:Math.max(240,spaceBelow-14)}:{bottom:window.innerHeight-r.top+6,maxHeight:Math.max(240,r.top-14)})});
+      // Fit the whole popover: start under the trigger, then slide up so its natural height is inside
+      // the viewport; only a viewport that is truly smaller than the popover makes it scroll.
+      const natural=root.current?.scrollHeight??0,vh=window.innerHeight;
+      const top=Math.max(8,Math.min(r.bottom+6,vh-8-natural));
+      setPlace({position:"fixed",left,width:w,top,maxHeight:vh-16});
     };
     place();
+    const ro=typeof ResizeObserver!=="undefined"&&root.current?new ResizeObserver(place):null;
+    if(ro&&root.current)ro.observe(root.current);
     window.addEventListener("resize",place);window.addEventListener("scroll",place,true);
-    return()=>{window.removeEventListener("resize",place);window.removeEventListener("scroll",place,true);};
+    return()=>{ro?.disconnect();window.removeEventListener("resize",place);window.removeEventListener("scroll",place,true);};
   },[open,anchor]);
 
   // Escape closes from anywhere (focus may have left the dialog, e.g. after a disabled button).

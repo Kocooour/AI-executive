@@ -86,8 +86,8 @@ const nextHumanDate=(day:string,locale="cs-CZ")=>{
   return humanDate(following.toISOString().slice(0,10),locale);
 };
 
-function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,copy,onOpenTask,openLabel,language,planningRead,calendar,groupKey,linger,hideWhenAction=false}:{
-  copy:MyPlanCopy;label:string;tasks:PlanRow[];date:string;
+function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,copy,onOpenTask,openLabel,language,planningRead,calendar,groupKey,linger,hideWhenAction=false,hideHeading=false}:{
+  hideHeading?:boolean;copy:MyPlanCopy;label:string;tasks:PlanRow[];date:string;
   language:"cs"|"en";planningRead:boolean;calendar?:DeferCalendar;groupKey:string;linger:Linger|null;hideWhenAction?:boolean;
   /** R3-FE-4a: embedded only; the title then opens the authorized task detail. */
   onOpenTask?:(taskId:string,opener:HTMLElement)=>void;
@@ -104,7 +104,7 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
     else areas.set(task.areaId,{kind:task.areaKind,tasks:[task]});
   }
   return <section className="stagingMyPlanDay" aria-label={label}>
-    <h2>{label} <span className="stagingMyPlanCount">{tasks.length}</span></h2>
+    {!hideHeading&&<h2>{label} <span className="stagingMyPlanCount">{tasks.length}</span></h2>}
     {shown.length===0
       ?<p className="stagingMyPlanEmpty">{copy.dayEmpty}</p>
       :<div className="stagingMyPlanGroups">
@@ -181,7 +181,7 @@ export function TargetStagingMyPlanPreview({
   const [undoFailure,setUndoFailure]=useState<MyPlanStatusFailure|null>(null);
   const [whenAction,setWhenAction]=useState<WhenAction>({kind:"idle"});
   const [whenFailure,setWhenFailure]=useState<MyPlanWhenFailure|null>(null);
-  const [someday,setSomeday]=useState<{status:"idle"|"loading"|"ready"|"error";tasks:PlanRow[]}>({status:"idle",tasks:[]});
+  const [someday,setSomeday]=useState<{status:"idle"|"loading"|"ready"|"error";tasks:PlanRow[];hasMore?:boolean}>({status:"idle",tasks:[]});
   const [somedayOpen,setSomedayOpen]=useState(false);
   const [linger,setLinger]=useState<Linger|null>(null);
   const lingerCandidate=useRef<Linger|null>(null);
@@ -360,11 +360,11 @@ export function TargetStagingMyPlanPreview({
   useEffect(()=>{
     if(!planningRead||!whenWriteEnabled||!readyPage)return;
     const controller=new AbortController();
-    setSomeday(old=>({status:"loading",tasks:old.tasks}));
+    setSomeday(old=>({status:"loading",tasks:old.tasks,hasMore:old.hasMore}));
     void fetchSomedayTasks(controller.signal).then(result=>{
       if(controller.signal.aborted)return;
       if(result.ok===false){setSomeday({status:"error",tasks:[]});return;}
-      setSomeday({status:"ready",tasks:result.reply.tasks.map((t:SomedayTaskRow):PlanRow=>({
+      setSomeday({status:"ready",hasMore:result.reply.hasMore,tasks:result.reply.tasks.map((t:SomedayTaskRow):PlanRow=>({
         taskId:t.taskId,title:t.title,projectId:t.projectId,areaId:t.areaId,areaKind:t.areaKind,
         dueOn:t.dueOn,whenOn:null,attentionOn:null,someday:true}) as PlanRow)});
     });
@@ -1062,21 +1062,23 @@ export function TargetStagingMyPlanPreview({
           canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
           canWhenDate={canWhenDate} onChoose={chooseWhen}
           onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>)}
+      {state.page.hasMore&&
+        <button disabled={moreBusy||anyPending} type="button" onClick={()=>{void more();}}>
+          {moreBusy?copy.moreBusy:copy.more}
+        </button>}
       {planningRead&&whenWriteEnabled&&someday.tasks.length>0&&<section className="targetSomedayGroup" data-testid="target-someday-group">
         <h2><button type="button" aria-expanded={somedayOpen} data-testid="target-someday-toggle"
           onClick={()=>setSomedayOpen(o=>!o)}>
-          {wcopy.somedayGroup} <span className="stagingMyPlanCount">{someday.tasks.length}</span>
+          {wcopy.somedayGroup} <span className="stagingMyPlanCount">{someday.tasks.length}{someday.hasMore?"+":""}</span>
           <span className="targetSomedayHint">{somedayOpen?wcopy.somedayCollapse:wcopy.somedayExpand}</span></button></h2>
-        {somedayOpen&&<PlanDay groupKey="someday" copy={copy} label={wcopy.somedayGroup} date={date} tasks={someday.tasks}
+        {somedayOpen&&<PlanDay hideHeading groupKey="someday" copy={copy} label={wcopy.somedayGroup} date={date} tasks={someday.tasks}
           language={language} planningRead={planningRead} calendar={calendar} linger={linger}
           canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
           canWhenDate={canWhenDate} onChoose={chooseWhen}
           onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>}
       </section>}
-      {state.page.hasMore&&
-        <button disabled={moreBusy||anyPending} type="button" onClick={()=>{void more();}}>
-          {moreBusy?copy.moreBusy:copy.more}
-        </button>}
+      {planningRead&&whenWriteEnabled&&someday.status==="error"&&
+        <p role="status" className="stagingMyPlanEmpty" data-testid="target-someday-unavailable">{wcopy.somedayUnavailable}</p>}
       </>}
       <p className="stagingMyPlanScope">{whenWriteEnabled
         ?copy.scopeWhen
