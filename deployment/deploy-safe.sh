@@ -859,14 +859,14 @@ if [ "$TARGET_PROFILE" = personal-v1 ]; then
   echo "=== CILOVE SCHEMA (v26/v27 -> v28) ==="
   ! systemctl is-active --quiet "$SERVICE" || die "sluzba bezi pred migraci ciloveho schematu"
   test -f "$APP/scripts/target-staging-upgrade-inbox.mjs" ||
-    die "cil nema prikaz pro migraci ciloveho schematu Inbox"
+    die "cil nema prikaz pro migraci ciloveho schematu (v28)"
   verify_target_store ||
     die "cilovy preflight pred migraci schematu: neshoda vlastnika, generace nebo integrity"
   TARGET_SCHEMA_UPGRADE_ATTEMPTED=1
   run_target_inbox_upgrade --apply ||
-    die "migrace ciloveho schematu Inbox selhala"
+    die "migrace ciloveho schematu (v28) selhala"
   run_target_inbox_upgrade --check ||
-    die "cilove uloziste po migraci neni aktualni schema Inbox"
+    die "cilove uloziste po migraci nema aktualni cilove schema (v28)"
 fi
 
 # New C-3b fence AND the owner-approved first consent grant are written

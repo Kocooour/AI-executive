@@ -1000,9 +1000,9 @@ scenarioCase("targetinboxcurrent: already-current v27 store is an idempotent no-
       readFileSync(path.join(f.targetDirectory, name), "utf8"));
 });
 for (const [scenario, message] of [
-  ["targetinboxapplyfail", /migrace ciloveho schematu Inbox selhala/],
-  ["targetinboxcheckfail", /cilove uloziste po migraci neni aktualni schema Inbox/],
-  ["targetinboxmissing", /cil nema prikaz pro migraci ciloveho schematu Inbox/],
+  ["targetinboxapplyfail", /migrace ciloveho schematu \(v28\) selhala/],
+  ["targetinboxcheckfail", /cilove uloziste po migraci nema aktualni cilove schema \(v28\)/],
+  ["targetinboxmissing", /cil nema prikaz pro migraci ciloveho schematu \(v28\)/],
 ]) {
   scenarioCase(scenario + ": Inbox schema upgrade failure keeps the service stopped", (r, f) => {
     assert.notEqual(r.status, 0);
