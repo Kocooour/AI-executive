@@ -41,7 +41,7 @@ test("flags off: no listener, no panel and no request without a detail flag",()=
   assert.match(rootSource,/useTargetSearch\(detailsOn\)/);
   assert.match(read("app/ui/target-detail-state.ts"),/useSyncExternalStore\(enabled\?subscribe:noopSubscribe/);
   assert.match(rootSource,/detailsOn\s*\? detailActivation\(\{ search: detailSearch, gates: detailGates, activeTargetView \}\) : \{ state: "none" \}/);
-  assert.match(rootSource,/\{detailPanel && <TargetDetailPanel/);
+  assert.match(rootSource,/\{detailPanel && <PlanningReadContext\.Provider value=\{Boolean\(targetPlanning\?\.deferLoad\)\}><TargetDetailPanel/);
   assert.match(hookSource,/export function useLumiApp\(options: \{ targetDetails\?: boolean; targetUnified\?: boolean; targetViews\?: readonly string\[\]; preferTargetPlan\?: boolean; targetInboxEnabled\?: boolean \} = \{\}\)/);
 });
 
