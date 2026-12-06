@@ -72,3 +72,14 @@ Rozhodnutí vlastníka 4. 12. 2026: dokončení jedním klepnutím na čtverec (
 - **Dokončení projektu** se přidává do cílového modelu (stav a čas dokončení projektu, revize, autorizovaný zápis s ACL, CAS, idempotencí, receiptem a hlídaným Undo). Projekt bez otevřených úkolů se dokončí jedním klepnutím; s otevřenými úkoly volba „Dokončit i úkoly“ / „Zrušit“; „Dokončit i úkoly“ je jeden atomický zápis a Zpět vrací právě tyto úkoly. Přidání úkolu do dokončeného projektu projekt atomicky znovu otevře a UI to oznámí.
 - Obrazovky tohoto PR: Můj plán, detail úkolu, Pozornost na Domů a kruh v seznamu projektů; Dnes, Nadcházející a seznamy úkolů projektu přesouvá [#532](https://github.com/Kocooour/AI-executive/issues/532).
 - Bez produkční migrace, aktivace či nasazení; migrace v27 → v28 je výslovná, ověřená na syntetických datech a vyžaduje samostatný souhlas vlastníka a ověřenou zálohu podle AGENTS.md. Nové příznaky patří do profilu `personal-v1` (aktivace jen nasazením).
+
+**Přijaté odchylky implementace PR 7 / #529 (koordinátor, 6. 12. 2026):**
+
+1. Someday přežije dokončení úkolu (řádek Někdy se při dokončení nemaže), takže Undo jej obnoví bez dalšího stavu; maže se jen při ztrátě práva plánovat úkol. Dny se řídí dosavadním pravidlem.
+2. Smazání či Undo úkolu přidaného do dokončeného projektu projekt znovu neuzavře; automatické znovuotevření se eviduje jen jako receipt `auto_reopen`.
+3. V detailu úkolu zůstává dosavadní Dnes/Zítra a pole data; přibylo tlačítko „Naplánovat“ s oknem Kdy (nenahrazuje je).
+4. (Neakceptováno, opraveno.) Pozornost na Domů má jediné ovládání odložení „Odložit“ (okno Kdy); starý výběr „Skrýt na čas“ je sekundární akce uvnitř okna, ne druhé tlačítko v řádku.
+5. Release guard HTTP zápisu stavu projektu znovu ověřuje identitu, ale nepoužívá linearizační guard oblasti jako úkolové zápisy; ochranu zajišťují CAS, receipt a ACL uvnitř transakce.
+6. Stav projektu nemá samostatnou receipt route; nejistý zápis klient bere jako nejistý, Undo používá serverový receipt.
+7. Kapacita při čerstvém kalendáři (`load+calendar`) je ověřena jen jednotkově; žádný prohlížečový test nepoužívá čerstvý zdroj kalendáře.
+8. „Druhá identita“ v e2e je naplněna přímo v databázi (bez druhého přihlášení); je prokázána na úrovni HTTP a jednotkových testů, nikoli skutečnou druhou relací.
