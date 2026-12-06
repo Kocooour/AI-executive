@@ -333,6 +333,7 @@ test.describe("D2 phone gesture (touch device emulation)",()=>{
     const net=writes(page);
     const root=await plan_(page,width);
     const row=rowOf(root,title);
+    await expect(row).toBeVisible({timeout:30_000});
     // The page scrolls during the vertical swipe, so the row position is re-measured for every gesture.
     const point=async():Promise<[number,number]>=>{
       await row.evaluate(el=>el.scrollIntoView({block:"center"})); // clear of the fixed bottom navigation
@@ -383,9 +384,12 @@ for(const width of [390,1280]){
       const pop=page.getByTestId("target-when-popover");
       await expect(pop).toBeVisible();
       await expect(pop.getByTestId("target-when-lumi-reason")).toBeVisible({timeout:20_000});
-          await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
+          await page.mouse.move(2,2); // keep the pointer off the grid so no :hover state is painted
+      // Every weight the popover paints must be loaded before the four pixel layers are captured.
+      await page.evaluate(async()=>{await Promise.all(["400 16px Figtree","600 15px Figtree","700 16px Figtree"].map(f=>document.fonts.load(f,"0123456789 Někdy")));await document.fonts.ready;});
+      await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
       await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
-      await measure("popover day number",pop.locator('[data-day="'+localDay(5)+'"]'),4.5);
+      await measure("popover day number",pop.locator('[data-day="'+localDay(4)+'"]'),4.5);
       await measure("popover selected day",pop.locator('[data-selected="true"]'),4.5);
       await measure("popover Lumi day",pop.locator('[data-lumi="true"]'),4.5);
       await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);

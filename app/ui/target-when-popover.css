@@ -2,31 +2,34 @@
 .targetWhen{z-index:60;box-sizing:border-box;display:grid;gap:10px;padding:12px;border-radius:14px;
   background:linear-gradient(var(--surface-raised),var(--surface-raised)),var(--app-bg);background-color:var(--app-bg);color:var(--text);border:1px solid var(--line-strong);
   box-shadow:0 12px 32px rgba(0,0,0,.35);font-family:var(--font-sans,inherit);max-height:calc(100dvh - 16px);overflow:auto}
-.targetWhen button{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;cursor:pointer;
+.targetWhen{line-height:20px}
+.targetWhen button{font:inherit;line-height:20px;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;cursor:pointer;
   border:1px solid var(--control-border);background:var(--surface)}
 .targetWhen button:disabled{opacity:.55;cursor:default}
 .targetWhen button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+/* Day cells sit 2px apart: keep their ring inside the cell so it never touches a neighbour's (dashed) border. */
+.targetWhen .targetWhenDay:focus-visible{outline-offset:-4px}
 .targetWhenHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .targetWhenMonth{flex:1 1 100%;font-size:16px;text-transform:capitalize}
 .targetWhenNav{flex:1 1 0}
 .targetWhenGrid{display:grid;gap:2px}
 .targetWhenWeekdays,.targetWhenRow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
-.targetWhenWeekdays span{font-size:12px;text-align:center;color:var(--muted);text-transform:uppercase}
+.targetWhenWeekdays span{line-height:16px;font-size:12px;text-align:center;color:var(--muted);text-transform:uppercase}
 .targetWhenRow [role=gridcell]{display:contents}
 .targetWhen .targetWhenDay{position:relative;display:grid;place-items:center;align-content:center;gap:0;min-height:44px;padding:2px;
   background:transparent;border:1px solid transparent}
 .targetWhen .targetWhenDay:hover:not(:disabled){background:var(--hover);border-color:var(--line-strong)}
-.targetWhenNum{font-size:15px;font-weight:600;line-height:1.1}
-.targetWhenGlyphs{font-size:11px;line-height:1;min-height:11px;color:var(--muted)}
+.targetWhenNum{font-size:15px;font-weight:600;line-height:16px}
+.targetWhenGlyphs{font-size:11px;line-height:12px;min-height:12px;color:var(--muted)}
 .targetWhen .targetWhenDay[data-past=true]{color:var(--muted)}
 .targetWhen .targetWhenDay[data-selected=true]{background:var(--accent-soft);color:var(--on-accent-soft);border:2px solid var(--accent)}
 .targetWhen .targetWhenDay[data-after-due=true]{border-style:dashed;border-color:var(--warning)}
 .targetWhen .targetWhenDay[data-lumi=true]{border:2px solid var(--proposal);background:var(--accent-soft);color:var(--on-accent-soft)}
 .targetWhen .targetWhenDay[aria-current=date] .targetWhenNum{text-decoration:underline;text-underline-offset:3px}
-.targetWhenLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;color:var(--muted)}
+.targetWhenLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;line-height:16px;color:var(--muted)}
 .targetWhenOverdue,.targetWhenLumi{display:grid;gap:6px;padding:10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-subtle)}
 .targetWhenLumi{border:1px dashed var(--proposal)}
-.targetWhenOverdue p,.targetWhenLumi p,.targetWhenDeadline{margin:0;font-size:14px;line-height:1.4}
+.targetWhenOverdue p,.targetWhenLumi p,.targetWhenDeadline{margin:0;font-size:14px;line-height:20px}
 .targetWhenRowActions,.targetWhenFooter{display:flex;flex-wrap:wrap;gap:8px}
 .targetWhenFooter .targetWhenClose{margin-left:auto}
 @media (max-width:700px){

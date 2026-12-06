@@ -1078,7 +1078,7 @@ test("R3-A3 Undo restores When atomically, rejects stale and revoked completions
   }),{ok:true,mode:"r2-model",issues:[]});
 
   // An actual shared assignment can be revoked between completion and Undo.
-  const privateWhen=await writePreview(whenGET,whenURL,"s-bob",bob);
+  const {someday:_privateSomeday,...privateWhen}=await writePreview(whenGET,whenURL,"s-bob",bob);
   const mark={...privateWhen,taskId:"s-bob",whenOn:"2026-11-04",
     commandId:randomUUID()};
   await accepted(whenPATCH,whenURL,mark,bob,{ok:true});
