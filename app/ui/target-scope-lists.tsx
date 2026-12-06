@@ -29,6 +29,7 @@ import {useTargetTick} from "./use-target-revalidation";
 import {subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {queuedTargetFetch} from "../../lib/target-read-queue";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import TargetPrivateStructureCreate from "./target-private-project-create";
 import {ProjectCompleteControl,useProjectCompletion} from "./target-project-complete";
 
@@ -37,6 +38,7 @@ const readFetch=queuedTargetFetch();
 import "./target-scopes.css";
 import "./target-details.css";
 
+const visibleOnline=()=>document.visibilityState!=="hidden"&&navigator.onLine;
 type Session=NonNullable<ReturnType<typeof useScopeSession>>;
 type State=
   |{kind:"idle"}
@@ -91,7 +93,8 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     }
     setState({kind:"loading",session});
     const readAt=Date.now();
-    void session.loadFirst().then(result=>{
+    // A transient 409 (a write committed during the read) or 503 (busy) is retried, bounded.
+    void readWithTransientRetry(()=>session.loadFirst(),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
       if(epoch.current!==id)return;
       if(result.ok===true)setState({kind:"ready",session,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
@@ -112,10 +115,17 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     const id=++epoch.current;
     const wanted=loadedRowCount(current.page);
     const readAt=Date.now();
-    void (async()=>{
+    const walk=async()=>{
       let result=await live.loadFirst();
       for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
         result=await live.loadMore();
+      return result;
+    };
+    void (async()=>{
+      // #533: a transient failure (409 read_stale_reload while a write commits, 503 busy) of an
+      // ALREADY READY list keeps the current rows and retries; only a lasting or a privacy failure
+      // (signed-out, offline, hidden, rate-limited) hides them.
+      const result=await readWithTransientRetry(walk,{alive:()=>epoch.current===id&&visibleOnline()});
       if(epoch.current!==id)return;
       if(result.ok===true)setState({kind:"ready",session:live,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
