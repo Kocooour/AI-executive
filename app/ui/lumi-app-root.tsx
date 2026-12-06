@@ -369,7 +369,9 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
                   suggestionsEnabled={targetInboxC3b} />}
           </>}
           {targetOverview && <TargetOverview kind={view==="Home"?"home":"upcoming"}
-            language={language} taskDetail={detailGates.task} attentionEnabled={targetHomeAttention} />}
+            language={language} taskDetail={detailGates.task} attentionEnabled={targetHomeAttention}
+            whenWrite={Boolean(targetMyPlan?.whenWrite)} planningRead={Boolean(targetPlanning?.deferLoad)}
+            calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} />}
           {view === "Today" && !targetPlan && <TodayTop app={app} />}
           {view==="Search" && targetSearch
             ? <TargetMainTitleSearch query={app.query} language={language} details={detailGates} detailViews={targetViews} />
@@ -382,7 +384,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
             : scopeList
               ? <TargetScopeLists key={scopeList==="note"?scopeList+":"+noteListRevision:scopeList} kind={scopeList} language={language}
                 detail={scopeList === "project" ? detailGates.project : detailGates.note}
-                createProject={Boolean(targetCreates?.projects&&scopeList==="project")} />
+                createProject={Boolean(targetCreates?.projects&&scopeList==="project")} projectComplete={Boolean(targetPlanning?.projectComplete)} />
               : !targetOverview && !targetInboxActive && legacySearchSurfaces.entityList
                 ? <EntityList app={app} />
                 : null}

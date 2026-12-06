@@ -41,12 +41,14 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
 }
 
 export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
-  onChoose,deadlineStays=false,onHide,testId}:{
+  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,dueOnForNote}:{
   language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
   dueOn:string|null;
   /** The ✦ read is gated separately (default off). */
   planningRead:boolean;calendar?:DeferCalendar;busy?:boolean;
   onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
+  /** Visible text instead of the calendar icon (Home attention "Odložit"). */
+  label?:string;onOpenChange?:(open:boolean)=>void;dueOnForNote?:string|null;
 }){
   const copy=whenCopy(language);
   const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
@@ -56,6 +58,8 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   const cal=useMemo<DeferCalendar>(()=>calendar??{state:"unknown"},[calendar]);
   const openIt=useCallback(()=>{if(!busy)setOpen(true);},[busy]);
   useRowSwipeOpen(anchor,true,openIt);
+  const openRef=useRef(onOpenChange);openRef.current=onOpenChange;
+  useEffect(()=>{openRef.current?.(open);},[open]);
 
   // Read the load only while the popover is open: nothing is fetched for closed rows.
   useEffect(()=>{
@@ -72,9 +76,10 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   },[open,planningRead,taskId,today,cal]);
 
   return <>
-    <button type="button" ref={setAnchor} className="targetWhenTrigger" data-testid={testId??"target-when-trigger"}
-      aria-label={copy.trigger(title)} aria-haspopup="dialog" aria-expanded={open}
-      onClick={()=>setOpen(o=>!o)}><CalendarIcon/></button>
+    <button type="button" ref={setAnchor} className={label?undefined:"targetWhenTrigger"} data-testid={testId??"target-when-trigger"}
+      aria-label={label?label+": "+title:copy.trigger(title)} aria-haspopup="dialog" aria-expanded={open}
+      disabled={label?busy:undefined}
+      onClick={()=>setOpen(o=>!o)}>{label??<CalendarIcon/>}</button>
     <TargetWhenPopover open={open} anchor={anchor} onClose={()=>setOpen(false)} language={language}
       title={title} today={today} whenOn={whenOn} someday={someday} dueOn={dueOn}
       suggestion={suggestion} suggestionState={state} busy={busy}

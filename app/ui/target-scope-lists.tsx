@@ -30,6 +30,7 @@ import {subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {queuedTargetFetch} from "../../lib/target-read-queue";
 import TargetPrivateStructureCreate from "./target-private-project-create";
+import {ProjectCompleteControl} from "./target-project-complete";
 
 // Shared one-at-a-time read queue: the server answers 503 beyond two concurrent reads.
 const readFetch=queuedTargetFetch();
@@ -48,7 +49,9 @@ function useScopeSession(kind:"project"|"note",scope:"all"|"personal"|"shared"){
   return useTargetSession(contextVersion=>createKindIndexReadSession(kind,{scope,contextVersion},readFetch),[kind,scope]);
 }
 
-export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false}:{
+export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
+  /** v28: project circle with one-click completion (separately gated, default off). */
+  projectComplete?:boolean;
   kind:"project"|"note";language?:ScopesLanguage;
   /** R3-FE-4a: rows open the authorized detail in the main app (else they stay text). */
   detail?:boolean;createProject?:boolean;
@@ -244,7 +247,11 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       :groups.map(group=><ul key={group.areaId} className="targetScopeGroup"
         data-area-kind={group.areaKind}
         aria-label={group.areaKind==="private"?copy.groupPersonal:copy.groupShared}>
-        {group.items.map(entry=><li key={entry.item.id} className="targetScopeRow">
+        {group.items.map(entry=><li key={entry.item.id} className="targetScopeRow" data-project-status={kind==="project"?(entry.item as {status?:string}).status:undefined}>
+          {projectComplete&&kind==="project"&&(entry.item as {writable?:boolean}).writable===true&&
+            <ProjectCompleteControl projectId={entry.item.id} title={entry.item.title}
+              status={(entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open"}
+              language={language} onChanged={()=>revalidate()}/>}
           {detail&&detailIdOk(entry.item.id)
             ?<button type="button" className="targetScopeRowButton"
                 data-detail-row={detailRowKey(kind,entry.item.id)}

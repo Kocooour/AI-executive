@@ -66,3 +66,20 @@ li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decor
   border-radius:10px;background:var(--surface-subtle);cursor:pointer;display:inline-flex;align-items:center;gap:10px}
 .targetSomedayGroup>h2>button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .targetSomedayHint{font-size:13px;font-weight:400;color:var(--muted)}
+
+/* Project circle (project = circle) and its choice dialog. */
+.targetProjectCircle{flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;
+  background:transparent;color:var(--v1-neutral-stroke,var(--control-border));cursor:pointer}
+.targetProjectCircle:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetProjectCircleShape{display:grid;place-items:center;box-sizing:border-box;width:22px;height:22px;border-radius:50%;
+  border:2px solid currentColor;font-size:14px;line-height:1;font-weight:700}
+.targetProjectCircle[data-completed=true] .targetProjectCircleShape{background:var(--v1-completed-fill,#B3AAD2);
+  border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33)}
+.targetProjectError{font-size:14px;color:var(--danger)}
+.targetProjectDialogBackdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:var(--overlay);padding:16px}
+.targetProjectDialog{box-sizing:border-box;width:min(100%,420px);display:grid;gap:12px;padding:18px;border-radius:14px;
+  background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong)}
+.targetProjectDialog h2{margin:0;font-size:18px}.targetProjectDialog p{margin:0}
+.targetProjectDialog button{font:inherit;color:inherit;min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetProjectDialog button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetScopeRow[data-project-status=completed] .targetScopeRowButton{color:var(--v1-completed-text,#B3AAD2);text-decoration:line-through}
