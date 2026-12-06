@@ -363,7 +363,7 @@ for(const width of [390,1280]){
       test.setTimeout(300_000);
       const t=stamp(),title="D6 vzhled "+theme+" "+t+" "+width,id="d6:"+t+width;
       task(id,title,localDay(10),localDay(1));
-      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d6p:"+t+width,store!.seed.areaId,"D6 projekt "+theme+" "+t+width));
+      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("d6p:"+t+width,store!.seed.areaId,"D6 projekt "+theme+" "+t+" "+width));
       await page.setViewportSize({width,height:844});
       await page.addInitScript(({mode,origin})=>{if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);},
         {mode:theme,origin:new URL(baseURL!).origin});
