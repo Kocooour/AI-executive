@@ -72,11 +72,11 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
     void fetchDeferLoad({taskId,date:today,signal:controller.signal}).then(result=>{
       if(controller.signal.aborted)return;
       if(result.ok===false){setState("none");return;}
-      const s=suggestNearestDay({today,dueOn:result.load.dueOn,loads:result.load.loads,calendar:cal});
+      const s=suggestNearestDay({today,dueOn:result.load.dueOn,loads:result.load.loads,calendar:cal,currentWhenOn:whenOn});
       setSuggestion(s);setState(s?"ready":"none");
     });
     return()=>controller.abort();
-  },[open,planningRead,taskId,today,cal]);
+  },[open,planningRead,taskId,today,cal,whenOn]);
 
   return <>
     <button type="button" ref={setAnchor} className={label?undefined:"targetWhenTrigger"} data-testid={testId??"target-when-trigger"}
@@ -92,17 +92,20 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   </>;
 }
 
-export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void}|null;
+/** `persist` keeps the toast until the action resolves (an in-flight or unconfirmed Undo must not
+ * time out); `busy` marks the Undo as in flight (the caller still guards against a second command). */
+export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void;persist?:boolean;busy?:boolean}|null;
 /** A short, announced toast with a real Undo button (never auto-focuses, auto-hides when idle). */
 export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;onDismiss:()=>void;ms?:number}){
   useEffect(()=>{
-    if(!toast)return;
+    if(!toast||toast.persist)return;
     const t=window.setTimeout(onDismiss,ms);
     return()=>window.clearTimeout(t);
   },[toast,onDismiss,ms]);
   if(!toast)return null;
-  return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast">
+  return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast" aria-busy={toast.busy||undefined}>
     <span>{toast.message}</span>
-    <button type="button" data-testid="target-undo-toast-undo" onClick={()=>{toast.onUndo();}}>{toast.undoLabel}</button>
+    <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
+      onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
   </div>;
 }

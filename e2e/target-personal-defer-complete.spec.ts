@@ -325,6 +325,205 @@ for(const width of [390,1280]){
 }
 
 
+// Phase 4 review findings (Tester A, #533)
+test(`P2-1 the whole When popover fits the 1280x844 viewport (middle row and Home deadline alert)`,async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp();
+  for(let i=0;i<10;i++)task("p21:"+t+i,"P21 řádek "+t+" "+String(i).padStart(2,"0"),null,localDay(0));
+  task("p21d:"+t,"P21 po termínu "+t,localDay(-6));
+  await page.setViewportSize({width:1280,height:844});
+  const inside=async(l:Locator,name:string)=>{
+    await expect(l,name).toBeVisible();
+    const b=(await l.boundingBox())!;
+    const vh=page.viewportSize()!.height;
+    expect(b.y,name+" top").toBeGreaterThanOrEqual(0);
+    expect(b.y+b.height,name+" bottom").toBeLessThanOrEqual(vh);
+  };
+  await page.goto(PLAN);
+  const root=page.getByTestId("target-my-plan");
+  await expect(root).toBeVisible();
+  const mid="P21 řádek "+t+" 05";
+  await rowOf(root,mid).first().scrollIntoViewIfNeeded();
+  await rowOf(root,mid).first().hover();
+  await openWhen(page,root,mid);
+  const pop=page.getByTestId("target-when-popover");
+  await expect(pop).toBeVisible();
+  await expect(pop.getByTestId("target-when-lumi-apply")).toBeVisible({timeout:20_000});
+  await inside(pop.getByTestId("target-when-lumi-apply"),"✦ Použít");
+  await inside(pop.getByTestId("target-when-someday"),"Někdy");
+  await inside(pop.getByTestId("target-when-remove"),"Odebrat Kdy");
+  await inside(pop.getByRole("button",{name:"Zavřít"}),"Zavřít");
+  // no hidden scrolling: the popover's content is not taller than its box
+  expect(await pop.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.goto("/?view=Home");
+  const section=page.getByTestId("target-home-attention");
+  const item=section.getByTestId("target-home-attention-item").filter({hasText:"P21 po termínu "+t});
+  await expect(item).toBeVisible();
+  await item.getByRole("button",{name:"Odložit: P21 po termínu "+t}).click();
+  const pop2=page.getByTestId("target-when-popover");
+  await inside(pop2.getByTestId("target-when-deadline-stays"),"Termín zůstává");
+  await inside(pop2.getByTestId("target-when-hide"),"Jen skrýt");
+  await inside(pop2.getByRole("button",{name:"Zavřít"}),"Zavřít (Home)");
+  expect(await pop2.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
+  await expect(pop2.getByTestId("target-when-deadline-stays")).not.toContainText("..");
+});
+
+for(const width of [390,1280]){
+  test(`P2-2/3/4 project dialog and Undo survive window focus revalidation; toast layout; list status follows commits at ${width}px`,async({page})=>{
+    test.setTimeout(180_000);
+    const t=stamp(),title="P2 projekt "+t+" "+width,pid="p2:"+t+width;
+    withDb(db=>{
+      db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,title);
+      const ins=db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)");
+      for(const n of ["1","2"])ins.run(early("p2"+n+":"+t+width),pid,"P2 úkol "+n+" "+t+width);
+    });
+    const status=()=>one("SELECT status FROM projects WHERE id=?",pid)?.status;
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=Projects&scope=personal");
+    const list=page.getByTestId("target-scope-list");
+    await expect(list).toBeVisible();
+    const blurFocus=()=>page.evaluate(()=>{
+      window.dispatchEvent(new Event("blur"));
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    // dialog survives focus revalidation
+    await page.locator('[data-project-circle="'+pid+'"]').click();
+    const dialog=page.getByTestId("target-project-dialog");
+    await expect(dialog).toBeVisible();
+    await blurFocus();await page.waitForTimeout(1500);await blurFocus();
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(status).toBe("completed");
+    // the circle shows the commit at once (no stale open circle beside a "done" toast)
+    await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","true");
+    const toast=page.getByTestId("target-undo-toast");
+    await expect(toast).toContainText("Projekt dokončen: "+title+". Dokončeny i 2 úkoly.");
+    // toast layout: the Undo button is one line, >= 44px, the toast stays inside the viewport and off the bottom nav
+    const undoBtn=toast.getByRole("button",{name:"Zpět"});
+    await expect(undoBtn).toBeVisible();
+    const bb=(await undoBtn.boundingBox())!;
+    expect(bb.height).toBeGreaterThanOrEqual(44);
+    expect(await undoBtn.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return r.getClientRects().length;})).toBe(1);
+    const tb=(await toast.boundingBox())!;
+    expect(tb.x).toBeGreaterThanOrEqual(0);expect(tb.x+tb.width).toBeLessThanOrEqual(width);
+    expect(tb.y+tb.height).toBeLessThanOrEqual(844);
+    // never over the bottom nav or the capture FAB (phone and desktop)
+    for(const sel of [".mobileNav",".mobileCaptureButton",".desktopCaptureFab"]){
+      const other=page.locator(sel).first();
+      if(!await other.count()||!await other.isVisible())continue;
+      const ob=(await other.boundingBox())!;
+      const overlap=tb.x<ob.x+ob.width&&ob.x<tb.x+tb.width&&tb.y<ob.y+ob.height&&ob.y<tb.y+tb.height;
+      expect(overlap,"toast overlaps "+sel).toBe(false);
+    }
+    await persistV2Evidence(test.info(),"undo-toast-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+    // the guarded Undo survives focus revalidation and still works
+    await blurFocus();await page.waitForTimeout(1500);await blurFocus();
+    await expect(toast).toBeVisible();
+    await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","true");
+    await undoBtn.click();
+    await expect.poll(status).toBe("open");
+    await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","false");
+    // complete again (no open tasks left to confirm: tasks restored, so confirm), then auto-reopen from detail
+    await page.locator('[data-project-circle="'+pid+'"]').click();
+    await page.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(status).toBe("completed");
+    await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","true");
+    await list.locator('[data-detail-row="project:'+pid+'"]').click();
+    const detail=page.getByTestId("target-detail");
+    await expect(detail).toContainText(title);
+    // the form reads the project status when it opens; wait for that read before saving
+    const statusRead=page.waitForResponse(r=>r.request().method()==="GET"&&new URL(r.url()).pathname==="/api/target-staging/project-status/command");
+    await detail.getByTestId("target-project-task-create-open").click();
+    await statusRead;
+    await detail.getByTestId("target-project-task-create-form").getByRole("textbox",{name:"Název"}).fill("P2 nový "+t);
+    await detail.getByTestId("target-project-task-create-save").click();
+    await expect(detail.getByTestId("target-project-reopened-notice")).toBeVisible({timeout:20_000});
+    expect(status()).toBe("open");
+    await page.keyboard.press("Escape");
+    await expect(list).toBeVisible();
+    await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","false",{timeout:20_000});
+  });
+}
+
+// Tester B (#533) P2-7/P2-8: the REAL server commits; only the response the browser sees is
+// replaced by a 503 (the "commit happened, reply lost" case) or, for the first Undo, a 503 that never
+// reached the server. Command bodies are recorded to prove the retries reuse the SAME commandId.
+test(`P2-7/8 project write and Undo: uncertain outcome is honest, retries reuse the same command, never the opposite`,async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),title="P7 projekt "+t,pid="p7:"+t;
+  withDb(db=>{
+    db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,title);
+    db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)").run(early("p7t:"+t),pid,"P7 úkol "+t);
+  });
+  const status=()=>one("SELECT status FROM projects WHERE id=?",pid)?.status;
+  const bodies:{commandId:string;status:string;undoOf?:unknown}[]=[];
+  page.on("request",r=>{
+    if(r.method()==="PATCH"&&new URL(r.url()).pathname==="/api/target-staging/project-status/command")
+      bodies.push(JSON.parse(r.postData()??"{}"));
+  });
+  const URL_="**/api/target-staging/project-status/command";
+  let mode:"lost-after-commit"|"fail-before"|"pass"="lost-after-commit";
+  await page.route(URL_,async route=>{
+    if(route.request().method()!=="PATCH"||mode==="pass")return route.fallback();
+    if(mode==="lost-after-commit"){await route.fetch();mode="pass";}
+    else mode="pass";
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  await page.setViewportSize({width:1280,height:844});
+  await page.goto("/?view=Projects&scope=personal");
+  const circle=page.locator('[data-project-circle="'+pid+'"]');
+  await expect(circle).toHaveAttribute("aria-pressed","false");
+  await circle.click();
+  await page.getByTestId("target-project-complete-with-tasks").click();
+  // committed on the server, but the browser only knows the outcome is uncertain
+  await expect.poll(status).toBe("completed");
+  const error=page.getByTestId("target-project-error");
+  await expect(error).toHaveAttribute("data-uncertain","true");
+  await expect(error).toContainText("Výsledek ukládání není jistý");
+  await expect(error).not.toContainText("nepodařilo uložit");
+  const retry=page.getByTestId("target-project-retry");
+  await expect(retry).toBeVisible();
+  // the next click on the (still open-looking) circle must NOT send a reopen: it retries the same command
+  await circle.click();
+  await expect(circle).toHaveAttribute("aria-pressed","true");
+  expect(bodies).toHaveLength(2);
+  expect(bodies[1].commandId).toBe(bodies[0].commandId);
+  expect(bodies.every(b=>b.status==="completed")).toBe(true);
+  expect(status()).toBe("completed");
+  await expect(page.getByTestId("target-project-retry")).toHaveCount(0);
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("Projekt dokončen: "+title+". Dokončen i 1 úkol.");
+  // P2-8: the first Undo PATCH fails before reaching the server; the toast stays with a retry
+  mode="fail-before";
+  await toast.getByRole("button",{name:"Zpět"}).click();
+  await expect(toast).toContainText("Výsledek vrácení není jistý");
+  const again=toast.getByRole("button",{name:"Zkusit vrátit znovu"});
+  await expect(again).toBeVisible();
+  expect(status()).toBe("completed");
+  // the persisted toast does not time out while the Undo is unconfirmed
+  await page.waitForTimeout(10_000);
+  await expect(again).toBeVisible();
+  await again.click();
+  await expect.poll(status).toBe("open");
+  await expect(toast).toHaveCount(0);
+  await expect(circle).toHaveAttribute("aria-pressed","false");
+  expect(bodies).toHaveLength(4);
+  expect(bodies[3].commandId).toBe(bodies[2].commandId);
+  expect(bodies[2].undoOf).toBeTruthy();
+  expect(one("SELECT status FROM tasks WHERE id=?",early("p7t:"+t))?.status).toBe("open");
+  // P2-7 stale circle: another tab completed the project; the click refreshes, it never sends a reopen
+  await page.unroute(URL_);
+  withDb(db=>db.prepare("UPDATE projects SET status='completed', completed_at_ms=? WHERE id=?").run(Date.now(),pid));
+  const before=bodies.length;
+  await circle.click();
+  await expect(error).toContainText("Údaje se mezitím změnily");
+  await expect(circle).toHaveAttribute("aria-pressed","true",{timeout:20_000});
+  expect(bodies.length).toBe(before);
+  expect(status()).toBe("completed");
+});
+
 test.describe("D2 phone gesture (touch device emulation)",()=>{
   test.use({hasTouch:true});
   test("D2 phone: swipe right opens the popover, vertical scroll and edge starts do not, a button path exists at 390px",async({page})=>{

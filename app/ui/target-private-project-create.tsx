@@ -2,6 +2,7 @@
 /** R3 A/3: in-memory inline create for private projects and child tasks.
  * No optimistic record, hidden persistence or client Area override for children.
  * Both use the same tab-wide uncertain-command barrier. */
+import {emitTargetChange} from "../../lib/target-data-invalidation";
 import {useContext,useEffect,useRef,useState,type FormEvent} from "react";
 import {ProjectCompleteContext} from "./target-planning-context";
 import {previewProjectStatus} from "../../lib/target-project-status-client";
@@ -151,7 +152,7 @@ export default function TargetPrivateStructureCreate({
     return()=>controller.abort();
   },[projectComplete,kind,projectId,expanded]);
   function showCommitted(receipt:StructureCommittedReceipt){
-    if(kind==="project-task"&&receipt.kind==="project-task"&&wasCompleted){setReopened(true);setWasCompleted(false);}
+    if(kind==="project-task"&&receipt.kind==="project-task"&&wasCompleted){setReopened(true);setWasCompleted(false);if(projectId)emitTargetChange({kind:"task",id:projectId,change:"updated"});}
     // Refresh only the list whose current parent actually matches the
     // recovered item. Never treat a task recovered from project A as a task
     // created in the presently open project B.

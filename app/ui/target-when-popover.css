@@ -48,10 +48,14 @@ li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigge
 .targetWhenTrigger:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
 .targetRowSwipe{touch-action:pan-y}
 .targetUndoToast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:70;
-  display:flex;align-items:center;gap:12px;max-width:min(92vw,520px);padding:10px 14px;border-radius:12px;
+  display:flex;align-items:center;gap:12px;width:min(560px,calc(100vw - 32px));box-sizing:border-box;justify-content:space-between;padding:10px 14px;border-radius:12px;
   background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.targetUndoToast button{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetUndoToast span{flex:1 1 auto;min-width:0}
+.targetUndoToast button{flex:0 0 auto;white-space:nowrap;font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
 .targetUndoToast button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetUndoToast button[aria-disabled=true]{opacity:.6;cursor:progress}
+/* Phone: the bottom nav and the capture FAB (82px + 52px) sit below; the toast stays above both. */
+@media (max-width:700px){.targetUndoToast{bottom:calc(146px + env(safe-area-inset-bottom))}}
 
 /* Completed state (task = square): muted fill with a check; the row lingers briefly beside the Undo toast. */
 .stagingMyPlanSquare.stagingMyPlanDone{display:grid;place-items:center;width:20px;height:20px;font-size:14px;line-height:1;
@@ -79,6 +83,8 @@ li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decor
 .targetProjectCircle[data-completed=true] .targetProjectCircleShape{background:var(--v1-completed-fill,#B3AAD2);
   border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33)}
 .targetProjectError{font-size:14px;color:var(--danger)}
+.targetProjectRetry{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetProjectRetry:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .targetProjectDialogBackdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:var(--overlay);padding:16px}
 .targetProjectDialog{box-sizing:border-box;width:min(100%,420px);display:grid;gap:12px;padding:18px;border-radius:14px;
   background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong)}
