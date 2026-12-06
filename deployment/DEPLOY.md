@@ -683,13 +683,19 @@ receipt ledger need the target schema v28. As with v27 the application
 \`scripts/target-staging-upgrade-inbox.mjs --apply\` now chains the
 idempotent v26 to v27 and v27 to v28 steps (same arguments), and \`--check\`
 requires the current v28 schema. The upgrade is additive (no data rewrite) and
-is verified on synthetic stores only; **no production run is part of the code
-change**. A production upgrade needs a separate owner approval and a verified
-archive of the pre-upgrade store, exactly as for v27. Code built before v28
-does not read v28, so a return to earlier code is only possible by an
-owner-approved restore of the archived v27 store. The new default-off flags
+is verified on synthetic stores in CI. **Owner decision 2026-12-06:** once
+#533 is merged, the next deploy of \`main\` with the \`personal-v1\` profile
+migrates the production target store to v28 automatically, the same way v27
+was applied: \`deploy-safe.sh\` runs \`scripts/target-staging-upgrade-inbox.mjs
+--apply\` and then \`--check\` with the service stopped, after the verified
+archive and before any new-code start. No separate opt-in flag exists for it.
+The normal deploy gates still apply: the deploy is owner-run, only after a
+full Browser E2E on the exact deployment SHA and a verified backup. Code built
+before v28 does not read v28, so a return to earlier code is only possible by
+an owner-approved restore of \`target/\` from the verified pre-upgrade backup
+(\`deploy-safe.sh\` says so if a personal-v1 activation fails after the
+upgrade was attempted). The flags
 \`AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED\`,
 \`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED\` and
 \`AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED\` belong to the reviewed
-\`personal-v1\` profile; they take effect only after the owner-approved
-deployment and schema upgrade.
+\`personal-v1\` profile; they take effect with that deployment and upgrade.
