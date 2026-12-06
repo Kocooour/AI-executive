@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {matchingNativeBackReasons,validateNativeBackEvidence}
+import {matchingNativeBackReasons,validateNativeBackEvidence,nativeParsedSessionProof}
   from "../e2e/target-personal-native-bfcache-gate.ts";
 
 // Synthetic proof objects only. No PageTransitionEvent or fake browser activity
@@ -76,4 +76,35 @@ test("new document token is mandatory on a miss",()=>{
     returnedDocumentToken:"before"}),/reused the original/);
   assert.throws(()=>validateNativeBackEvidence({...valid(),
     returnedDocumentToken:null}),/Missing original\/returned/);
+});
+
+const nativeRead=()=>({
+  path:"/api/target-staging/session",method:"GET",requestOrder:11,startedWallMs:1000,
+  witness:"12345678-1234-1234-1234-123456789abc",status:200,responseOrder:12,
+  fromServiceWorker:false,fromDiskCache:false,fromPrefetchCache:false,
+});
+const parsed=(read=nativeRead(),at=1001)=>[{name:"lumi-e2e:session-parsed:"+read.witness,at}];
+test("native cache-miss authorization requires the exact validated session mark",()=>{
+  const read={...nativeRead(),finishedOrder:13};
+  assert.deepEqual(nativeParsedSessionProof(read,parsed(),10),{parsedAt:1001,transport:"completed"});
+  for(const marks of [[],parsed({...read,witness:"different"}),parsed(read,999),
+    [{name:"lumi-e2e:area-parsed:"+read.witness,at:1001}]])
+    assert.equal(nativeParsedSessionProof(read,marks,10),null);
+  assert.equal(nativeParsedSessionProof(read,parsed(),11),null);
+  assert.equal(nativeParsedSessionProof(read,parsed(),null),null);
+});
+test("late Chromium abort needs a correlated strict parsed-body proof",()=>{
+  const read={...nativeRead(),failed:true,cancelled:true,failureReason:"net::ERR_ABORTED"};
+  assert.deepEqual(nativeParsedSessionProof(read,parsed(),10),{parsedAt:1001,transport:"late-abort"});
+  assert.equal(nativeParsedSessionProof(read,[],10),null);
+  assert.equal(nativeParsedSessionProof({...read,cancelled:false},parsed(),10),null);
+  assert.equal(nativeParsedSessionProof({...read,failureReason:"net::ERR_FAILED"},parsed(),10),null);
+  assert.equal(nativeParsedSessionProof(nativeRead(),parsed(),10),null);
+});
+test("parsed mark never certifies cached, non-GET, non-200 or unobserved HTTP reads",()=>{
+  const read={...nativeRead(),finishedOrder:13};
+  for(const change of [{fromServiceWorker:true},{fromDiskCache:true},{fromPrefetchCache:true},
+    {cacheServed:true},{method:"POST"},{status:403},{status:503},{responseOrder:undefined},
+    {witness:null},{path:"/api/target-staging/notes/create-targets"},{finishedOrder:11}])
+    assert.equal(nativeParsedSessionProof({...read,...change},parsed(),10),null);
 });
