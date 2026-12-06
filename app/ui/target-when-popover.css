@@ -1,6 +1,6 @@
 /* #529: scoped styles of the When popover and row actions. Uses V2 tokens only (Night + Light). */
 .targetWhen{z-index:60;box-sizing:border-box;display:grid;gap:10px;padding:12px;border-radius:14px;
-  background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);
+  background:linear-gradient(var(--surface-raised),var(--surface-raised)),var(--app-bg);background-color:var(--app-bg);color:var(--text);border:1px solid var(--line-strong);
   box-shadow:0 12px 32px rgba(0,0,0,.35);font-family:var(--font-sans,inherit);max-height:calc(100dvh - 16px);overflow:auto}
 .targetWhen button{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;cursor:pointer;
   border:1px solid var(--control-border);background:var(--surface)}

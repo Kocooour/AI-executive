@@ -70,7 +70,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
       const left=Math.max(8,Math.min(r.left,window.innerWidth-w-8));
       const spaceBelow=window.innerHeight-r.bottom;
       setPlace({position:"fixed",left,width:w,
-        ...(spaceBelow>440||spaceBelow>r.top?{top:r.bottom+6}:{bottom:window.innerHeight-r.top+6})});
+        ...(spaceBelow>440||spaceBelow>r.top?{top:r.bottom+6,maxHeight:Math.max(240,spaceBelow-14)}:{bottom:window.innerHeight-r.top+6,maxHeight:Math.max(240,r.top-14)})});
     };
     place();
     window.addEventListener("resize",place);window.addEventListener("scroll",place,true);

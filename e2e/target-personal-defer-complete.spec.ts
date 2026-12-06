@@ -144,7 +144,7 @@ for(const width of [390,1280]){
     const net=writes(page);
     const root=await plan_(page,width);
     const row=rowOf(root,title);
-    await row.scrollIntoViewIfNeeded();
+    await row.evaluate(el=>el.scrollIntoView({block:"center"})); // clear of the fixed bottom navigation
     const box=(await row.boundingBox())!;
     const y=box.y+box.height/2,x=box.x+Math.min(120,box.width/2);
     // vertical intent never opens it
@@ -378,11 +378,11 @@ for(const width of [390,1280]){
       const pop=page.getByTestId("target-when-popover");
       await expect(pop).toBeVisible();
       await expect(pop.getByTestId("target-when-lumi-reason")).toBeVisible({timeout:20_000});
-      await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
+          await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
       await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
-      await measure("popover day number",pop.locator('[data-day="'+localDay(5)+'"] .targetWhenNum'),4.5);
-      await measure("popover selected day",pop.locator('[data-selected="true"] .targetWhenNum'),4.5);
-      await measure("popover Lumi day",pop.locator('[data-lumi="true"] .targetWhenNum'),4.5);
+      await measure("popover day number",pop.locator('[data-day="'+localDay(5)+'"]'),4.5);
+      await measure("popover selected day",pop.locator('[data-selected="true"]'),4.5);
+      await measure("popover Lumi day",pop.locator('[data-lumi="true"]'),4.5);
       await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);
       await measure("popover navigation",pop.getByTestId("target-when-next"),4.5);
       await measure("popover navigation contour",pop.getByTestId("target-when-next"),3,"border");

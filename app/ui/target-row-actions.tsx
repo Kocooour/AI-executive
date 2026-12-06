@@ -18,24 +18,27 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
   useEffect(()=>{
     const row=anchor?.closest("li");
     if(!row||!enabled)return;
-    let start:{id:number;x:number;y:number}|null=null;
+    // Touch events (not pointer events): once the browser starts a vertical pan it cancels the pointer
+    // stream, while touch events keep flowing, so horizontal intent is decided from them alone.
+    let start:{x:number;y:number}|null=null;
     let fired=false;
     row.classList.add("targetRowSwipe");
-    const down=(e:PointerEvent)=>{
-      if(e.pointerType==="mouse"||(e.target as HTMLElement|null)?.closest?.("input,textarea,select"))return;
-      start={id:e.pointerId,x:e.clientX,y:e.clientY};fired=false;
+    const down=(e:TouchEvent)=>{
+      if(e.touches.length!==1||(e.target as HTMLElement|null)?.closest?.("input,textarea,select")){start=null;return;}
+      start={x:e.touches[0].clientX,y:e.touches[0].clientY};fired=false;
     };
-    const move=(e:PointerEvent)=>{
-      if(!start||e.pointerId!==start.id||fired)return;
-      const verdict=classifySwipe({startX:start.x,startY:start.y,x:e.clientX,y:e.clientY,viewportWidth:window.innerWidth});
+    const move=(e:TouchEvent)=>{
+      if(!start||fired||e.touches.length!==1)return;
+      const verdict=classifySwipe({startX:start.x,startY:start.y,x:e.touches[0].clientX,y:e.touches[0].clientY,
+        viewportWidth:window.innerWidth});
       if(verdict==="open"){fired=true;start=null;openRef.current();}
       else if(verdict==="scroll"||verdict==="ignore")start=null;
     };
-    const end=(e:PointerEvent)=>{if(start&&e.pointerId===start.id)start=null;};
-    row.addEventListener("pointerdown",down);row.addEventListener("pointermove",move);
-    row.addEventListener("pointerup",end);row.addEventListener("pointercancel",end);
-    return()=>{row.removeEventListener("pointerdown",down);row.removeEventListener("pointermove",move);
-      row.removeEventListener("pointerup",end);row.removeEventListener("pointercancel",end);
+    const end=()=>{start=null;};
+    row.addEventListener("touchstart",down,{passive:true});row.addEventListener("touchmove",move,{passive:true});
+    row.addEventListener("touchend",end);row.addEventListener("touchcancel",end);
+    return()=>{row.removeEventListener("touchstart",down);row.removeEventListener("touchmove",move);
+      row.removeEventListener("touchend",end);row.removeEventListener("touchcancel",end);
       row.classList.remove("targetRowSwipe");};
   },[anchor,enabled]);
 }
