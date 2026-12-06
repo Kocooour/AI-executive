@@ -383,20 +383,33 @@ test("wiring: lists keyed by kind in the root; legacy unresolved-link notice sup
   assert.match(app,/previewMobileStart = isPreviewPhone && searchWithoutScope\(window\.location\.search\) === ""/);
 });
 
-test("CSS: scope ring/dot tones keep >= 3:1 on the track in light and dark",()=>{
-  const lin=c=>{c/=255;return c<=0.03928?c/12.92:((c+0.055)/1.055)**2.4;};
+test("CSS: scope ring/dot tones keep >= 3:1 on the actual track in light and Night",()=>{
+  const lin=c=>{c/=255;return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;};
   const lum=hex=>{const n=parseInt(hex.slice(1),16);return 0.2126*lin(n>>16)+0.7152*lin((n>>8)&255)+0.0722*lin(n&255);};
   const ratio=(a,b)=>{const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
   const css=read("app/ui/target-scopes.css");
+  const tokens=JSON.parse(read("docs/design-system/tokens.json"));
+  const value=(name,theme)=>{
+    const token=tokens.color.tokens.find(entry=>entry.name===name);
+    assert.ok(token,name);
+    const v=typeof token.value==="string"?token.value:token.value[theme];
+    if(/^\{.+\}$/.test(v))return value(v.slice(1,-1),theme);
+    assert.match(v,/^#[0-9A-Fa-f]{6}$/);
+    return v;
+  };
   const tone=(selector)=>css.match(new RegExp(selector.replace(/[[\]"().]/g,"\\$&")+"\\{--scope-color:(#[0-9A-Fa-f]{6})"))?.[1];
   const light={all:tone('.targetScopeOption'),personal:tone('.targetScopeOption[data-scope-option="personal"]'),
     shared:tone('.targetScopeOption[data-scope-option="shared"]')};
-  const dark={all:tone(':root[data-theme="dark"] .targetScopeOption'),
-    personal:tone(':root[data-theme="dark"] .targetScopeOption[data-scope-option="personal"]'),
-    shared:tone(':root[data-theme="dark"] .targetScopeOption[data-scope-option="shared"]')};
-  for(const [name,hex] of Object.entries(light)){assert.ok(hex,"light "+name);assert.ok(ratio(hex,"#f2f2f5")>=3,"light "+name);}
-  for(const [name,hex] of Object.entries(dark)){assert.ok(hex,"dark "+name);assert.ok(ratio(hex,"#313133")>=3,"dark "+name);}
-  assert.notEqual(light.personal.toUpperCase(),"#16A34A"); // the UX tone itself is 2.95:1 on the track
+  const night={all:"v1-scope-all-base",personal:"v1-scope-personal-base",shared:"v1-scope-shared-base"};
+  assert.match(css,/\.targetScopeSwitcher\{[\s\S]*?background:var\(--surface-subtle,/);
+  for(const [name,hex] of Object.entries(light)){assert.ok(hex,"light "+name);assert.ok(ratio(hex,value("surface-subtle","light"))>=3,"light "+name);}
+  for(const [name,token] of Object.entries(night)){
+    const selector='html[data-theme="night"] .targetScopeOption'+(name==="all"?"":'[data-scope-option="'+name+'"]');
+    assert.ok(css.includes(selector+"{--scope-color:var(--"+token+");}"),"Night selector "+name);
+    assert.ok(ratio(value(token,"night"),value("surface-subtle","night"))>=3,"Night "+name);
+  }
+  assert.notEqual(light.personal.toUpperCase(),"#16A34A");
+  assert.doesNotMatch(css,/prefers-color-scheme|data-theme="dark"/);
 });
 
 test("kind index: the ORIGINAL body is size-bounded and strictly decoded before adaptation",async()=>{

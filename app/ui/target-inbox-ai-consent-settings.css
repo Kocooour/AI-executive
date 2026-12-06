@@ -6,5 +6,9 @@
 .targetInboxAIConsentToggle{display:flex;align-items:flex-start;gap:.65rem;
   line-height:1.45;max-width:100%}
 .targetInboxAIConsentToggle input{flex:none;width:1.15rem;height:1.15rem;margin-top:.1rem}
-.targetInboxAIConsent>button{align-self:flex-start;min-height:44px}
+.targetInboxAIConsent>button{align-self:flex-start;min-height:44px;padding:0 16px;
+  border:1px solid var(--control-border);border-radius:12px;background:transparent;
+  color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+/* V2: no user-agent grey button; the in-progress state stays readable. */
+.targetInboxAIConsent>button:disabled{cursor:progress;color:var(--muted)}
 @media(max-width:480px){.targetInboxAIConsent{padding:.75rem;margin:.75rem 0}}

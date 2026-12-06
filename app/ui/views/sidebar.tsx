@@ -5,7 +5,7 @@ import { desktopV1PrimaryViews, mobileDesignV1Preview, primaryViews, secondaryVi
 import { desktopSidebarCanFocusDestination } from "../../../lib/desktop-sidebar-focus";
 import { mobileMoreHeadingRevealDelta } from "../../../lib/mobile-more-focus";
 import type { LumiApp } from "../use-lumi-app";
-import { ProjectIcon, ViewIcon } from "./project-icon";
+import { CapturePlusIcon, ProjectIcon, ViewIcon } from "./project-icon";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import { openTargetDetail } from "../target-detail-state";
 import { TargetSidebarContext } from "../target-sidebar-context";
@@ -261,13 +261,13 @@ export function Sidebar({ app, navigation, targetPlan = false, onTargetCapture }
               data-desktop-inspector-capture aria-label={tr("quickCapture")}
               disabled={Boolean(app.capture || app.assistantOpen || app.moreOpen || app.confirmRequest)}
               onClick={()=>openCapture()}>
-              ＋ {tr("new")}
+              <CapturePlusIcon size={16}/> {tr("new")}
             </button>
           )}
           {!mobileDesignV1Preview && (
             <>
               {!app.captureDisabled && <button onClick={() => openCapture()} aria-label={tr("addTask")}>
-                ＋ {tr("new")}
+                <CapturePlusIcon size={16}/> {tr("new")}
               </button>}
               <button type="button" className="secondaryNavToggle" aria-expanded={secondaryOpen} aria-controls="sidebar-secondary-views" onClick={() => setSecondaryOpen((open) => !open)}>
                 <span aria-hidden="true">{secondaryOpen ? "▾" : "▸"}</span> {tr("moreViews")}

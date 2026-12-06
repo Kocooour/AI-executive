@@ -48,9 +48,11 @@ async function scrollAndCheckBand(page: Page) {
   await page.evaluate(() => { document.getElementById("e2e-scroll-spacer")?.remove(); window.scrollTo(0, 0); });
 }
 
-for (const theme of ["light", "dark"] as const) {
+for (const theme of ["light", "night"] as const) {
   test(`sidebar shows a workspace tile, colour band and matching active navigation (${theme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme });
+    // The chosen app theme, not OS appearance, drives both test variants.
+    await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);
+    await page.emulateMedia({ colorScheme: theme === "night" ? "light" : "dark" });
     await page.goto("/");
     await waitUntilSynced(page);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);

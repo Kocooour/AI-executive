@@ -87,3 +87,64 @@ test("UI-09e revoked note detail stays absent after following a legitimate index
   await expect(page.locator(".stagingNoteBody")).toHaveCount(0);
   await expect(page.locator(".stagingNoteError[role=alert]")).toContainText("Poznámka není dostupná");
 });
+
+
+// Reproduce a fast user's arrival at the server-rendered destination while
+// Next's external scripts are still in flight. No timing sleeps, synthetic
+// authorization state, or automatic read: the actual UI must stay disabled.
+for(const scenario of [
+  {kind:"note",url:"/target-staging/notes/n-3/preview",
+    endpoint:"**/api/target-staging/notes/n-3",
+    button:"Načíst poznámku",content:".stagingNoteBody",expected:"Výhradně ověřený obsah",
+    payload:{note:{id:"n-3",title:"Ověřená poznámka",body:"Výhradně ověřený obsah",
+      areaId:"area-shared",areaKind:"shared",projectId:null,revision:4}}},
+  {kind:"project",url:"/target-staging/projects/p-1/preview",
+    endpoint:"**/api/target-staging/projects/p-1/tasks?*",
+    button:"Ověřit a načíst projekt",content:".stagingProjectTasks section[aria-label='Autorizovaný detail projektu'] h2",
+    expected:"Ověřený projekt",
+    payload:{project:{id:"p-1",title:"Ověřený projekt",areaId:"area-private",areaKind:"private"},
+      tasks:[],hasMore:false,nextCursor:null}},
+] as const){
+  test("UI-09e "+scenario.kind+" explicit read waits for client initialization",async({page})=>{
+    let gets=0;
+    await page.route(scenario.endpoint,route=>{
+      expect(route.request().method()).toBe("GET");
+      gets++;
+      return route.fulfill({status:200,headers:{"content-type":"application/json","cache-control":"no-store"},
+        body:JSON.stringify(scenario.payload)});
+    });
+    let held=0;
+    let release!:()=>void;
+    const pendingScripts=new Promise<void>(resolve=>{release=resolve;});
+    const scripts="**/_next/static/**";
+    const hold=async(route:import("@playwright/test").Route)=>{
+      if(route.request().resourceType()==="script"){
+        held++;
+        await pendingScripts;
+      }
+      await route.continue();
+    };
+    await page.route(scripts,hold);
+    const button=page.getByRole("button",{name:scenario.button,exact:true});
+    try{
+      // Commit waits only for the document response, not the held scripts.
+      await page.goto(scenario.url,{waitUntil:"commit"});
+      await expect.poll(()=>held).toBeGreaterThan(0);
+      await expect(button).toBeVisible();
+      await expect(button).toBeDisabled();
+      // Native disabled activation must not queue a read that executes later.
+      await button.evaluate(el=>(el as HTMLButtonElement).click());
+      await expect(page.locator(scenario.content)).toHaveCount(0);
+      expect(gets).toBe(0);
+    }finally{
+      release();
+    }
+    await expect(button).toBeEnabled();
+    await page.unroute(scripts,hold);
+    await expect(page.locator(scenario.content)).toHaveCount(0);
+    expect(gets).toBe(0);
+    await button.click();
+    await expect(page.locator(scenario.content)).toHaveText(scenario.expected);
+    expect(gets).toBe(1);
+  });
+}

@@ -40,6 +40,7 @@ import { OfflineRecoveryDialog } from "./views/offline-recovery-dialog";
 
 // R3-FE-2: loaded (with its CSS) only when the server page enabled the target My Plan.
 const TargetMyPlan = dynamic(() => import("./target-my-plan"), { ssr: false });
+const TargetScopeBand = dynamic(() => import("./target-scope-band"), { ssr: false });
 const TargetOverview = dynamic(() => import("./target-overview"), { ssr: false });
 const TargetInbox = dynamic(() => import("./target-inbox"), { ssr: false });
 
@@ -68,6 +69,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
   // Owner decision 2026-11-09: with target scopes on, the single global scope governs the
   // sidebar projects, the inspector and quick capture (see docs/R3-FE-04A-DETAILS.md).
   const scopesOn = Boolean(targetScopes?.enabled);
+  const [planAccentHost, setPlanAccentHost] = useState<HTMLDivElement | null>(null);
   // All staging, Area and write flags must be on before the global FAB opens
   // the R3 private-note creator; no implicit legacy-write fallback.
   const targetCapture=Boolean(scopesOn&&targetScopes?.notes&&targetPrivateNoteAreas&&
@@ -235,6 +237,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
     <LegacyWritesContext.Provider value={{ disabled: app.legacyWritesDisabled, hint: app.legacyReadOnlyHint }}>
     <main className={`appShell view-${view.toLowerCase()}${legacyInspector || detailPanel ? " inspectorOpen" : ""}${view === "Projects" && app.openProject ? " projectPageOpen" : ""}`} data-design-system={mobileDesignV1Preview ? "lumi-v1" : undefined} data-workspace-tone={app.activeWorkspaceTone}
       data-my-plan-preview={mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today" ? "true" : undefined}>
+      {scopesOn && <TargetScopeBand />}
       <TargetSidebarContext.Provider value={scopesOn && targetScopes?.projects ? { projects: true, openable: detailsOn && detailGates.project } : undefined}>
         <Sidebar app={app} navigation={shellNavigation} targetPlan={Boolean(targetMyPlan?.enabled)}
           onTargetCapture={targetCapture?()=>openAreaChooser():undefined} />
@@ -330,6 +333,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
               {(view === "Today" || homeAppearance) && <time>{new Intl.DateTimeFormat(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</time>}
               {view === "Today" && !targetPlan && <TodayHeaderMeta app={app} />}
             </div>
+            {targetPlan && <div className="v2PlanAccentHost" ref={setPlanAccentHost} />}
           </div>
           {scopeSwitcher && <TargetScopeSwitcher language={language} variant={targetPlan ? "plan" : "lists"} />}
           {scopeList==="note"&&targetPrivateNoteAreas&&<button type="button"
@@ -373,7 +377,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           <AgentsView app={app} />
           <SettingsView app={app} />
           {targetPlan && targetMyPlan
-            ? <TargetMyPlan gates={targetMyPlan} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} />
+            ? <TargetMyPlan gates={targetMyPlan} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} titleAccentHost={planAccentHost} />
             : scopeList
               ? <TargetScopeLists key={scopeList==="note"?scopeList+":"+noteListRevision:scopeList} kind={scopeList} language={language}
                 detail={scopeList === "project" ? detailGates.project : detailGates.note}

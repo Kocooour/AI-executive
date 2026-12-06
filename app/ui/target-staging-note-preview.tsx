@@ -27,6 +27,10 @@ type State={status:"idle"|"loading"}|
 
 export function TargetStagingNotePreview({noteId}:{noteId:string}){
   const [state,setState]=useState<State>({status:"idle"});
+  // SSR must not expose an actionable read before hydration and privacy
+  // lifecycle listeners are installed. This is readiness, not authorization.
+  const [initialized,setInitialized]=useState(false);
+  const initializedRef=useRef(false);
   const current=useRef<AbortController|null>(null);
   const epoch=useRef(0);
   const statusRef=useRef<HTMLParagraphElement>(null);
@@ -50,7 +54,10 @@ export function TargetStagingNotePreview({noteId}:{noteId:string}){
     window.addEventListener("offline",offline);
     if(document.visibilityState==="hidden"||!navigator.onLine)
       conceal(navigator.onLine?"stale":"offline");
+    initializedRef.current=true;
+    setInitialized(true);
     return ()=>{
+      initializedRef.current=false;
       epoch.current++;
       current.current?.abort();
       current.current=null;
@@ -64,6 +71,7 @@ export function TargetStagingNotePreview({noteId}:{noteId:string}){
   },[noteId]);
 
   async function load(){
+    if(!initializedRef.current||current.current)return;
     conceal();
     if(document.visibilityState==="hidden"||!navigator.onLine){
       setState({status:"error",reason:navigator.onLine?"stale":"offline"});
@@ -90,7 +98,7 @@ export function TargetStagingNotePreview({noteId}:{noteId:string}){
       <p>Obsah se zobrazí pouze po výslovném načtení a novém ověření
         aktuálního oprávnění na serveru.</p>
     </header>
-    <button type="button" className="stagingNoteRead" disabled={state.status==="loading"}
+    <button type="button" className="stagingNoteRead" disabled={!initialized||state.status==="loading"}
       onClick={()=>{void load();}}>
       {state.status==="loading"?"Ověřuji přístup…":"Načíst poznámku"}
     </button>

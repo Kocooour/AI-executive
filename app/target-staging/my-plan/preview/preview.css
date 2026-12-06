@@ -1,6 +1,6 @@
 /* Isolated staging preview. Write UI appears only with explicit SERVER gate. */
 .stagingMyPlanPreview{box-sizing:border-box;max-width:880px;margin:0 auto;padding:28px 18px 80px;
-  display:grid;gap:22px;font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+  display:grid;gap:22px;font-family:var(--font-sans);
   color:var(--text,#213023);background:var(--surface,#fff);}
 .stagingMyPlanPreview h1{font-size:clamp(27px,4vw,38px);margin:4px 0 8px;}
 .stagingMyPlanPreview h2{margin:0 0 10px;font-size:19px;display:flex;gap:10px;align-items:center;}

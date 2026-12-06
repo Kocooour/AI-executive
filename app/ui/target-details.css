@@ -23,13 +23,9 @@
   font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#9da99e);
   background:var(--surface,#fff);color:inherit;cursor:pointer;justify-self:start;}
 .targetDetail button:disabled{opacity:.6;cursor:default;}
-:root[data-theme="dark"] .targetDetailTasks{background:#183a26;color:#f2f2f5;}
-:root[data-theme="dark"] .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:#1b2f55;}
-:root[data-theme="dark"] .targetDetailTaskRow:hover{background:rgba(255,255,255,.1);}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme]) .targetDetailTasks{background:#183a26;color:#f2f2f5;}
-  :root:not([data-theme]) .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:#1b2f55;}
-}
+:root[data-theme="night"] .targetDetailTasks{background:#183a26;color:#f2f2f5;}
+:root[data-theme="night"] .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:#1b2f55;}
+:root[data-theme="night"] .targetDetailTaskRow:hover{background:rgba(255,255,255,.1);}
 /* Rows of the target lists and of My Plan that open a detail. */
 .targetScopeRowButton,.stagingMyPlanOpen{font:inherit;font-weight:inherit;text-align:left;width:100%;
   min-height:44px;padding:8px 12px;border:0;border-radius:10px;background:transparent;color:inherit;cursor:pointer;
@@ -72,12 +68,8 @@
    status must already be focusable, including before the pending message. */
 .targetDetailEditFeedback [data-testid="target-detail-edit-status"]:empty{display:block;min-height:1px;margin:0;padding:0;}
 .targetDetailEditFeedback [role="alert"]{color:#8a1c12;font-weight:600;}
-:root[data-theme="dark"] .targetDetail button.targetDetailEditDanger{color:#ff9d92;border-color:#ff9d92;}
-:root[data-theme="dark"] .targetDetailEditFeedback [role="alert"]{color:#ffb4aa;}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme]) .targetDetail button.targetDetailEditDanger{color:#ff9d92;border-color:#ff9d92;}
-  :root:not([data-theme]) .targetDetailEditFeedback [role="alert"]{color:#ffb4aa;}
-}
+:root[data-theme="night"] .targetDetail button.targetDetailEditDanger{color:#ff9d92;border-color:#ff9d92;}
+:root[data-theme="night"] .targetDetailEditFeedback [role="alert"]{color:#ffb4aa;}
 @media (max-width:640px){
   .targetDetailEditActions button,.targetDetailEditRow>button{flex:1 1 140px;justify-self:stretch;}
 }
@@ -97,3 +89,23 @@
 .targetDateControls input{box-sizing:border-box;min-width:0;max-width:100%;min-height:44px;font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:8px;padding:6px;}
 .targetDateControls input:focus-visible{outline:2px solid currentColor;outline-offset:2px;}
 .targetDateControls button{min-height:44px;}
+
+/* Keep the existing modal/inspector geometry and authority boundary. */
+html[data-theme="night"] .targetDetail {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+html[data-theme="night"] .targetDetail :is(input,textarea,select) {
+  border-color: var(--control-border);
+  color: var(--text);
+  background: var(--input-bg);
+}
+html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* This functional control needs a real contour, not a decorative divider. */
+.targetDetail button[data-testid="target-detail-capture"]:not(.inspectorClose):not(.targetDetailTaskRow):not(.targetDetailLink) {
+  border-color: var(--control-border);
+}

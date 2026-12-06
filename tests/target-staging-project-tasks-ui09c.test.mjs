@@ -141,9 +141,47 @@ test("UI-09c hides old titles during read and wipes on visibility, focus, offlin
     'window.addEventListener("offline",offline)',
     'document.addEventListener("visibilitychange",visible)',
     'if(event.persisted)hide()',
-    'onClick={()=>{conceal();void read();}}',
+    'onClick={()=>{if(!initializedRef.current||inFlight.current)return;conceal();void read();}}',
   ])assert.ok(ui.includes(marker),marker);
   assert.doesNotMatch(ui,/localStorage|sessionStorage|indexedDB|setTimeout|setInterval|fetch\(|\\.areaId\\}|assigneeUserId|memberRole/);
   assert.ok(ui.includes("Přiřazeno mně"));
   assert.ok(ui.includes("Načíst další úkoly"));
+});
+
+
+test("UI-09c explicit project reads wait for client readiness and refuse concurrent activation",()=>{
+  const ui=read("app/ui/target-staging-project-tasks-preview.tsx");
+  for(const marker of [
+    'const [initialized,setInitialized]=useState(false)',
+    'const initializedRef=useRef(false)',
+    'disabled={!initialized||loading}',
+    'onClick={()=>{if(!initializedRef.current||inFlight.current)return;conceal();void read();}}',
+  ])assert.ok(ui.includes(marker),marker);
+  const lifecycle=ui.slice(ui.indexOf("  useEffect(()=>{"),ui.indexOf("  async function read("));
+  assert.ok(lifecycle.length>0,"privacy lifecycle exists");
+  const ready=lifecycle.indexOf("initializedRef.current=true;");
+  const enable=lifecycle.indexOf("setInitialized(true);");
+  assert.ok(ready>=0&&enable>ready,"readiness precedes enabling the button");
+  for(const marker of [
+    'document.addEventListener("visibilitychange",visible)',
+    'window.addEventListener("pagehide",hide)',
+    'window.addEventListener("pageshow",pageshow)',
+    'window.addEventListener("blur",hide)',
+    'window.addEventListener("focus",hide)',
+    'window.addEventListener("offline",offline)',
+    'if(!foreground())conceal(navigator.onLine?"stale":"offline")',
+  ]){
+    const registered=lifecycle.indexOf(marker);
+    assert.ok(registered>=0&&registered<ready,marker+" precedes readiness");
+  }
+  const cleanup=lifecycle.slice(lifecycle.indexOf("return ()=>{"));
+  assert.match(cleanup,/return \(\)=>\{\s*initializedRef\.current=false;\s*generation\.current\+\+;\s*running\.current\?\.abort\(\);/);
+  assert.match(ui,/async function read\(next=false\)\{\s*if\(!initializedRef\.current\|\|inFlight\.current\)return;/);
+  const readStart=ui.indexOf("  async function read(");
+  const readEnd=ui.indexOf("  const ready=",readStart);
+  const readBody=ui.slice(readStart,readEnd);
+  const inFlight=readBody.indexOf("inFlight.current=true;");
+  const fetch=readBody.indexOf("await loadProjectTasksPage(");
+  assert.ok(inFlight>=0&&fetch>inFlight,"in-flight guard is set before the request");
+  assert.match(readBody,/if\(!foreground\(\)\)\{\s*conceal\(navigator\.onLine\?"stale":"offline"\);\s*return;/);
 });

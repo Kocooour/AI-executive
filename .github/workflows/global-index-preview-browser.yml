@@ -9,6 +9,8 @@ on:
       - ".github/workflows/global-index-preview-browser.yml"
       - "app/target-staging/global-index/preview/**"
       - "app/ui/target-staging-global-index-preview.tsx"
+      - "app/ui/target-staging-note-preview.tsx"
+      - "app/ui/target-staging-project-tasks-preview.tsx"
       - "lib/target-staging-global-index-client.ts"
       - "lib/target-staging-global-index-lifecycle.ts"
       - "e2e/global-index-preview-ui09a.spec.ts"

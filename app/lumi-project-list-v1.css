@@ -36,19 +36,10 @@
   .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-a"] { --v1-area-color: var(--v1-area-extra-a); }
   .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-b"] { --v1-area-color: var(--v1-area-extra-b); }
   .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup[data-preview-area-tone="extra-c"] { --v1-area-color: var(--v1-area-extra-c); }
-  /* The v1 dark Area tokens are already dark surfaces. Mixing just 16% of
-     them into the surrounding surface made groups effectively invisible.
-     A restrained amount of light muted color raises separation while keeping
-     light text and the status controls accessible. */
-  html[data-theme="dark"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
-    background: color-mix(in srgb, var(--v1-area-color) 82%, var(--v1-muted) 18%);
+  /* Night Area tints are already alpha-composited against the shell. */
+  html[data-theme="night"] .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
+    background: var(--v1-area-color);
     /* Keep the contrast-safe group border inherited from the base rule. */
-  }
-  @media (prefers-color-scheme: dark) {
-    html:not([data-theme]) .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup {
-      background: color-mix(in srgb, var(--v1-area-color) 82%, var(--v1-muted) 18%);
-      /* Keep the contrast-safe group border inherited from the base rule. */
-    }
   }
   .projectGroups[data-projects-preview="lumi-v1"] > .projectGroup > .taskRowList {
     display: grid;
@@ -108,7 +99,7 @@
   .appShell .taskRowList .v1ProjectRow[data-project-tone="complete"] .v1ProjectCircle {
     border-color: var(--v1-completed-fill);
     background: var(--v1-completed-fill);
-    color: var(--v1-on-accent);
+    color: var(--v2-completed-check);
   }
   .appShell .taskRowList .v1ProjectRow .v1ProjectMain {
     display: flex;

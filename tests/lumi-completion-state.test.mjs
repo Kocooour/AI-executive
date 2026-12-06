@@ -57,7 +57,7 @@ test("UI-04b: all color semantics are scoped to v1 and use theme tokens",()=>{
   const layout=readFileSync(new URL("../app/layout.tsx",import.meta.url),"utf8");
   const tokens=JSON.parse(readFileSync(new URL("../docs/design-system/tokens.json",import.meta.url),"utf8"));
   const names=new Set(tokens.color.tokens.map(item=>item.name));
-  for(const name of ["v1-neutral-stroke","v1-attention-orange","v1-attention-red","v1-completed-fill","v1-on-accent","v1-accent","v1-completed-text"]){
+  for(const name of ["v1-neutral-stroke","v1-attention-orange","v1-attention-red","v1-completed-fill","v2-completed-check","focus-ring","v1-completed-text"]){
     assert.ok(names.has(name),`missing theme token: ${name}`);
     assert.ok(css.includes(`var(--${name})`),`unused state token: ${name}`);
   }
@@ -137,6 +137,6 @@ test("UI-04b: desktop Projects keep accessible Area blocks in every preview them
     assert.ok(css.includes(`${group}[data-preview-area-tone="${area}"] { --v1-area-color: var(--v1-area-${area}); }`),
       `desktop ${area} tone must override the default --v1-area-color selector`);
   }
-  assert.match(css,/html\[data-theme="dark"\] \.appShell\[data-design-system="lumi-v1"\] \.projectGroups/);
-  assert.match(css,/html:not\(\[data-theme\]\) \.appShell\[data-design-system="lumi-v1"\] \.projectGroups/);
+  assert.match(css,/html\[data-theme="night"\] \.appShell\[data-design-system="lumi-v1"\] \.projectGroups[^{]*\{\s*background: var\(--v1-area-color\);/);
+  assert.doesNotMatch(css,/prefers-color-scheme|data-theme="dark"/);
 });
