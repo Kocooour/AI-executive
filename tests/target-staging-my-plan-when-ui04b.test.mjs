@@ -76,7 +76,7 @@ test("UI-04b: human-readable 44px actions are gated per task/Area",()=>{
   assert.match(ui,/void changeWhen\(task,choice\.whenOn,false,true\)/);
   assert.match(ui,/dueOn=\{task\.dueOn\}/);
   assert.match(source("app/ui/target-when-popover.tsx"),/overdueTitle/);
-  assert.match(source("app/ui/target-row-actions.tsx"),/aria-label=\{copy\.trigger\(title\)\}/);
+  assert.match(source("app/ui/target-row-actions.tsx"),/aria-label=\{label\?label\+": "\+title:copy\.trigger\(title\)\}/);
   assert.match(source("lib/target-when-popover-copy.ts"),/trigger:t=>"Naplánovat: "\+t/);
   assert.match(source("app/ui/target-when-popover.css"),/\.targetWhenTrigger\{[^}]*min-width:44px;min-height:44px/);
 });
