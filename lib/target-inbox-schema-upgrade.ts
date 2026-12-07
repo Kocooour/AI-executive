@@ -8,7 +8,8 @@
  */
 import { TARGET_INBOX_SCHEMA_SQL, TARGET_INBOX_BACKFILL_SQL } from "./target-inbox-schema";
 import {
-  TARGET_STORE_SCHEMA_VERSION, TARGET_STORE_PREVIOUS_SCHEMA_VERSION,
+  TARGET_STORE_V27_SCHEMA_VERSION, TARGET_STORE_PREVIOUS_SCHEMA_VERSION,
+  hasTargetInboxSchema,
 } from "./target-store-bootstrap";
 import { inspectIsolatedTargetStore } from "./target-store-preflight";
 import { withPinnedTargetStagingWrite } from "./target-staging-pinned-write";
@@ -26,7 +27,7 @@ export function upgradeTargetStagingInboxV26(
       const {db}=context;
       const version=(db.prepare("SELECT value FROM metadata WHERE key='schema_version'")
         .get() as {value:string}|undefined)?.value;
-      if(version===String(TARGET_STORE_SCHEMA_VERSION))
+      if(hasTargetInboxSchema(version))
         return {ok:true,status:"already_current"};
       if(version!==String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) ||
           !context.stillPinned() || !context.noSidecars())
@@ -37,7 +38,7 @@ export function upgradeTargetStagingInboxV26(
       db.exec(TARGET_INBOX_BACKFILL_SQL);
       const updated=db.prepare(
         "UPDATE metadata SET value=? WHERE key='schema_version' AND value=?",
-      ).run(String(TARGET_STORE_SCHEMA_VERSION),String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION));
+      ).run(String(TARGET_STORE_V27_SCHEMA_VERSION),String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION));
       if(updated.changes!==1||!context.stillPinned())
         return {ok:false,reason:"write_failed"};
       const preflight=inspectIsolatedTargetStore({

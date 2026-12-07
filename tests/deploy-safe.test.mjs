@@ -664,7 +664,8 @@ scenarioCase("targetsuccess: quiesced target preflight, shared verified archive,
   const firstStart = r.events.findIndex(value => value === "start-b");
   assert.ok(r.events.slice(0, firstStart).filter(e => e === "target-check").length >= 4,
     "all four pre-start checks must complete before target serves requests");
-  // C-3a: explicit v26 -> v27 upgrade strictly after archive + build, before start.
+  // Chained target schema upgrade (mocked here as v26 -> v27; the real chain ends at v28)
+  // strictly after archive + build, before start.
   const apply = r.events.indexOf("target-inbox-apply");
   assert.ok(apply > r.events.indexOf("build-b"), "upgrade runs after the verified archive and build");
   assert.ok(apply < firstStart, "upgrade completes before any new-code request");
@@ -999,9 +1000,9 @@ scenarioCase("targetinboxcurrent: already-current v27 store is an idempotent no-
       readFileSync(path.join(f.targetDirectory, name), "utf8"));
 });
 for (const [scenario, message] of [
-  ["targetinboxapplyfail", /migrace ciloveho schematu Inbox selhala/],
-  ["targetinboxcheckfail", /cilove uloziste po migraci neni aktualni schema Inbox/],
-  ["targetinboxmissing", /cil nema prikaz pro migraci ciloveho schematu Inbox/],
+  ["targetinboxapplyfail", /migrace ciloveho schematu \(v28\) selhala/],
+  ["targetinboxcheckfail", /cilove uloziste po migraci nema aktualni cilove schema \(v28\)/],
+  ["targetinboxmissing", /cil nema prikaz pro migraci ciloveho schematu \(v28\)/],
 ]) {
   scenarioCase(scenario + ": Inbox schema upgrade failure keeps the service stopped", (r, f) => {
     assert.notEqual(r.status, 0);
@@ -1014,9 +1015,10 @@ for (const [scenario, message] of [
     assert.match(readFileSync(path.join(f.backups, r.backups[0], "target", "lumi-target.sqlite"), "utf8"),
       /schema=26$/, "archive holds the restorable v26 store");
     if (scenario === "targetinboxmissing") {
-      assert.doesNotMatch(r.output, /mohlo byt migrovano na schema v27/);
+      assert.doesNotMatch(r.output, /mohlo byt migrovano na schema v28/);
     } else {
-      assert.match(r.output, /mohlo byt migrovano na schema v27/);
+      assert.match(r.output, /mohlo byt migrovano na schema v28/);
+      assert.match(r.output, /predchozi kod v28 necte/);
       assert.match(r.output, /obnovou adresare target\/ z overene zalohy/);
     }
   });

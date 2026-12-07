@@ -15,6 +15,7 @@ import { resolveDataDirectory } from "./data-dir";
 import { TARGET_STAGING_JOURNAL_FILENAME, targetStagingJournalGenesis } from "./target-staging-anchor-journal";
 import { bootstrapTargetStagingWitness } from "./target-staging-anchor-witness";
 import { TARGET_INBOX_SCHEMA_SQL } from "./target-inbox-schema";
+import { TARGET_PROJECT_STATUS_SCHEMA_SQL } from "./target-project-status-schema";
 
 // v7 (issue #155) tracks monotonic per-Area task-content epochs for efficient,
 // ACL-scoped cursor revisions. v8 (R2c.1) adds durable content-free task/project
@@ -58,12 +59,19 @@ import { TARGET_INBOX_SCHEMA_SQL } from "./target-inbox-schema";
 // As with other schema revisions, old staging stores are intentionally rejected.
 // v26: explicit project title audit upgrade; v27: C-3a Inbox triage state.
 // Both older canonical schemas remain readable solely for explicit upgrades.
-export const TARGET_STORE_SCHEMA_VERSION = 27;
+// v28 (#529): project completion, actor-private Someday and the project status receipt ledger.
+// TARGET_STORE_PREVIOUS_SCHEMA_VERSION keeps its historical meaning (v26, the Inbox upgrade source).
+export const TARGET_STORE_SCHEMA_VERSION = 28;
+export const TARGET_STORE_V27_SCHEMA_VERSION = 27;
 export const TARGET_STORE_PREVIOUS_SCHEMA_VERSION = 26;
 export const TARGET_STORE_LEGACY_SCHEMA_VERSION = 25;
 export const isSupportedTargetSchemaVersion = (value: unknown): boolean =>
-  value === String(TARGET_STORE_SCHEMA_VERSION) || value === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) ||
+  value === String(TARGET_STORE_SCHEMA_VERSION) || value === String(TARGET_STORE_V27_SCHEMA_VERSION) ||
+  value === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) ||
   value === String(TARGET_STORE_LEGACY_SCHEMA_VERSION);
+/** v27 or later: the C-3a Inbox schema is present. */
+export const hasTargetInboxSchema = (value: unknown): boolean =>
+  value === String(TARGET_STORE_SCHEMA_VERSION) || value === String(TARGET_STORE_V27_SCHEMA_VERSION);
 /** Capacities of the v23 push foundation in a fresh isolated store. */
 export const TARGET_STAGING_MAX_PUSH_TARGETS = 4096;
 export const TARGET_STAGING_MAX_PUSH_TARGETS_PER_USER = 64;
@@ -1950,7 +1958,8 @@ WHEN (SELECT COUNT(*) FROM project_title_audit) >= ${TARGET_STAGING_AUDIT_MAX_EV
 BEGIN SELECT RAISE(ABORT, 'audit capacity reached'); END;
 `;
 export const TARGET_SCHEMA_V26_SQL = TARGET_SCHEMA_V25_SQL + TARGET_PROJECT_TITLE_SCHEMA_SQL;
-export const TARGET_SCHEMA_SQL = TARGET_SCHEMA_V26_SQL + TARGET_INBOX_SCHEMA_SQL;
+export const TARGET_SCHEMA_V27_SQL = TARGET_SCHEMA_V26_SQL + TARGET_INBOX_SCHEMA_SQL;
+export const TARGET_SCHEMA_SQL = TARGET_SCHEMA_V27_SQL + TARGET_PROJECT_STATUS_SCHEMA_SQL;
 
 /**
  * Create a stage-only schema and initial private 'Nezařazeno' Area. Explicit caller

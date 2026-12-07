@@ -29,6 +29,9 @@ on:
       - "e2e/target-personal-native-bfcache-gate.ts"
       - "e2e/target-personal-my-plan.spec.ts"
       - "e2e/v2-noc-shell.spec.ts"
+      - "e2e/target-personal-defer-complete.spec.ts"
+      - "e2e/target-when-helpers.ts"
+      - "app/ui/target-when-popover.css"
       - "e2e/v2-rendered-contrast.ts"
       - "app/lumi-fonts.css"
       - "public/fonts/v2/**"
@@ -143,6 +146,18 @@ jobs:
             done
             test "$(find test-results/v2-noc -type f -name "pr3-more-$theme-390.png" -size +0c | wc -l)" -eq 1
             test "$(find test-results/v2-noc -type f -name "my-plan-inspector-$theme.png" -size +0c | wc -l)" -eq 1
+          done
+      - name: "#529 quick completion, When popover, Someday, Lumi suggestion and project circle (390/1280, Night + Light, isolated SQLite)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/target-personal-defer-complete.spec.ts --project=desktop --output=test-results/defer-complete 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
+          # Pixel witnesses and screenshots of both themes at both widths must exist.
+          for theme in night light; do
+            for width in 390 1280; do
+              test "$(find test-results/defer-complete -type f -name "when-popover-$theme-$width.png" -size +0c | wc -l)" -eq 1
+              test "$(find test-results/defer-complete -type f -name "project-circle-$theme-$width.png" -size +0c | wc -l)" -eq 1
+            done
           done
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}

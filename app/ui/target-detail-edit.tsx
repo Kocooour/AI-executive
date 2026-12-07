@@ -6,7 +6,10 @@
  * exist, never the scope), drafts held in memory only, a persistent live region for
  * pending / committed / conflict / uncertain, Esc cancels the edit before the panel closes,
  * and a confirm step before every delete. */
-import {useCallback,useEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
+import {useCallback,useContext,useEffect,useMemo,useRef,useState,useSyncExternalStore} from "react";
+import {TargetWhenAction} from "./target-row-actions";
+import {PlanningReadContext} from "./target-planning-context";
+import "./target-when-popover.css";
 import {
   createWriteController,type WriteController,type WriteInput,type WriteState,
 } from "../../lib/target-detail-write";
@@ -32,8 +35,10 @@ import type {NotePreview} from "../../lib/target-staging-note-preview-client";
 
 export type Capability="off"|"checking"|"writable"|"readonly";
 /** Which write families the SERVER currently accepts for the shown item (read-only preflights). */
-export type Abilities={context:boolean;when:boolean;dueOn:boolean;/** The actor's current personal date, when the server reported it. */whenOn:string|null};
-const NO_ABILITIES:Abilities={context:false,when:false,dueOn:false,whenOn:null};
+export type Abilities={context:boolean;when:boolean;dueOn:boolean;/** The actor's current personal date, when the server reported it. */whenOn:string|null;
+  /** v28: the actor currently holds the separate Someday state. */someday?:boolean};
+const NO_ABILITIES:Abilities={context:false,when:false,dueOn:false,whenOn:null,someday:false};
+
 export type EditDraft={
   mode:null|"title"|"note";title:string;body:string;
   /** What the edit started from; a save is refused as a conflict if the item no longer matches it. */
@@ -46,6 +51,7 @@ export const EMPTY_DRAFT:EditDraft={mode:null,title:"",body:"",base:null,kept:nu
 export type DetailEditApi={
   flags:TargetUiEdits;
   copy:EditCopy;
+  language:DetailLanguage;
   capability:Capability;
   abilities:Abilities;
   state:WriteState;
@@ -159,10 +165,10 @@ export function useDetailEdits(params:{
     // Never queue a writer probe against the pre-commit snapshot.
     if(refreshingTask)return;
     const abort=new AbortController();
-    const probes:Promise<{context:boolean;when:boolean;dueOn:boolean;signedOut:boolean;whenOn:string|null}>[]=[];
+    const probes:Promise<{context:boolean;when:boolean;dueOn:boolean;signedOut:boolean;whenOn:string|null;someday:boolean}>[]=[];
     const signal=abort.signal;
-    const outcome=(kind:"context"|"when"|"dueOn",whenOn:string|null=null)=>(r:{ok:boolean;reason?:string})=>({
-      context:kind==="context"&&r.ok,when:kind==="when"&&r.ok,dueOn:kind==="dueOn"&&r.ok,signedOut:r.reason==="signed-out",whenOn,
+    const outcome=(kind:"context"|"when"|"dueOn",whenOn:string|null=null,someday=false)=>(r:{ok:boolean;reason?:string})=>({
+      context:kind==="context"&&r.ok,when:kind==="when"&&r.ok,dueOn:kind==="dueOn"&&r.ok,signedOut:r.reason==="signed-out",whenOn,someday,
     });
     if(content.kind==="task"){
       const task=content.task;
@@ -173,14 +179,14 @@ export function useDetailEdits(params:{
           .then(r=>outcome("dueOn")(r.ok===false?{ok:r.reason==="unchanged",reason:r.reason}:{ok:true})));
       if(flags.taskWhen&&(task.areaKind==="private"||task.assignedToMe===true))
         probes.push(prepareMyPlanWhen({taskId:task.id,areaId:task.areaId,whenOn:"2000-01-01",signal},routed)
-          .then(r=>outcome("when",r.ok===true?r.previousWhenOn:r.reason==="unchanged"?"2000-01-01":null)(
+          .then(r=>outcome("when",r.ok===true?r.previousWhenOn:r.reason==="unchanged"?"2000-01-01":null,r.ok===true&&r.previousSomeday)(
             r.ok===false?{ok:r.reason==="unchanged",reason:r.reason}:{ok:true})));
     }else probes.push(readNoteWriteContext(content.note.id,content.note.areaId,routed,signal).then(outcome("context")));
     void Promise.all(probes).then(results=>{
       if(signal.aborted)return;
       if(results.some(r=>r.signedOut))live.current.onRefusal();
       const next={context:results.some(r=>r.context),when:results.some(r=>r.when),dueOn:results.some(r=>r.dueOn),
-        whenOn:results.find(r=>r.when)?.whenOn??null};
+        whenOn:results.find(r=>r.when)?.whenOn??null,someday:results.find(r=>r.when)?.someday===true};
       setAbilities(next);
       setCapability(next.context||next.when||next.dueOn?"writable":"readonly");
       setVerifiedContent(content);
@@ -202,13 +208,13 @@ export function useDetailEdits(params:{
   const setDraft=useCallback((update:(old:EditDraft)=>EditDraft)=>setDraftState(update),[]);
   const run=useCallback((input:WriteInput)=>{void controller.run(input);},[controller]);
   const api=useMemo<DetailEditApi>(()=>({
-    flags,copy,capability:shownCapability,abilities:shownAbilities,state,online,draft,setDraft,run,
+    flags,copy,language,capability:shownCapability,abilities:shownAbilities,state,online,draft,setDraft,run,
     undo:()=>{void controller.undo();},
     reconcile:()=>{void controller.reconcile();},
     dismiss:()=>controller.dismiss(),
     deleted:state.kind==="committed"&&state.deleted,
     closeAfterDelete:()=>live.current.onClose(),
-  }),[flags,copy,shownCapability,shownAbilities,state,online,draft,setDraft,run,controller]);
+  }),[flags,copy,language,shownCapability,shownAbilities,state,online,draft,setDraft,run,controller]);
   return enabled?api:null;
 }
 const NO_EDITS:TargetUiEdits={
@@ -374,10 +380,11 @@ function TitleEditor({api,task}:{api:DetailEditApi;task:TaskPreview}){
 export function TaskEdits({api,task,expectedRevision}:{
   api:DetailEditApi;task:TaskPreview;expectedRevision:string|null;
 }){
-  const {copy,capability,abilities,state,online}=api;
+  const {copy,capability,abilities,state,online,language}=api;
   // The edit owner stays mounted through benign ACL rechecks. A new identity,
   // scope, task or Area can never inherit a prior date draft.
   const generation=useTargetGeneration(),scope=useTargetScope();
+  const planningRead=useContext(PlanningReadContext);
   const identity=JSON.stringify([generation,scope,task.id,task.areaId]);
   const checking=capability==="checking";
   const readonly=capability==="readonly";
@@ -422,6 +429,14 @@ export function TaskEdits({api,task,expectedRevision}:{
     </div>}
     {when&&<div className="targetDetailEditRow" role="group" aria-label={copy.whenGroup}>
       <span className="targetDetailEditLabel" aria-hidden="true">{copy.whenGroup}:</span>
+      <TargetWhenAction language={language} taskId={task.id} title={task.title} today={today}
+        whenOn={abilities.whenOn} someday={abilities.someday===true} dueOn={task.dueOn} planningRead={planningRead}
+        busy={off} testId="target-detail-edit-schedule"
+        onChoose={choice=>{
+          if(choice.kind==="day")run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:choice.whenOn,expectedDueOn:task.dueOn});
+          else if(choice.kind==="none")run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:null,expectedDueOn:task.dueOn});
+          else run({kind:"taskWhen",taskId:task.id,areaId:task.areaId,whenOn:null,someday:true,expectedDueOn:task.dueOn});
+        }}/>
       {whenButton("today",copy.whenToday)}{whenButton("tomorrow",copy.whenTomorrow)}
       <TargetDateControls key={task.id+":"+abilities.whenOn+":"+task.dueOn} value={abilities.whenOn}
         label={copy.whenDate} save={copy.save} remove={copy.whenRemove} actionContext={copy.whenGroup} disabled={off}

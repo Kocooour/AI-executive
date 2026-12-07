@@ -12,6 +12,8 @@ import {useTargetGeneration,useTargetRuntime} from "./target-data-provider";
 export type C3bOutcome={
   command:C3bAccept;title?:string;status:"sending"|"committed"|"uncertain";
   next:C3bReceipt["next"];
+  /** The Accept reopened the completed target project (shown, never silent). */
+  projectReopened?:boolean;
 };
 type Props={item:TargetInboxItem;restoreGeneration:string;
   language:"cs"|"en";disabled:boolean;aiConsentEnabled:boolean;
@@ -191,10 +193,13 @@ export default function TargetInboxC3b({item,restoreGeneration,
       if(sent.ok===false&&sent.reason==="signed-out"){
         setSuggestion(null);onRevoked();return;
       }
+      const reopened=sent.ok===true&&sent.value.projectReopened;
       const checked=await receiptC3b(command);
       if(!runtime.known()||runtime.generation()!==generation)return;
       if(checked.ok&&checked.value.status==="committed"){
-        onOutcome({command,title:item.title,status:"committed",next:checked.value.next});
+        // The receipt carries the reopen too (#533), also when the Accept reply was lost.
+        onOutcome({command,title:item.title,status:"committed",next:checked.value.next,
+          ...(reopened||checked.value.projectReopened?{projectReopened:true}:{})});
         return;
       }
       // 409 is not proof against late commit. Atomically cancel the ORIGINAL
@@ -207,11 +212,13 @@ export default function TargetInboxC3b({item,restoreGeneration,
           onStale();return;
         }
         if(cancelled.ok&&cancelled.value.status==="committed"){
-          onOutcome({command,title:item.title,status:"committed",next:cancelled.value.next});
+          onOutcome({command,title:item.title,status:"committed",next:cancelled.value.next,
+            ...(reopened||cancelled.value.projectReopened?{projectReopened:true}:{})});
           return;
         }
       }
-      onOutcome({command,title:item.title,status:"uncertain",next:null});
+      onOutcome({command,title:item.title,status:"uncertain",next:null,
+        ...(reopened?{projectReopened:true}:{})});
     }finally{acceptInFlight.current=false;}
   }
   const changes=suggestion?.changes;

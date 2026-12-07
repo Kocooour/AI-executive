@@ -4,7 +4,7 @@
  * server's live-ACL-verified read, not an idempotent replay write. */
 import type {TargetClientRuntime} from "./target-client-runtime";
 import {sendStructureCreate,checkStructureCreateStatus,recoverStructureCreate,
-  cancelStructureCreateCommand,
+  cancelStructureCreateCommand,structureSaved,
   validStructureCommand,type StructureKind,type StructureCreateCommand,
   type StructureReceipt,type StructureCommittedReceipt,type StructureCreateResult} from "./target-private-structure-create-client";
 const KEY="lumi-private-structure-create-unresolved-v1";
@@ -102,7 +102,7 @@ export async function runStructureCreate(
   const result=await Promise.race([request,deadline]);
   clearTimeout(timer);
   if(active.get(runtime)===entry){
-    if(result==="saved"&&runtime.known()&&runtime.generation()===generation&&release(marker)){
+    if(structureSaved(result)&&runtime.known()&&runtime.generation()===generation&&release(marker)){
       active.delete(runtime);unregister();
     }else entry.phase="uncertain";
   }

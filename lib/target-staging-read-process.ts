@@ -184,6 +184,10 @@ export function createStagingReadRunner(
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_TITLE_SEARCH_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_PERSONAL_WHEN_WRITE_ENABLED:
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_PERSONAL_WHEN_WRITE_ENABLED || "",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED:
+          process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED || "",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED:
+          process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_WRITE_ENABLED:
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_WRITE_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTIFICATIONS_ENABLED:
@@ -936,7 +940,7 @@ export function parseStagingGlobalCombinedPage(
     const x=e.item as Record<string,unknown>;
     const kind=e.kind as "project"|"task"|"note";
     const shared=x.areaKind==="shared";
-    const keys=kind==="project"?"areaId,areaKind,id,title":
+    const keys=kind==="project"?"areaId,areaKind,id,status,title,writable":
       kind==="task"?["areaId","areaKind","dueOn","id","projectId",
         "status","title",...(shared?["assignedToMe"]:[])].sort().join(","):
         "areaId,areaKind,id,projectId,revision,title";
@@ -954,6 +958,8 @@ export function parseStagingGlobalCombinedPage(
         (typeof x.dueOn!=="string"||temporalCalendarOrdinal(x.dueOn)===null))||
       (shared&&typeof x.assignedToMe!=="boolean")))return null;
     if(kind==="note"&&!safeNumber(x.revision))return null;
+    if(kind==="project"&&((x.status!=="open"&&x.status!=="completed")||
+      typeof x.writable!=="boolean"))return null;
     const prev=items[items.length-1];
     if(prev){
       const order=Buffer.compare(Buffer.from(prev.item.id),Buffer.from(x.id as string));
@@ -966,6 +972,7 @@ export function parseStagingGlobalCombinedPage(
       items.push({kind,item:{
         id:x.id as string,title:x.title as string,
         areaId:x.areaId as string,areaKind:x.areaKind as "private"|"shared",
+        status:x.status as "open"|"completed",writable:x.writable as boolean,
       }});
     }else if(kind==="task"){
       counts.tasks++;
@@ -1263,7 +1270,8 @@ export function parseStagingGlobalProjectPage(
   for(const raw of p.projects){
     if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
     const project=raw as Record<string,unknown>;
-    if(Object.keys(project).sort().join(",")!=="areaId,areaKind,id,title"||
+    if(Object.keys(project).sort().join(",")!=="areaId,areaKind,id,status,title,writable"||
+      (project.status!=="open"&&project.status!=="completed")||typeof project.writable!=="boolean"||
       !isReadableStagingProjectId(project.id)||typeof project.title!=="string"||
       typeof project.areaId!=="string"||!project.areaId||
       (project.areaKind!=="private"&&project.areaKind!=="shared")||
@@ -1277,7 +1285,8 @@ export function parseStagingGlobalProjectPage(
       return null;
     rowAreas.set(project.areaId,project.areaKind as "private"|"shared");
     projects.push({id,title:project.title as string,
-      areaId:project.areaId,areaKind:project.areaKind as "private"|"shared"});
+      areaId:project.areaId,areaKind:project.areaKind as "private"|"shared",
+      status:project.status,writable:project.writable});
   }
   const linearization=parseLinearization(p.linearization,rowAreas);
   if(!linearization||p.areaEpochs.length!==linearization.areas.length)
@@ -1704,14 +1713,15 @@ export function parseStagingPersonalWhenPreview(
   if(Object.keys(v).sort().join(",")==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")
     return {ok:false,reason:"inaccessible"};
   if(v.ok!==true||Object.keys(v).sort().join(",")!==
-    "dueOn,expectedPlanRevision,expectedPrivateEpoch,expectedRevision,guard,linearization,ok,whenOn,writeAreaId"||
+    "dueOn,expectedPlanRevision,expectedPrivateEpoch,expectedRevision,guard,linearization,ok,someday,whenOn,writeAreaId"||
+    typeof v.someday!=="boolean"||(v.someday===true&&v.whenOn!==null)||
     typeof v.expectedRevision!=="string"||!REVISION.test(v.expectedRevision)||
     !Number.isSafeInteger(v.expectedPrivateEpoch)||(v.expectedPrivateEpoch as number)<0||
     !(v.expectedPlanRevision===null||
       (Number.isSafeInteger(v.expectedPlanRevision)&&(v.expectedPlanRevision as number)>=0))||
     !(v.whenOn===null||temporalCalendarOrdinal(v.whenOn)!==null)||
     !(v.dueOn===null||temporalCalendarOrdinal(v.dueOn)!==null)||
-    (v.expectedPlanRevision===null)!==(v.whenOn===null)||
+    (v.expectedPlanRevision===null)!==(v.whenOn===null&&v.someday===false)||
     typeof v.writeAreaId!=="string"||!v.writeAreaId||!v.guard||
     typeof v.guard!=="object"||Array.isArray(v.guard)||!v.linearization||
     typeof v.linearization!=="object"||Array.isArray(v.linearization))return null;
@@ -1736,7 +1746,7 @@ export function parseStagingPersonalWhenPreview(
     expectedRevision:v.expectedRevision,
     expectedPrivateEpoch:v.expectedPrivateEpoch as number,
     expectedPlanRevision:v.expectedPlanRevision as number|null,
-    whenOn:v.whenOn as string|null,dueOn:v.dueOn as string|null,writeAreaId:v.writeAreaId,
+    whenOn:v.whenOn as string|null,someday:v.someday,dueOn:v.dueOn as string|null,writeAreaId:v.writeAreaId,
     linearization,guard:{
       taskId,projectId:g.projectId as string|null,areaId:v.writeAreaId,
       taskRevision:g.taskRevision as number,
@@ -2741,4 +2751,105 @@ export async function readStagingTargetInboxInChild(
   const cursor=afterTaskId?Buffer.from(afterTaskId).toString("base64url"):"_";
   return parseStagingTargetInboxPage(await runChild(
     config,"target-staging-inbox-child.mjs",[String(limit),cursor]),limit);
+}
+
+/** v28: project completion preview. Only server-derived CAS values leave the child. */
+export type StagingProjectStatusPreviewResult=
+  | {ok:true;preview:{expectedRevision:string;status:"open"|"completed";openTaskCount:number;
+      openTasksDigest:string;tooManyTasks:boolean;writeAreaId:string}}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingProjectStatusPreview(value:unknown):StagingProjectStatusPreviewResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="expectedRevision,ok,openTaskCount,openTasksDigest,status,tooManyTasks,writeAreaId"||
+    typeof v.expectedRevision!=="string"||!REVISION.test(v.expectedRevision)||
+    typeof v.openTasksDigest!=="string"||!REVISION.test(v.openTasksDigest)||
+    (v.status!=="open"&&v.status!=="completed")||
+    !Number.isSafeInteger(v.openTaskCount)||(v.openTaskCount as number)<0||
+    typeof v.tooManyTasks!=="boolean"||typeof v.writeAreaId!=="string"||!v.writeAreaId)return null;
+  return {ok:true,preview:{expectedRevision:v.expectedRevision,status:v.status,
+    openTaskCount:v.openTaskCount as number,openTasksDigest:v.openTasksDigest,
+    tooManyTasks:v.tooManyTasks,writeAreaId:v.writeAreaId}};
+}
+export async function readStagingProjectStatusPreviewInChild(
+  config:StagingPersonalReadConfig,projectId:string,
+):Promise<StagingProjectStatusPreviewResult|null>{
+  const payload=await runChild(config,"target-staging-project-status-preview-child.mjs",[projectId]);
+  const result=parseStagingProjectStatusPreview(payload);
+  if(payload!==null&&!result)logStagingFailure("project_status_preview","invalid_child_dto");
+  return result;
+}
+
+/** v28: planning reads. Counts and Someday task rows only; nothing foreign. */
+export type StagingDeferLoadResult=
+  | {ok:true;load:{dueOn:string|null;evaluationDate:string;loads:{day:string;own:number;shared:number}[]}}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingDeferLoad(value:unknown,evaluationDate:string):StagingDeferLoadResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="dueOn,evaluationDate,kind,loads,ok"||v.kind!=="defer-load"||
+    v.evaluationDate!==evaluationDate||
+    !(v.dueOn===null||temporalCalendarOrdinal(v.dueOn)!==null)||!Array.isArray(v.loads)||
+    v.loads.length>120)return null;
+  const loads:{day:string;own:number;shared:number}[]=[];
+  let previous="";
+  for(const raw of v.loads){
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+    const l=raw as Record<string,unknown>;
+    if(Object.keys(l).sort().join(",")!=="day,own,shared"||typeof l.day!=="string"||
+      temporalCalendarOrdinal(l.day)===null||l.day<=previous||
+      !Number.isSafeInteger(l.own)||!Number.isSafeInteger(l.shared)||
+      (l.own as number)<0||(l.shared as number)<0||(l.own as number)>100000||(l.shared as number)>100000)return null;
+    previous=l.day;
+    loads.push({day:l.day,own:l.own as number,shared:l.shared as number});
+  }
+  return {ok:true,load:{dueOn:v.dueOn as string|null,evaluationDate,loads}};
+}
+export async function readStagingDeferLoadInChild(
+  config:StagingPersonalReadConfig,taskId:string,evaluationDate:string,
+):Promise<StagingDeferLoadResult|null>{
+  const payload=await runChild(config,"target-staging-planning-read-child.mjs",["defer-load",taskId,evaluationDate]);
+  const result=parseStagingDeferLoad(payload,evaluationDate);
+  if(payload!==null&&!result)logStagingFailure("defer_load","invalid_child_dto");
+  return result;
+}
+export type StagingSomedayResult=
+  | {ok:true;tasks:{taskId:string;title:string;projectId:string|null;areaId:string;
+      areaKind:"private"|"shared";dueOn:string|null}[];hasMore:boolean}
+  | {ok:false;reason:"inaccessible"};
+export function parseStagingSomedayTasks(value:unknown):StagingSomedayResult|null{
+  if(!value||typeof value!=="object"||Array.isArray(value))return null;
+  const v=value as Record<string,unknown>;
+  const keys=Object.keys(v).sort().join(",");
+  if(keys==="ok,reason"&&v.ok===false&&v.reason==="inaccessible")return {ok:false,reason:"inaccessible"};
+  if(v.ok!==true||keys!=="hasMore,kind,ok,tasks"||v.kind!=="someday"||typeof v.hasMore!=="boolean"||
+    !Array.isArray(v.tasks)||v.tasks.length>100)return null;
+  const tasks:Extract<StagingSomedayResult,{ok:true}>["tasks"]=[];
+  for(const raw of v.tasks){
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return null;
+    const t=raw as Record<string,unknown>;
+    if(Object.keys(t).sort().join(",")!=="areaId,areaKind,dueOn,projectId,taskId,title"||
+      typeof t.taskId!=="string"||!t.taskId||Buffer.byteLength(t.taskId,"utf8")>4096||
+      typeof t.title!=="string"||!t.title.trim()||!t.title.isWellFormed()||
+      Buffer.byteLength(t.title,"utf8")>4096||
+      typeof t.areaId!=="string"||!t.areaId||
+      (t.areaKind!=="private"&&t.areaKind!=="shared")||
+      !(t.projectId===null||typeof t.projectId==="string")||
+      !(t.dueOn===null||temporalCalendarOrdinal(t.dueOn)!==null))return null;
+    tasks.push({taskId:t.taskId,title:t.title,projectId:t.projectId as string|null,
+      areaId:t.areaId,areaKind:t.areaKind,dueOn:t.dueOn as string|null});
+  }
+  return {ok:true,tasks,hasMore:v.hasMore};
+}
+export async function readStagingSomedayTasksInChild(
+  config:StagingPersonalReadConfig,
+):Promise<StagingSomedayResult|null>{
+  const payload=await runChild(config,"target-staging-planning-read-child.mjs",["someday"]);
+  const result=parseStagingSomedayTasks(payload);
+  if(payload!==null&&!result)logStagingFailure("someday_tasks","invalid_child_dto");
+  return result;
 }

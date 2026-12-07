@@ -100,7 +100,10 @@ export function validateC3BMetadata(
         row.key!==entryKey(C3B_ACCEPT_PREFIX,x.actor,x.commandId)||
         !object(x.before)||!object(x.after))return invalid;
       const b=x.before,a=x.after;
-      if(!keys(b,"areaId,effectiveAreaId,planRevision,projectId,taskRevision,triageRevision,whenOn")||
+      // v28: `somedayCleared` (true) records a Someday row the accept replaced by a day.
+      if(!(keys(b,"areaId,effectiveAreaId,planRevision,projectId,taskRevision,triageRevision,whenOn")||
+           (keys(b,"areaId,effectiveAreaId,planRevision,projectId,somedayCleared,taskRevision,triageRevision,whenOn")&&
+            b.somedayCleared===true))||
          !keys(a,"areaId,effectiveAreaId,planRevision,projectId,taskRevision,triageRevision,triagedAtMs,whenOn")||
          !optionalId(b.projectId)||!optionalId(a.projectId)||
          !optionalId(b.areaId)||!optionalId(a.areaId)||

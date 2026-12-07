@@ -5,8 +5,9 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { isReadableStagingProjectId } from "./target-project-id";
 import { DatabaseSync } from "node:sqlite";
+import { TARGET_PROJECT_STATUS_MAX_RECEIPTS } from "./target-project-status-schema";
 import {
-  TARGET_SCHEMA_SQL, TARGET_SCHEMA_V25_SQL, TARGET_SCHEMA_V26_SQL, TARGET_STORE_FILENAME, TARGET_STORE_SCHEMA_VERSION,
+  TARGET_SCHEMA_SQL, TARGET_SCHEMA_V25_SQL, TARGET_SCHEMA_V26_SQL, TARGET_SCHEMA_V27_SQL, TARGET_STORE_V27_SCHEMA_VERSION, hasTargetInboxSchema, TARGET_STORE_FILENAME, TARGET_STORE_SCHEMA_VERSION,
   TARGET_STORE_LEGACY_SCHEMA_VERSION, TARGET_STORE_PREVIOUS_SCHEMA_VERSION, isSupportedTargetSchemaVersion,
   TARGET_STAGING_AUDIT_MAX_EVENTS, TARGET_STAGING_MAX_RECEIPTS, TARGET_STAGING_SESSION_MAX_ROWS,
   TARGET_STAGING_RECEIPT_PREFIX, TARGET_STAGING_DELETE_RECEIPT_PREFIX,
@@ -79,7 +80,8 @@ function matchesCanonicalSchema(actual: DatabaseSync): boolean {
     const version = (actual.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as {value: string} | undefined)?.value;
     if (!isSupportedTargetSchemaVersion(version)) return false;
     expected.exec(version === String(TARGET_STORE_LEGACY_SCHEMA_VERSION) ? TARGET_SCHEMA_V25_SQL :
-      version === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) ? TARGET_SCHEMA_V26_SQL : TARGET_SCHEMA_SQL);
+      version === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) ? TARGET_SCHEMA_V26_SQL :
+      version === String(TARGET_STORE_V27_SCHEMA_VERSION) ? TARGET_SCHEMA_V27_SQL : TARGET_SCHEMA_SQL);
     const schema = (db: DatabaseSync) => db.prepare(
       "SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name, tbl_name",
     ).all();
@@ -503,8 +505,8 @@ export function inspectIsolatedTargetStore(
           lifecycleReceipts.length > TARGET_STAGING_MAX_RECEIPTS ||
           projectTitleCancels.length > TARGET_STAGING_AUDIT_MAX_EVENTS ||
           !projectTitleCancelsValid || !inboxCancelsValid || !tombstoneCancelsValid || !undoRebasesValid ||
-          (c3b.count>0&&meta.get("schema_version")!==String(TARGET_STORE_SCHEMA_VERSION)) ||
-          (meta.get("schema_version") !== String(TARGET_STORE_SCHEMA_VERSION) &&
+          (c3b.count>0&&!hasTargetInboxSchema(meta.get("schema_version"))) ||
+          (!hasTargetInboxSchema(meta.get("schema_version")) &&
             (inboxCancels.length !== 0 || tombstoneCancels.length !== 0 || undoRebases.length !== 0)) ||
           (meta.get("schema_version") === String(TARGET_STORE_LEGACY_SCHEMA_VERSION) &&
             projectTitleCancels.length !== 0) ||
@@ -591,7 +593,7 @@ export function inspectIsolatedTargetStore(
       // for read-only preflight of a database modified with guard bypasses.
       // Migrated preexisting rows are the only valid processed + NULL state
       // (revision 1 and no user Process); all other Process states have a time.
-      if (meta.get("schema_version") === String(TARGET_STORE_SCHEMA_VERSION)) {
+      if (hasTargetInboxSchema(meta.get("schema_version"))) {
         const invalidTriage=count(`SELECT COUNT(*) AS n FROM tasks t
           WHERE typeof(t.triage_revision)<>'integer' OR t.triage_revision<0
             OR t.triage_revision>t.revision
@@ -611,7 +613,7 @@ export function inspectIsolatedTargetStore(
       // C-3a: bounded immutable triage receipt ledger. Both the original
       // Process and its Undo survive later task deletion; no task titles,
       // Areas or other actors' data are ever stored in a receipt.
-      if (meta.get("schema_version") === String(TARGET_STORE_SCHEMA_VERSION)) {
+      if (hasTargetInboxSchema(meta.get("schema_version"))) {
         const triage = all("SELECT receipt_key,request_digest,restore_generation,action,undo_of_receipt_key,triage_revision_before,triage_revision_after,task_revision_before,task_revision_after,committed_at_ms FROM task_triage_receipts") as
           {receipt_key:unknown;request_digest:unknown;restore_generation:unknown;action:unknown;undo_of_receipt_key:unknown;
            triage_revision_before:number;triage_revision_after:number;task_revision_before:number;task_revision_after:number;committed_at_ms:number}[];
@@ -933,6 +935,52 @@ export function inspectIsolatedTargetStore(
                   AND COALESCE(m.role,'') IN ('editor','admin')))`) !== 0)
         fail("personal_plan_invalid");
     } catch { fail("personal_plan_invalid"); }
+
+    // v28 (#529): Someday rows follow the plan ACL and never coexist with a day;
+    // project completion is coherent; the receipt ledger is bounded and consistent.
+    if (((db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as {value:string}|undefined)?.value) === String(TARGET_STORE_SCHEMA_VERSION)) {
+      const allowedGenerations = new Set<unknown>([
+        (db.prepare("SELECT value FROM metadata WHERE key='restore_generation'").get() as {value:string}|undefined)?.value,
+        ...(all("SELECT previous_generation FROM restore_generations") as {previous_generation:unknown}[]).map(r => r.previous_generation)]);
+      try {
+        if (count("SELECT COUNT(*) AS n FROM personal_task_someday") > TARGET_STAGING_MAX_PERSONAL_PLANS ||
+            count(`SELECT COUNT(*) AS n FROM personal_task_someday s
+              LEFT JOIN tasks t ON t.id=s.task_id
+              LEFT JOIN projects p ON p.id=t.project_id
+              LEFT JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
+              LEFT JOIN area_members m ON m.area_id=a.id AND m.user_id=s.user_id
+              WHERE t.id IS NULL OR a.id IS NULL OR
+                NOT ((a.kind='private' AND a.owner_user_id=s.user_id) OR
+                  (a.kind='shared' AND t.assignee_user_id IS s.user_id
+                    AND COALESCE(m.role,'') IN ('editor','admin'))) OR
+                typeof(s.revision)<>'integer' OR s.revision<0 OR s.revision>=9007199254740991 OR
+                EXISTS(SELECT 1 FROM personal_task_plans pl WHERE pl.user_id=s.user_id AND pl.task_id=s.task_id)`) !== 0)
+          fail("personal_plan_invalid");
+      } catch { fail("personal_plan_invalid"); }
+      try {
+        if (count(`SELECT COUNT(*) AS n FROM projects WHERE
+              status NOT IN ('open','completed') OR
+              (status='open' AND completed_at_ms IS NOT NULL) OR
+              (status='completed' AND (completed_at_ms IS NULL OR typeof(completed_at_ms)<>'integer' OR completed_at_ms<0))`) !== 0)
+          fail("schema_invalid");
+        const receipts = all("SELECT receipt_key,action,scope,undo_of_receipt_key,restore_generation,project_revision_before,project_revision_after,task_count FROM project_status_receipts") as
+          {receipt_key:unknown;action:unknown;scope:unknown;undo_of_receipt_key:unknown;restore_generation:unknown;
+           project_revision_before:number;project_revision_after:number;task_count:number}[];
+        const keys = new Set(receipts.map(r => r.receipt_key));
+        const childCounts = new Map((all("SELECT receipt_key,COUNT(*) AS n FROM project_status_receipt_tasks GROUP BY receipt_key") as
+          {receipt_key:string;n:number}[]).map(r => [r.receipt_key, Number(r.n)]));
+        if (receipts.length > TARGET_PROJECT_STATUS_MAX_RECEIPTS || receipts.some(r =>
+            typeof r.receipt_key !== "string" || !sha256Hex.test(r.receipt_key) ||
+            !allowedGenerations.has(r.restore_generation) ||
+            r.project_revision_after !== r.project_revision_before + 1 ||
+            (r.undo_of_receipt_key !== null && !keys.has(r.undo_of_receipt_key)) ||
+            (childCounts.get(r.receipt_key as string) ?? 0) !== (r.action === "complete" ? r.task_count : 0) ||
+            (r.task_count > 0 && r.scope !== "with_open_tasks" && r.action !== "undo")) ||
+            count(`SELECT COUNT(*) AS n FROM project_status_receipt_tasks c
+              LEFT JOIN project_status_receipts r ON r.receipt_key=c.receipt_key WHERE r.receipt_key IS NULL`) !== 0)
+          fail("audit_invalid");
+      } catch { fail("audit_invalid"); }
+    }
 
     // v22: Attention lifecycle rows must be ACL-valid, occurrence-consistent
     // and column-consistent; every identity owns an independent epoch row.

@@ -29,18 +29,23 @@ import {useTargetTick} from "./use-target-revalidation";
 import {subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {queuedTargetFetch} from "../../lib/target-read-queue";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import TargetPrivateStructureCreate from "./target-private-project-create";
+import {ProjectCompleteControl,ProjectCompleteFeedback,useProjectCompletion} from "./target-project-complete";
 
 // Shared one-at-a-time read queue: the server answers 503 beyond two concurrent reads.
 const readFetch=queuedTargetFetch();
 import "./target-scopes.css";
 import "./target-details.css";
 
+const visibleOnline=()=>document.visibilityState!=="hidden"&&navigator.onLine;
 type Session=NonNullable<ReturnType<typeof useScopeSession>>;
 type State=
   |{kind:"idle"}
   |{kind:"loading";session:Session}
-  |{kind:"ready";session:Session;rowKind:"project"|"note";page:GlobalIndexPage;more:boolean}
+  |{kind:"ready";session:Session;rowKind:"project"|"note";page:GlobalIndexPage;more:boolean;
+    /** When the read behind these rows started (a local status override older than it is settled). */
+    readAt?:number}
   |{kind:"error";reason:GlobalIndexFailure|"hidden"};
 
 // Typing helper only: the hook is called through useTargetSession below.
@@ -48,7 +53,9 @@ function useScopeSession(kind:"project"|"note",scope:"all"|"personal"|"shared"){
   return useTargetSession(contextVersion=>createKindIndexReadSession(kind,{scope,contextVersion},readFetch),[kind,scope]);
 }
 
-export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false}:{
+export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
+  /** v28: project circle with one-click completion (separately gated, default off). */
+  projectComplete?:boolean;
   kind:"project"|"note";language?:ScopesLanguage;
   /** R3-FE-4a: rows open the authorized detail in the main app (else they stay text). */
   detail?:boolean;createProject?:boolean;
@@ -85,9 +92,11 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       return ()=>{epoch.current++;};
     }
     setState({kind:"loading",session});
-    void session.loadFirst().then(result=>{
+    const readAt=Date.now();
+    // A transient 409 (a write committed during the read) or 503 (busy) is retried, bounded.
+    void readWithTransientRetry(()=>session.loadFirst(),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
       if(epoch.current!==id)return;
-      if(result.ok===true)setState({kind:"ready",session,rowKind:kind,page:result.page,more:false});
+      if(result.ok===true)setState({kind:"ready",session,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
       else setState({kind:"error",reason:result.reason==="busy"||result.reason==="not-ready"?"stale":result.reason});
     }).catch(()=>{if(epoch.current===id)setState({kind:"error",reason:"unavailable"});});
@@ -105,17 +114,28 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     if(current.kind!=="ready"||current.more||!live||current.session!==live)return;
     const id=++epoch.current;
     const wanted=loadedRowCount(current.page);
-    void (async()=>{
+    const readAt=Date.now();
+    const walk=async()=>{
       let result=await live.loadFirst();
       for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
         result=await live.loadMore();
+      return result;
+    };
+    void (async()=>{
+      // #533: a transient failure (409 read_stale_reload while a write commits, 503 busy) of an
+      // ALREADY READY list keeps the current rows and retries; only a lasting or a privacy failure
+      // (signed-out, offline, hidden, rate-limited) hides them.
+      const result=await readWithTransientRetry(walk,{alive:()=>epoch.current===id&&visibleOnline()});
       if(epoch.current!==id)return;
-      if(result.ok===true)setState({kind:"ready",session:live,rowKind:kind,page:result.page,more:false});
+      if(result.ok===true)setState({kind:"ready",session:live,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
       else setState({kind:"error",reason:result.reason==="busy"||result.reason==="not-ready"?"stale":result.reason});
     })().catch(()=>{if(epoch.current===id)setState({kind:"error",reason:"unavailable"});});
   };
   tickRef.current=revalidate;
+  const completion=useProjectCompletion({language,onChanged:()=>revalidate()});
+  const reconcileStatus=completion.reconcile;
+  useEffect(()=>{if(kind==='project'&&state.kind==='ready')reconcileStatus(state.page.items.map(e=>e.item as {id:string;status?:string}),state.readAt??0);},[kind,state,reconcileStatus]);
   useTargetTick(revalidate);
 
   // R3-FE-4b: an edit committed in the detail panel re-reads the rows (the same first-page walk as
@@ -191,7 +211,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     setState({...current,more:true});
     const result=await current.session.loadMore();
     if(epoch.current!==id)return;
-    if(result.ok===true)setState({kind:"ready",session:current.session,rowKind:current.rowKind,page:result.page,more:false});
+    if(result.ok===true)setState({kind:"ready",session:current.session,rowKind:current.rowKind,page:result.page,more:false,readAt:current.readAt});
     else if(result.reason==="superseded")return;
     else setState({kind:"error",reason:result.reason==="busy"||result.reason==="not-ready"?"stale":result.reason});
   }
@@ -244,7 +264,12 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       :groups.map(group=><ul key={group.areaId} className="targetScopeGroup"
         data-area-kind={group.areaKind}
         aria-label={group.areaKind==="private"?copy.groupPersonal:copy.groupShared}>
-        {group.items.map(entry=><li key={entry.item.id} className="targetScopeRow">
+        {group.items.map(entry=>{
+          const circle=projectComplete&&kind==="project"&&(entry.item as {writable?:boolean}).writable===true
+            ?completion.rowProps(entry.item.id,entry.item.title,
+              (entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open"):null;
+          return <li key={entry.item.id} className="targetScopeRow" data-project-status={kind==="project"?(entry.item as {status?:string}).status:undefined}>
+          {circle&&<ProjectCompleteControl {...circle}/>}
           {detail&&detailIdOk(entry.item.id)
             ?<button type="button" className="targetScopeRowButton"
                 data-detail-row={detailRowKey(kind,entry.item.id)}
@@ -254,11 +279,13 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
                   :{kind:"note",id:entry.item.id,view:"Notes"},event.currentTarget)}>
                 {entry.item.title}</button>
             :entry.item.title}
-        </li>)}
+          {circle&&<ProjectCompleteFeedback {...circle}/>}
+        </li>;})}
       </ul>))}
     {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more}
       onClick={()=>{statusRef.current?.focus();void more();}}>
       {state.more?copy.loadingMore:copy.loadMore}</button>}
+    {projectComplete&&kind==="project"&&completion.overlay}
     {page&&<p className="targetScopeNote">{detail?copy.openDetailNote:kind==="note"?copy.notesTitleOnlyNote:copy.readOnlyNote}</p>}
   </section>;
 }

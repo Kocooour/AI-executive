@@ -62,7 +62,7 @@ test("preview reads the exact task and builds exactly eight CAS fields",async()=
     return good(preview);
   });
   assert.equal(count,1);
-  assert.deepEqual(prepared,{ok:true,command,previousWhenOn:null});
+  assert.deepEqual(prepared,{ok:true,command,previousWhenOn:null,previousSomeday:false});
   assert.equal(validMyPlanWhenCommand(command),true);
 });
 
@@ -266,7 +266,7 @@ test("explicit When checks the observed deadline using one pinned preview, witho
       requests.push([new URL("https://example.test"+url).pathname,options.method]);
       return Response.json(preview,{headers:{"cache-control":"no-store",...(header===null?{}:{"x-lumi-task-due-on":header})}});
     });
-    if(reason===null)assert.deepEqual(prepared,{ok:true,command,previousWhenOn:null},name);
+    if(reason===null)assert.deepEqual(prepared,{ok:true,command,previousWhenOn:null,previousSomeday:false},name);
     else assert.deepEqual(prepared,{ok:false,reason},name);
     assert.deepEqual(requests,[["/api/target-staging/task-temporal/personal-when/command","GET"]]);
   }

@@ -14,6 +14,7 @@ import type {TargetStagingReadCredential} from "./target-task-authenticated-read
 import type {TargetStagingReadStore} from "./target-task-staging-reader";
 import {fingerprint} from "./target-task-staging-writer";
 import {validTargetDueOn} from "./target-task-temporal-due-on-writer";
+import {hasSomedaySchema,readPersonalSomeday} from "./target-personal-someday";
 import {checkTargetTaskWriteContract,targetTaskWriteRevision,
   validTargetTaskTitleEditPreviewRequest} from "./target-task-write-preflight";
 
@@ -35,6 +36,8 @@ export interface TargetStagingPersonalWhenCommand {
   readonly expectedPlanRevision:number|null;
   readonly writeAreaId:string;
   readonly restoreGeneration:string;
+  /** v28: the actor-private Someday state. Only valid with whenOn=null; absent otherwise. */
+  readonly someday?:true;
 }
 export type TargetStagingPersonalWhenResult =
   | {ok:true;replayed?:true}
@@ -50,8 +53,11 @@ export function validTargetStagingPersonalWhenCommand(
 ):input is TargetStagingPersonalWhenCommand {
   if(!input||typeof input!=="object"||Array.isArray(input))return false;
   const x=input as Record<string,unknown>;
+  const base="commandId,expectedPlanRevision,expectedPrivateEpoch,expectedRevision,restoreGeneration,taskId,whenOn,writeAreaId";
+  const hasSomeday=Object.prototype.hasOwnProperty.call(x,"someday");
   return Object.keys(x).sort().join(",")===
-      "commandId,expectedPlanRevision,expectedPrivateEpoch,expectedRevision,restoreGeneration,taskId,whenOn,writeAreaId" &&
+      (hasSomeday?"commandId,expectedPlanRevision,expectedPrivateEpoch,expectedRevision,restoreGeneration,someday,taskId,whenOn,writeAreaId":base) &&
+    (!hasSomeday||(x.someday===true&&x.whenOn===null))&&
     typeof x.commandId==="string"&&UUID.test(x.commandId)&&
     typeof x.expectedRevision==="string"&&/^[a-f0-9]{64}$/.test(x.expectedRevision)&&
     validTargetDueOn(x.whenOn)&&epoch(x.expectedPrivateEpoch)&&
@@ -77,6 +83,7 @@ export function personalWhenReceiptDigest(
     "personal-when-v1",command.taskId,command.whenOn,command.expectedRevision,
     command.expectedPrivateEpoch,command.expectedPlanRevision,
     command.writeAreaId,command.restoreGeneration.toLowerCase(),
+    ...(command.someday===true?["someday"]:[]),
   ])).digest("hex");
 }
 
@@ -139,36 +146,51 @@ export function writePreflightedPersonalWhen(
       ).get(actor,command.taskId) as {whenOn:string;revision:number}|undefined;
       if(plan&&(!validTargetDueOn(plan.whenOn)||!epoch(plan.revision)))
         return failed();
-      if((plan?.revision??null)!==command.expectedPlanRevision)
+      const someday=readPersonalSomeday(db,actor,command.taskId);
+      if(plan&&someday)return failed();
+      if(command.someday===true&&!hasSomedaySchema(db))
+        return {ok:false,reason:"unavailable"};
+      if(((plan?.revision??someday?.revision)??null)!==command.expectedPlanRevision)
         return {ok:false,reason:"stale_revision"};
-      if((plan?.whenOn??null)===command.whenOn)
+      const wantSomeday=command.someday===true;
+      if(wantSomeday?someday!==null:
+          (someday===null&&(plan?.whenOn??null)===command.whenOn))
         return {ok:false,reason:"unchanged"};
       if(!context.stillPinned()||!context.noSidecars())return denied();
       const existing=db.prepare("SELECT COUNT(*) AS n FROM metadata WHERE key LIKE ?")
         .get(TARGET_STAGING_PERSONAL_WHEN_RECEIPT_PREFIX+"%") as {n:number};
       if(existing.n>=TARGET_STAGING_MAX_RECEIPTS)return failed();
 
-      if(command.whenOn===null){
-        if(db.prepare(
-          "DELETE FROM personal_task_plans WHERE user_id=? AND task_id=?"
-        ).run(actor,command.taskId).changes!==1)return failed();
+      let operations=0;
+      const run=(sql:string,...args:string[]):boolean=>{
+        operations++;return db.prepare(sql).run(...args).changes===1;
+      };
+      if(someday&&!wantSomeday&&
+          !run("DELETE FROM personal_task_someday WHERE user_id=? AND task_id=?",actor,command.taskId))
+        return failed();
+      if(wantSomeday){
+        if(plan&&!run("DELETE FROM personal_task_plans WHERE user_id=? AND task_id=?",actor,command.taskId))
+          return failed();
+        if(!run("INSERT INTO personal_task_someday(user_id,task_id) VALUES (?,?)",actor,command.taskId))
+          return failed();
+      }else if(command.whenOn===null){
+        if(plan&&!run("DELETE FROM personal_task_plans WHERE user_id=? AND task_id=?",actor,command.taskId))
+          return failed();
       }else if(plan){
-        if(db.prepare(
-          "UPDATE personal_task_plans SET when_on=? WHERE user_id=? AND task_id=?"
-        ).run(command.whenOn,actor,command.taskId).changes!==1)return failed();
+        if(!run("UPDATE personal_task_plans SET when_on=? WHERE user_id=? AND task_id=?",
+          command.whenOn,actor,command.taskId))return failed();
       }else{
-        if(db.prepare(
-          "INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)"
-        ).run(actor,command.taskId,command.whenOn).changes!==1)return failed();
+        if(!run("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)",
+          actor,command.taskId,command.whenOn))return failed();
       }
       const next=db.prepare(
         "SELECT revision FROM personal_plan_epochs WHERE user_id=?"
       ).get(actor) as {revision:number}|undefined;
-      if(!next||next.revision!==privateRow.revision+1)return failed();
+      if(!next||next.revision!==privateRow.revision+operations)return failed();
       const updated=db.prepare(
         "SELECT revision FROM personal_task_plans WHERE user_id=? AND task_id=?"
       ).get(actor,command.taskId) as {revision:number}|undefined;
-      if(command.whenOn===null?updated!==undefined:
+      if(wantSomeday||command.whenOn===null?updated!==undefined:
           !updated||updated.revision!==(plan?plan.revision+1:0))return failed();
       db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(receipt,digest);
       if(!sessionLive()||!context.stillPinned())
@@ -176,7 +198,7 @@ export function writePreflightedPersonalWhen(
       // No actor, task ID or date in the append-only journal.
       context.commit({kind:"personal_when",payload:{
         receiptHash:receipt.slice(TARGET_STAGING_PERSONAL_WHEN_RECEIPT_PREFIX.length),
-        epoch:next.revision,set:command.whenOn===null?0:1,
+        epoch:next.revision,set:wantSomeday?2:command.whenOn===null?0:1,
       }});
       return {ok:true};
     },denied,failed);

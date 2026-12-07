@@ -6,6 +6,7 @@ import {useTargetTick,useTargetWake} from "./use-target-revalidation";
 import {useTargetScope} from "./target-scope-state";
 import {TargetDataStatus} from "./target-data-status";
 import {TargetHomeAttention} from "./target-home-attention";
+import type {DeferCalendarFeed} from "../../lib/target-defer-calendar";
 import {openTargetDetail} from "./target-detail-state";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {targetOverviewGate} from "../../lib/target-my-plan-embed";
@@ -243,7 +244,9 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
     </section>
   </section>;
 }
-export default function TargetOverview({kind,language="cs",taskDetail=false,attentionEnabled=false}:{
+export default function TargetOverview({kind,language="cs",taskDetail=false,attentionEnabled=false,whenWrite=false,planningRead=false,calendarFeed}:{
+  /** v28: Home attention "Odložit" opens the When popover (When write gate). */
+  whenWrite?:boolean;planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
   kind:Kind;language?:Language;taskDetail?:boolean;attentionEnabled?:boolean;
 }){
   const runtime=useTargetRuntime(),generation=useTargetGeneration();
@@ -287,7 +290,8 @@ export default function TargetOverview({kind,language="cs",taskDetail=false,atte
   return <>
     {kind==="home"&&attentionEnabled&&scope!=="shared"&&<TargetHomeAttention
       key={gate.generation+":"+scope} generation={gate.generation} language={language}
-      openable={taskDetail} onRefusal={refusal}/>}
+      openable={taskDetail} onRefusal={refusal}
+      whenWrite={whenWrite} planningRead={planningRead} calendarFeed={calendarFeed}/>}
     <TargetOverviewRead key={kind+":"+gate.generation} kind={kind}
       language={language} generation={gate.generation} openable={taskDetail} onRefusal={refusal}/>
   </>;

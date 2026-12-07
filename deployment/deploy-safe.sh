@@ -33,8 +33,9 @@ TARGET_PROFILE=off
 TARGET_DIRECTORY=""
 TARGET_OWNER=""
 TARGET_GENERATION=""
-# Set only once the explicit C-3a v26 -> v27 Inbox upgrade has been invoked on
-# the quiesced store after the verified archive. Earlier code cannot read v27.
+# Set only once the chained target schema upgrade (v26 -> v27 Inbox -> v28
+# project status, owner decision 2026-12-06) has been invoked on the quiesced
+# store after the verified archive. Earlier code cannot read v28.
 TARGET_SCHEMA_UPGRADE_ATTEMPTED=0
 # One-time outside-restore consent fence. A partial attempt never authorizes
 # rollback to old consent-unaware code or recreation of prior grant history.
@@ -425,8 +426,8 @@ on_exit() {
     echo "Sluzba zustava zastavena. Operator musi explicitne vypnout cilove prepinace, overit profil off a schvalit samostatny postup obnovy." >&2
     if [ "$TARGET_SCHEMA_UPGRADE_ATTEMPTED" = 1 ] ||
      [ "$INBOX_AI_FENCE_PROVISION_ATTEMPTED" = 1 ]; then
-      echo "Cilove uloziste mohlo byt migrovano na schema v27 (Inbox); predchozi kod v27 necte." >&2
-      echo "Navrat na v26 je mozny jen schvalenou obnovou adresare target/ z overene zalohy: ${BACKUP:-nevytvorena}" >&2
+      echo "Cilove uloziste mohlo byt migrovano na schema v28 (Inbox v27 + stav projektu v28); predchozi kod v28 necte." >&2
+      echo "Navrat na drivejsi kod je mozny jen schvalenou obnovou adresare target/ z overene zalohy: ${BACKUP:-nevytvorena}" >&2
     fi
     exit "$rc"
   fi
@@ -706,8 +707,8 @@ verify_target_store() {
     "AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION=$TARGET_GENERATION")"
   [ "$actual" = "$expected" ]
 }
-# Explicit C-3a Inbox schema upgrade/check of the quiesced store, as the
-# service user. Exactly the approved directory and restore generation.
+# Chained target schema upgrade/check (v26/v27 -> v28) of the quiesced store,
+# as the service user. Exactly the approved directory and restore generation.
 run_target_inbox_upgrade() {
   runuser -u ai-executive -- env AI_EXECUTIVE_DATA_DIR="$DATA" /usr/bin/node \
     --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \
@@ -848,28 +849,29 @@ if ! verify_mail_sync_prestart "$BACKUP/before-mail.json" "$BACKUP/prestart-mail
 fi
 
 if [ "$TARGET_PROFILE" = personal-v1 ]; then
-  # C-3a: the reviewed personal-v1 profile includes Inbox, which needs the v27
-  # target schema. The explicit, idempotent v26 -> v27 upgrade runs ONLY here:
+  # The reviewed personal-v1 profile needs the v28 target schema (C-3a Inbox
+  # v27 plus #529 project status v28; owner decision 2026-12-06: no separate
+  # opt-in flag). The chained, idempotent v26/v27 -> v28 upgrade runs ONLY here:
   # after the verified combined archive, with the service stopped, as the
   # service user, and before any new-code start. Never on app startup.
-  # An already-current v27 store is a no-op; any other state fails closed and
+  # An already-current v28 store is a no-op; any other state fails closed and
   # the service stays stopped (see on_exit). Output is status JSON only.
-  echo "=== CILOVE SCHEMA INBOX (v26 -> v27) ==="
+  echo "=== CILOVE SCHEMA (v26/v27 -> v28) ==="
   ! systemctl is-active --quiet "$SERVICE" || die "sluzba bezi pred migraci ciloveho schematu"
   test -f "$APP/scripts/target-staging-upgrade-inbox.mjs" ||
-    die "cil nema prikaz pro migraci ciloveho schematu Inbox"
+    die "cil nema prikaz pro migraci ciloveho schematu (v28)"
   verify_target_store ||
     die "cilovy preflight pred migraci schematu: neshoda vlastnika, generace nebo integrity"
   TARGET_SCHEMA_UPGRADE_ATTEMPTED=1
   run_target_inbox_upgrade --apply ||
-    die "migrace ciloveho schematu Inbox selhala"
+    die "migrace ciloveho schematu (v28) selhala"
   run_target_inbox_upgrade --check ||
-    die "cilove uloziste po migraci neni aktualni schema Inbox"
+    die "cilove uloziste po migraci nema aktualni cilove schema (v28)"
 fi
 
 # New C-3b fence AND the owner-approved first consent grant are written
 # only during the FIRST reviewed missing-fence rollout, after the verified
-# archive and quiesced v27 upgrade. Later deploys only CHECK both stores:
+# archive and quiesced v28 upgrade. Later deploys only CHECK both stores:
 # never regenerate a revoked decision after restore, crash, or rollback.
 if [ "$TARGET_PROFILE" = personal-v1 ] &&
    git cat-file -e "$TARGET:lib/target-inbox-ai-consent-fence.ts" 2>/dev/null; then

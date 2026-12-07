@@ -24,6 +24,7 @@ import {getC3bConsent,C3B_CONSENT_CHANGED,
   acceptC3b,undoC3b,receiptC3b,cancelC3b,persistC3bRecovery,readC3bRecovery,
   type C3bUndo,type C3bReceiptQuery,type C3bAccept}
   from "../../lib/target-inbox-c3b-client";
+import {whenCopy} from "../../lib/target-when-popover-copy";
 import "./target-inbox.css";
 
 type Language="cs"|"en";
@@ -176,6 +177,11 @@ export default function TargetInbox({language="cs",taskDetail=false,
     command:C3bAccept|C3bReceiptQuery;status:"sending"|"committed"|"uncertain";
     next:C3bOutcome["next"];undoCommand?:C3bUndo;title?:string;
   };
+  // Accepts (by original commandId) that reopened a completed project: the
+  // committed notice says so (UX-UI 9 / D5), including after a retry/verify.
+  const [c3bReopened,setC3bReopened]=useState<ReadonlySet<string>>(()=>new Set());
+  const markC3bReopened=useCallback((commandId:string)=>setC3bReopened(s=>
+    s.has(commandId)?s:new Set([...s,commandId])),[]);
   const [c3bOutcome,setC3bOutcome]=useState<C3bLocalOutcome|null>(null);
   const c3bOutcomeRef=useRef<C3bLocalOutcome|null>(null);
   const [c3bCommittedHistory,setC3bCommittedHistory]=useState<C3bLocalOutcome[]>([]);
@@ -279,6 +285,7 @@ export default function TargetInbox({language="cs",taskDetail=false,
   },[runtime,generation]);
   const onC3bOutcome=useCallback((outcome:C3bOutcome):boolean=>{
     if(!runtime?.known()||runtime.generation()!==generation)return false;
+    if(outcome.projectReopened)markC3bReopened(outcome.command.commandId);
     setC3bUndoNotice(false);setC3bStaleNotice(false);
     setC3bUndoneNotice(false);
     if(outcome.status==="sending"||outcome.status==="uncertain")
@@ -289,7 +296,7 @@ export default function TargetInbox({language="cs",taskDetail=false,
     emitTargetChange({kind:"task",id:outcome.command.taskId,change:"updated"});
     reload();
     return true;
-  },[runtime,generation,c3bPending,c3bClear,reload]);
+  },[runtime,generation,c3bPending,c3bClear,reload,markC3bReopened]);
   const onC3bStale=useCallback(()=>{
     c3bClear();c3bOutcomeRef.current=null;
     setC3bOutcome(null);setC3bStaleNotice(true);reload();
@@ -344,7 +351,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
     }else if(result.ok===true&&result.value.status==="committed"&&
       !current.undoCommand){
       onC3bOutcome({command:current.command as C3bAccept,
-        status:"committed",next:result.value.next,title:current.title});
+        status:"committed",next:result.value.next,title:current.title,
+        ...(result.value.projectReopened?{projectReopened:true}:{})});
     }else if(result.ok===false&&result.reason==="signed-out"){
       c3bClear();setC3bOutcome(null);revoke();
     }
@@ -370,7 +378,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
       reload();
     }else if(cancelled.ok&&cancelled.value.status==="committed"){
       onC3bOutcome({command:original.command as C3bAccept,
-        status:"committed",next:cancelled.value.next});
+        status:"committed",next:cancelled.value.next,
+        ...(cancelled.value.projectReopened?{projectReopened:true}:{})});
     }else if(cancelled.ok&&cancelled.value.status==="undone"){
       c3bClear();c3bOutcomeRef.current=null;setC3bOutcome(null);
       setC3bUndoneNotice(true);reload();
@@ -404,9 +413,10 @@ export default function TargetInbox({language="cs",taskDetail=false,
     const current=c3bOutcome;
     if(!current||current.status!=="uncertain"||
        !("token" in current.command))return;
-    await acceptC3b(current.command);
+    const sent=await acceptC3b(current.command);
+    if(sent.ok===true&&sent.value.projectReopened)markC3bReopened(current.command.commandId);
     await c3bVerify();
-  },[c3bOutcome,c3bVerify]);
+  },[c3bOutcome,c3bVerify,markC3bReopened]);
   const c3bRetryUndo=useCallback(async()=>{
     const current=c3bOutcome;
     if(!current||current.status!=="uncertain"||!current.undoCommand)return;
@@ -702,6 +712,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
       data-testid={"target-c3b-committed-"+previous.command.taskId}>
       <span>{speak("Přijatý návrh: ","Accepted suggestion: ")}
         {previous.title??previous.command.taskId}</span>
+      {c3bReopened.has(previous.command.commandId)&&<span
+        data-testid="target-c3b-project-reopened">{whenCopy(language).projectAutoReopened}</span>}
       {previous.next&&<button type="button" onClick={()=>void c3bUndo(previous)}>
         {speak("Vrátit změny (Undo)","Undo changes")}</button>}
       <button type="button" onClick={()=>setC3bCommittedHistory(h=>
@@ -712,6 +724,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
       className="targetInboxDecision" data-testid="target-c3b-committed" role="status">
       <span>{speak("Návrh byl přijat a úkol zpracován.",
         "Suggestion accepted and task processed.")}</span>
+      {c3bReopened.has(c3bOutcome.command.commandId)&&<span
+        data-testid="target-c3b-project-reopened">{whenCopy(language).projectAutoReopened}</span>}
       {c3bOutcome.next&&<button type="button" onClick={()=>void c3bUndo()}>
         {speak("Vrátit změny (Undo)","Undo changes")}</button>}
       <button type="button" onClick={()=>{

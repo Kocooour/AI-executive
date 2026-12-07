@@ -15,7 +15,7 @@ const GEN_B="B".repeat(43);
 const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
 
-const project=(id,areaId,areaKind)=>({kind:"project",item:{id,title:"Project "+id,areaId,areaKind}});
+const project=(id,areaId,areaKind)=>({kind:"project",item:{id,title:"Project "+id,areaId,areaKind,status:"open",writable:true}});
 const note=(id,areaId,areaKind)=>({kind:"note",item:{id,title:"Note "+id,projectId:null,areaId,areaKind,revision:1}});
 const task=(id,areaId,areaKind)=>({kind:"task",item:{id,title:"Task "+id,projectId:null,areaId,areaKind,
   status:"open",dueOn:null,...(areaKind==="shared"?{assignedToMe:false}:{})}});
@@ -273,7 +273,7 @@ test("wiring: My Plan follows the global scope and hides its own filter only in 
   assert.doesNotMatch(read("app/target-staging/my-plan/preview/page.tsx"),/areaFilter/);
 });
 
-const projectRow=(id,areaKind="private")=>({id,title:"P "+id,areaId:areaKind+"-a",areaKind});
+const projectRow=(id,areaKind="private")=>({id,title:"P "+id,areaId:areaKind+"-a",areaKind,status:"open",writable:true});
 const noteRow=(id,areaKind="private")=>({id,title:"N "+id,projectId:null,areaId:areaKind+"-a",areaKind,revision:1});
 
 test("endpoint mapping: Projects -> project-index/global, Notes -> note-index/global, per scope",async()=>{

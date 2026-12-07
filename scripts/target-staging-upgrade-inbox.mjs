@@ -4,6 +4,7 @@ import path from "node:path";
 import { inspectIsolatedTargetStore } from "../lib/target-store-preflight.ts";
 import { TARGET_STORE_SCHEMA_VERSION } from "../lib/target-store-bootstrap.ts";
 import { upgradeTargetStagingInboxV26 } from "../lib/target-inbox-schema-upgrade.ts";
+import { upgradeTargetStagingProjectStatusV27 } from "../lib/target-project-status-schema-upgrade.ts";
 
 const usage=[
   "usage: target-staging-upgrade-inbox.mjs --check|--apply",
@@ -29,15 +30,20 @@ try {
     const store={stagingDirectory:directory,expectedRestoreGeneration:generation};
     if(mode[0]==="--check"){
       // No writer, DDL, journal append or writable SQLite handle.
-      // Check means *ready/current v27*, not merely "safe to upgrade from v26".
-      // Older canonical versions remain acceptable to the separate explicit --apply.
+      // Check means *ready/current target schema* (TARGET_STORE_SCHEMA_VERSION, v28),
+      // not merely "safe to upgrade from v26/v27". Older canonical versions remain
+      // acceptable to the separate explicit --apply.
       const check=inspectIsolatedTargetStore({...store,mode:"r2-model",
         requiredSchemaVersion:TARGET_STORE_SCHEMA_VERSION});
       process.stdout.write(JSON.stringify({ok:check.ok,mode:"check",
         schemaVersionRequired:TARGET_STORE_SCHEMA_VERSION,issues:check.issues})+"\n");
       process.exitCode=check.ok?0:1;
     } else {
-      const result=upgradeTargetStagingInboxV26(store);
+      // Chain v26 -> v27 -> v28; each step is idempotent and individually pinned.
+      const first=upgradeTargetStagingInboxV26(store);
+      const second=first.ok?upgradeTargetStagingProjectStatusV27(store):first;
+      const result=!second.ok?second:{ok:true,
+        status:first.status==="upgraded"||second.status==="upgraded"?"upgraded":"already_current"};
       process.stdout.write(JSON.stringify(result)+"\n");
       process.exitCode=result.ok?0:result.reason==="confirm_untrusted"?2:1;
     }

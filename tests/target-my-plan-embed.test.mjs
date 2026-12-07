@@ -121,7 +121,7 @@ test("flag off: the root loads the target screen lazily and only for target mode
   // The plan switches only in the v1 shell's "Můj plán" entry (view Today); decided by a pure helper (lib/target-shell-views.ts).
   assert.match(rootSource,/const \{ scopeList, targetPlan, active: activeTargetView \} = activeTargetViewFor\(\{ \.\.\.shellInput, view, planActive, personalV1:shellNavigation\.personalV1 \}\)/);
   assert.match(read("lib/target-shell-views.ts"),/const targetPlan=input\.myPlan&&input\.v1Shell&&input\.planActive&&input\.view==="Today"/);
-  assert.match(rootSource,/targetPlan && targetMyPlan\s*\n\s*\? <TargetMyPlan gates=\{targetMyPlan\} language=\{language\} scopeDriven=\{scopesOn\} taskDetail=\{detailGates\.task\} titleAccentHost=\{planAccentHost\} \/>/);
+  assert.match(rootSource,/targetPlan && targetMyPlan\s*\n\s*\? <TargetMyPlan gates=\{targetMyPlan\} planningRead=\{Boolean\(targetPlanning\?\.deferLoad\)\} calendarFeed=\{\{fresh:app\.calendarFresh,sourceCount:app\.calendarSources\.length,events:app\.calendarEvents\}\} language=\{language\} scopeDriven=\{scopesOn\} taskDetail=\{detailGates\.task\} titleAccentHost=\{planAccentHost\} \/>/);
   assert.match(rootSource,/: scopeList\s*\n\s*\? <TargetScopeLists key=\{scopeList==="note"\?scopeList\+":"\+noteListRevision:scopeList\}/);
   assert.match(rootSource,/detail=\{scopeList === "project" \? detailGates\.project : detailGates\.note\}/);
   assert.match(rootSource,/createProject=\{Boolean\(targetCreates\?\.projects&&scopeList==="project"\)\}/);

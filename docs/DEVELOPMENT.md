@@ -145,6 +145,12 @@ pnpm exec playwright test e2e/target-push-delivery.spec.ts --grep-invert 'F-1:' 
 pnpm exec playwright test e2e/target-push-delivery.spec.ts --grep 'F-1:' --project=desktop --output=test-results/f1-planning
 ```
 
+**#529 quick completion and When popover targeted browser acceptance:** one Playwright invocation in the personal acceptance environment (`LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true`, personal-v1 profile, `E2E_SKIP_BUILD=1` after one `pnpm build` with `NEXT_PUBLIC_LUMI_DESIGN_V1_PREVIEW=1`; the step in `.github/workflows/r3-personal-acceptance-browser.yml` is the reference). It covers D1 to D5 at 390 and 1280 px (including the touch-device swipe) and pixel contrast plus screenshots of the popover and the project circle in Night and Light. It seeds its own rows directly in the isolated store and never touches production state:
+
+```sh
+pnpm exec playwright test e2e/target-personal-defer-complete.spec.ts --project=desktop --output=test-results/defer-complete
+```
+
 Do not run the entire file in a single invocation: F-1 and E-2 advance the shared fixed server clock across multiple days, together exceeding the seven-day owner-session lifetime. The split preserves both the real session boundary and full coverage without extending authentication or weakening assertions.
 
 **Production deployment entrypoint:** After confirming the successful exact-SHA release E2E gate, use [deployment/DEPLOY.md](../deployment/DEPLOY.md) to run the **reviewed target commit's** `deployment/deploy-safe.sh` through the pinned-SHA launcher. Do not invoke the existing on-disk `/opt/ai-executive/deployment/deploy-safe.sh`: its older contents may omit a first-rollout initialization (including the owner-session revocation cutoff), even though it later fast-forwards the checkout.

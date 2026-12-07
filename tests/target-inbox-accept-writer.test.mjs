@@ -495,3 +495,56 @@ test("C-3b P1: rejected task ID with trailing space never poisons metadata",()=>
   assert.deepEqual(inspectIsolatedTargetStore({...fx.store,mode:"r2-model"}),
     {ok:true,mode:"r2-model",issues:[]});
 });
+
+test("v28: dating a Someday task clears Someday, a completed target project reopens, Undo restores Someday",t=>{
+  t.mock.method(Date,"now",()=>Date.parse("2026-11-27T23:30:00Z"));
+  const fx=fixture();
+  fx.db.prepare("UPDATE personal_notification_settings SET time_zone=? WHERE user_id=?").run("UTC","alice");
+  fx.db.prepare("UPDATE tasks SET title='Připravit rekonstrukce dnes' WHERE id='captured'").run();
+  fx.db.prepare("DELETE FROM personal_task_plans WHERE user_id='alice' AND task_id='captured'").run();
+  fx.db.prepare("INSERT INTO personal_task_someday(user_id,task_id) VALUES('alice','captured')").run();
+  fx.db.prepare("UPDATE projects SET status='completed',completed_at_ms=5 WHERE id='renovation'").run();
+  const epoch=()=>fx.db.prepare("SELECT revision FROM personal_plan_epochs WHERE user_id='alice'").get().revision;
+  const somedayRows=()=>fx.db.prepare("SELECT COUNT(*) AS n FROM personal_task_someday WHERE task_id='captured'").get().n;
+  const projectStatus=()=>fx.db.prepare("SELECT status FROM projects WHERE id='renovation'").get().status;
+  const epoch0=epoch();
+  const cmd=prepare(fx,{today:true});
+  assert.deepEqual(fx.authority.changeInboxSuggestedAction(fx.token,{
+    mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash,
+  }),{ok:true,projectReopened:true},"the reopen is reported, never silent (#533 P2-9)");
+  assert.deepEqual(fx.authority.changeInboxSuggestedAction(fx.token,{
+    mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash,
+  }),{ok:true,replayed:true,projectReopened:true},"a replay reports the same reopen");
+  assert.equal(somedayRows(),0,"a dated task is no longer Someday");
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM personal_task_plans WHERE task_id='captured'").get().n,1);
+  assert.equal(projectStatus(),"open","moving a task into a completed project reopens it atomically");
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM project_status_receipts WHERE action='auto_reopen'").get().n,1);
+  assert.equal(epoch(),epoch0+2);
+  const accepted=row(fx);
+  const plan=fx.db.prepare("SELECT revision FROM personal_task_plans WHERE user_id='alice' AND task_id='captured'").get();
+  assert.deepEqual(fx.authority.changeInboxSuggestedAction(fx.token,{mode:"undo",command:{
+    commandId:randomUUID(),undoOfCommandId:cmd.commandId,taskId:"captured",
+    restoreGeneration:fx.stage.restoreGeneration,expectedTaskRevision:accepted.revision,
+    expectedTriageRevision:accepted.triageRevision,expectedPrivateEpoch:epoch(),
+    expectedPlanRevision:plan.revision},sessionTokenHash:fx.sessionHash}),{ok:true});
+  assert.equal(somedayRows(),1,"Undo restores Someday");
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM personal_task_plans WHERE task_id='captured'").get().n,0);
+  assert.equal(projectStatus(),"open","the project stays open after Undo");
+  assert.equal(epoch(),epoch0+4);
+  assert.deepEqual(inspectIsolatedTargetStore({...fx.store,mode:"r2-model"}),{ok:true,mode:"r2-model",issues:[]});
+});
+
+test("#533: Accept into an OPEN project reports no reopen, neither originally nor on replay",t=>{
+  t.mock.method(Date,"now",()=>Date.parse("2026-11-27T23:30:00Z"));
+  const fx=fixture();
+  fx.db.prepare("UPDATE personal_notification_settings SET time_zone=? WHERE user_id=?").run("UTC","alice");
+  fx.db.prepare("UPDATE tasks SET title='Připravit rekonstrukce dnes' WHERE id='captured'").run();
+  assert.equal(fx.db.prepare("SELECT status FROM projects WHERE id='renovation'").get().status,"open");
+  const cmd=prepare(fx,{today:true});
+  const accept=()=>fx.authority.changeInboxSuggestedAction(fx.token,{
+    mode:"accept",command:cmd,key:fx.key,sessionTokenHash:fx.sessionHash});
+  assert.deepEqual(accept(),{ok:true});
+  assert.deepEqual(accept(),{ok:true,replayed:true},"a replay of an Accept into an open project has no projectReopened");
+  assert.equal(fx.db.prepare("SELECT COUNT(*) AS n FROM project_status_receipts WHERE action='auto_reopen'").get().n,0);
+  assert.equal(fx.db.prepare("SELECT status FROM projects WHERE id='renovation'").get().status,"open");
+});

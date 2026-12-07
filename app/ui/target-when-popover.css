@@ -1,0 +1,106 @@
+/* #529: scoped styles of the When popover and row actions. Uses V2 tokens only (Night + Light). */
+.targetWhen{z-index:60;box-sizing:border-box;display:grid;gap:10px;padding:12px;border-radius:14px;
+  background:linear-gradient(var(--surface-raised),var(--surface-raised)),var(--app-bg);background-color:var(--app-bg);color:var(--text);border:1px solid var(--line-strong);
+  box-shadow:0 12px 32px rgba(0,0,0,.35);font-family:var(--font-sans,inherit);max-height:calc(100dvh - 16px);overflow:auto}
+.targetWhen{line-height:20px}
+.targetWhen button{font:inherit;line-height:20px;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;cursor:pointer;
+  border:1px solid var(--control-border);background:var(--surface)}
+.targetWhen button:disabled{opacity:.55;cursor:default}
+.targetWhen button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+/* Day cells sit 2px apart: keep their ring inside the cell so it never touches a neighbour's (dashed) border. */
+.targetWhen .targetWhenDay:focus-visible{outline-offset:-4px}
+.targetWhenHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.targetWhenMonth{flex:1 1 100%;font-size:16px;text-transform:capitalize}
+.targetWhenNav{flex:1 1 0}
+.targetWhenGrid{display:grid;gap:2px}
+.targetWhenWeekdays,.targetWhenRow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.targetWhenWeekdays span{line-height:16px;font-size:12px;text-align:center;color:var(--muted);text-transform:uppercase}
+.targetWhenRow [role=gridcell]{display:contents}
+.targetWhen .targetWhenDay{position:relative;display:grid;place-items:center;align-content:center;gap:0;min-height:44px;padding:2px;
+  background:transparent;border:1px solid transparent}
+.targetWhen .targetWhenDay:hover:not(:disabled){background:var(--hover);border-color:var(--line-strong)}
+.targetWhenNum{font-size:15px;font-weight:600;line-height:16px}
+.targetWhenGlyphs{font-size:11px;line-height:12px;min-height:12px;color:var(--muted)}
+.targetWhen .targetWhenDay[data-past=true]{color:var(--muted)}
+.targetWhen .targetWhenDay[data-selected=true]{background:var(--accent-soft);color:var(--on-accent-soft);border:2px solid var(--accent)}
+.targetWhen .targetWhenDay[data-after-due=true]{border-style:dashed;border-color:var(--warning)}
+.targetWhen .targetWhenDay[data-lumi=true]{border:2px solid var(--proposal);background:var(--accent-soft);color:var(--on-accent-soft)}
+.targetWhen .targetWhenDay[aria-current=date] .targetWhenNum{text-decoration:underline;text-underline-offset:3px}
+.targetWhenLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:12px;line-height:16px;color:var(--muted)}
+.targetWhenOverdue,.targetWhenLumi{display:grid;gap:6px;padding:10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-subtle)}
+.targetWhenLumi{border:1px dashed var(--proposal)}
+.targetWhenOverdue p,.targetWhenLumi p,.targetWhenDeadline{margin:0;font-size:14px;line-height:20px}
+.targetWhenRowActions,.targetWhenFooter{display:flex;flex-wrap:wrap;gap:8px}
+.targetWhenFooter .targetWhenClose{margin-left:auto}
+@media (max-width:700px){
+  .targetWhen{position:fixed;left:0;right:0;bottom:0;width:auto;border-radius:16px 16px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+}
+
+/* Row actions: the hover/focus calendar trigger and the always-reachable schedule button. */
+.targetRowWhen{position:relative;flex:0 0 auto;margin-left:auto}
+.targetWhenTrigger{flex:0 0 auto;display:inline-grid;place-items:center;min-width:44px;min-height:44px;padding:0;border-radius:10px;
+  border:1px solid transparent;background:transparent;color:var(--muted);cursor:pointer;opacity:0;font:inherit}
+.targetWhenTrigger svg{width:20px;height:20px}
+li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigger:focus-visible,
+.targetWhenTrigger[aria-expanded=true]{opacity:1}
+@media (hover:none){.targetWhenTrigger{opacity:1}}
+.targetWhenTrigger:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetWhenTrigger:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
+.targetRowSwipe{touch-action:pan-y}
+.targetUndoToast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:70;
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:min(560px,calc(100vw - 32px));box-sizing:border-box;justify-content:space-between;padding:10px 14px;border-radius:12px;
+  background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+/* The message takes the remaining width; when the buttons do not fit beside it they wrap as one group
+ * onto their own line beneath it (#533: never a narrow multi-line message column at 390px). */
+.targetUndoToast>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.targetUndoToastActions{display:flex;flex:0 0 auto;gap:8px;margin-left:auto;max-width:100%}
+.targetUndoToast button{flex:0 0 auto;white-space:nowrap;font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetUndoToast button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetUndoToast button[aria-disabled=true]{opacity:.6;cursor:progress}
+/* Phone: the bottom nav and the capture FAB (82px + 52px) sit below; the toast stays above both. */
+@media (max-width:700px){.targetUndoToast{bottom:calc(146px + env(safe-area-inset-bottom))}}
+
+/* Completed state (task = square): muted fill with a check; the row lingers briefly beside the Undo toast. */
+.stagingMyPlanSquare.stagingMyPlanDone{display:grid;place-items:center;width:20px;height:20px;font-size:14px;line-height:1;
+  background:var(--v1-completed-fill,#B3AAD2);border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33);font-weight:700}
+li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decoration:line-through}
+.stagingMyPlanMutation[data-toast=true]{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));
+  z-index:70;width:min(560px,calc(100vw - 32px));box-sizing:border-box;margin:0;display:flex;flex-wrap:wrap;align-items:center;
+  justify-content:space-between;gap:10px;padding:10px 14px;border-radius:12px;
+  background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35)}
+/* #533: same width as the project toast, so "Vrátit osobní plán (Undo)" stays on one line on phones. */
+.stagingMyPlanMutation[data-toast=true]>span{flex:1 1 12em;min-width:0}
+.stagingMyPlanMutation[data-toast=true] button{flex:0 0 auto;white-space:nowrap;font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;
+  border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.stagingMyPlanMutation[data-toast=true] button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+@media (max-width:700px){.stagingMyPlanMutation[data-toast=true]{bottom:calc(146px + env(safe-area-inset-bottom))}}
+.targetSomedayGroup{display:grid;gap:8px}
+.targetSomedayGroup>h2{margin:0;font-size:20px;font-weight:600}
+.targetSomedayGroup>h2>button{font:inherit;color:inherit;min-height:44px;padding:6px 10px;border:1px solid var(--line-strong);
+  border-radius:10px;background:var(--surface-subtle);cursor:pointer;display:inline-flex;align-items:center;gap:10px}
+.targetSomedayGroup>h2>button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetSomedayHint{font-size:13px;font-weight:400;color:var(--muted)}
+
+/* Project circle (project = circle) and its choice dialog. */
+.targetProjectCircle{flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;
+  background:transparent;color:var(--v1-neutral-stroke,var(--control-border));cursor:pointer}
+/* Beats the generic `.targetScopeList button` box (border, surface, padding): the circle is never a bordered box. */
+.targetScopeList .targetProjectCircle{border:0;background:transparent;padding:0}
+.targetProjectCircle:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetProjectCircleShape{display:grid;place-items:center;box-sizing:border-box;width:22px;height:22px;border-radius:50%;
+  border:2px solid currentColor;font-size:14px;line-height:1;font-weight:700}
+.targetProjectCircle[data-completed=true] .targetProjectCircleShape{background:var(--v1-completed-fill,#B3AAD2);
+  border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33)}
+/* #533 P2: error + retry sit on their own full-width line under circle + title, indented to the title. */
+.targetProjectFeedback{flex:1 0 100%;box-sizing:border-box;min-width:0;display:flex;flex-wrap:wrap;align-items:center;
+  gap:6px 12px;padding:0 12px 8px 56px}
+.targetProjectError{flex:1 1 12em;min-width:0;font-size:14px;font-weight:500;color:var(--danger)}
+.targetProjectRetry{font:inherit;font-size:15px;font-weight:600;flex:none;white-space:nowrap;max-width:100%;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetProjectRetry:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetProjectDialogBackdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:var(--overlay);padding:16px}
+.targetProjectDialog{box-sizing:border-box;width:min(100%,420px);display:grid;gap:12px;padding:18px;border-radius:14px;
+  background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong)}
+.targetProjectDialog h2{margin:0;font-size:18px}.targetProjectDialog p{margin:0}
+.targetProjectDialog button{font:inherit;color:inherit;min-height:44px;padding:6px 14px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+.targetProjectDialog button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
+.targetScopeRow[data-project-status=completed] .targetScopeRowButton{color:var(--v1-completed-text,#B3AAD2);text-decoration:line-through}

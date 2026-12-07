@@ -1,4 +1,5 @@
 "use client";
+import {PlanningReadContext,ProjectCompleteContext} from "./target-planning-context";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { TargetSidebarContext } from "./target-sidebar-context";
@@ -65,7 +66,7 @@ export type TargetEditsProps = TargetUiEdits;
 export type TargetCreatesProps = { projects:boolean; projectTasks:boolean };
 export type TargetMyPlanProps = { enabled: boolean; statusWrite: boolean; whenWrite: boolean };
 
-export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = false, targetInboxRead = false, targetInboxC3b = false, targetMyPlan, targetScopes, targetDetails, targetEdits, targetCreates, targetNoteEdit = false, targetProjectEdit = false, targetPrivateNoteAreas = false, targetPrivateNoteCreate = false, targetPrivateTaskCreate = false, targetSearch = false, humanWikiSourceStatusEnabled = false }: { targetHomeSummary?:boolean; targetHomeAttention?:boolean; targetInboxRead?:boolean; targetInboxC3b?:boolean; targetMyPlan?: TargetMyPlanProps; targetScopes?: TargetScopesProps; targetDetails?: TargetDetailsProps; targetEdits?: TargetEditsProps; targetCreates?: TargetCreatesProps; targetNoteEdit?: boolean; targetProjectEdit?: boolean; targetPrivateNoteAreas?: boolean; targetPrivateNoteCreate?: boolean; targetPrivateTaskCreate?: boolean; targetSearch?: boolean; humanWikiSourceStatusEnabled?: boolean } = {}) {
+export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = false, targetInboxRead = false, targetInboxC3b = false, targetMyPlan, targetScopes, targetDetails, targetEdits, targetCreates, targetNoteEdit = false, targetProjectEdit = false, targetPrivateNoteAreas = false, targetPrivateNoteCreate = false, targetPrivateTaskCreate = false, targetSearch = false, humanWikiSourceStatusEnabled = false, targetPlanning }: { targetPlanning?: { deferLoad: boolean; projectComplete: boolean }; targetHomeSummary?:boolean; targetHomeAttention?:boolean; targetInboxRead?:boolean; targetInboxC3b?:boolean; targetMyPlan?: TargetMyPlanProps; targetScopes?: TargetScopesProps; targetDetails?: TargetDetailsProps; targetEdits?: TargetEditsProps; targetCreates?: TargetCreatesProps; targetNoteEdit?: boolean; targetProjectEdit?: boolean; targetPrivateNoteAreas?: boolean; targetPrivateNoteCreate?: boolean; targetPrivateTaskCreate?: boolean; targetSearch?: boolean; humanWikiSourceStatusEnabled?: boolean } = {}) {
   // Owner decision 2026-11-09: with target scopes on, the single global scope governs the
   // sidebar projects, the inspector and quick capture (see docs/R3-FE-04A-DETAILS.md).
   const scopesOn = Boolean(targetScopes?.enabled);
@@ -368,7 +369,9 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
                   suggestionsEnabled={targetInboxC3b} />}
           </>}
           {targetOverview && <TargetOverview kind={view==="Home"?"home":"upcoming"}
-            language={language} taskDetail={detailGates.task} attentionEnabled={targetHomeAttention} />}
+            language={language} taskDetail={detailGates.task} attentionEnabled={targetHomeAttention}
+            whenWrite={Boolean(targetMyPlan?.whenWrite)} planningRead={Boolean(targetPlanning?.deferLoad)}
+            calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} />}
           {view === "Today" && !targetPlan && <TodayTop app={app} />}
           {view==="Search" && targetSearch
             ? <TargetMainTitleSearch query={app.query} language={language} details={detailGates} detailViews={targetViews} />
@@ -377,11 +380,11 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           <AgentsView app={app} />
           <SettingsView app={app} />
           {targetPlan && targetMyPlan
-            ? <TargetMyPlan gates={targetMyPlan} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} titleAccentHost={planAccentHost} />
+            ? <TargetMyPlan gates={targetMyPlan} planningRead={Boolean(targetPlanning?.deferLoad)} calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} titleAccentHost={planAccentHost} />
             : scopeList
               ? <TargetScopeLists key={scopeList==="note"?scopeList+":"+noteListRevision:scopeList} kind={scopeList} language={language}
                 detail={scopeList === "project" ? detailGates.project : detailGates.note}
-                createProject={Boolean(targetCreates?.projects&&scopeList==="project")} />
+                createProject={Boolean(targetCreates?.projects&&scopeList==="project")} projectComplete={Boolean(targetPlanning?.projectComplete)} />
               : !targetOverview && !targetInboxActive && legacySearchSurfaces.entityList
                 ? <EntityList app={app} />
                 : null}
@@ -400,7 +403,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           :<TargetPrivateNoteAreaChooser language={language} createEnabled={targetPrivateNoteCreate}
             onClose={closeAreaChooser} onCreated={createdPrivateNote}/>)}
       {!(scopesOn && targetView) && <DetailPanel app={app} />}
-      {detailPanel && <TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} />}
+      {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><ProjectCompleteContext.Provider value={Boolean(targetPlanning?.projectComplete)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} /></ProjectCompleteContext.Provider></PlanningReadContext.Provider>}
       <AssistantPanel app={app} />
       <DeferPopover app={app} />
       <ConfirmDialog app={app} />

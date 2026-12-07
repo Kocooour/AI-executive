@@ -89,3 +89,7 @@ obsah receipt.
 Výchozí stav je vypnuto; žádné produkční přepnutí, UI, migrace
 nebo napojení na legacy databázi. Browser E2E zůstává samostatnou
 bránou před produkčním releasem.
+
+## Dodatek v28 (#529): osobní stav Někdy
+
+Příkaz zůstává osmipolový; volitelné deváté pole `someday: true` (jen s `whenOn: null`) nastaví samostatný osobní stav Někdy v tabulce `personal_task_someday`. Stavy „bez Kdy“, „konkrétní den“ a „Někdy“ jsou odlišné a vzájemně se vylučují; přechod den ↔ Někdy jsou dvě změny řádků v jedné transakci a zvyšují osobní epochu o dva. `expectedPlanRevision` je revize řádku toho stavu, který existuje. Náhled (GET) vrací navíc `someday`. Someday se nikdy neukládá jako datum a nemění `dueOn`.

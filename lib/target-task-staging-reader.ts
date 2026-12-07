@@ -19,7 +19,9 @@ import {readPrivateStructureCreateStatus,readPrivateStructureCreateRecovery,
 import { readPrivateTaskCreateStatus,readPrivateTaskCreateRecovery,
   type PrivateTaskCreateCommand,type PrivateTaskCreateStatus,
   type PrivateTaskCreateRecovery } from "./target-private-task-create-writer";
-import { TARGET_STORE_FILENAME, TARGET_STORE_SCHEMA_VERSION, TARGET_STORE_PREVIOUS_SCHEMA_VERSION, verifyExistingTargetStagingPath } from "./target-store-bootstrap";
+import { readAuthorizedDeferLoad, readAuthorizedSomedayTasks, type DeferLoad, type SomedayTask } from "./target-defer-load-read-model";
+import { readProjectStatusPreview, type ProjectStatusPreview } from "./target-project-status-core";
+import { TARGET_STORE_FILENAME, hasTargetInboxSchema, isSupportedTargetSchemaVersion, TARGET_STORE_LEGACY_SCHEMA_VERSION, verifyExistingTargetStagingPath } from "./target-store-bootstrap";
 import { inspectIsolatedTargetStore } from "./target-store-preflight";
 import { checkTargetStagingJournal, warmTargetStagingJournal } from "./target-staging-anchor-journal";
 import { withPinnedTargetSnapshot } from "./target-store-read-snapshot";
@@ -599,7 +601,7 @@ export function readPreflightedTargetInboxPage(
       if(!preflight(db))return null;
       const v=(db.prepare("SELECT value FROM metadata WHERE key='schema_version'")
         .get() as {value:string}|undefined)?.value;
-      if(v!==String(TARGET_STORE_SCHEMA_VERSION))return null;
+      if(!hasTargetInboxSchema(v))return null;
       const actorUserId=verifiedActor(db,access);
       if(!actorUserId)return null;
       return readAuthorizedTargetInboxPage(db,{actorUserId,...request});
@@ -661,6 +663,39 @@ export function readPreflightedMyPlanTwoDayTaskPage(
 
 /** Actor-bound private plan preview. One pinned snapshot contains the task
  * policy witness, private epoch, per-item revision and existing value. */
+/** v28: per-day planning load for the When popover (counts only). */
+export function readPreflightedDeferLoad(
+  store:TargetStagingReadStore,access:TargetStagingReadCredential,taskId:string,evaluationDate:string,
+):DeferLoad|null{
+  return withPreflightedStore(store,()=>null,(db,preflight)=>
+    inReadSnapshot(db,()=>{
+      if(!preflight(db))return null;
+      const actor=verifiedActor(db,access);
+      return actor?readAuthorizedDeferLoad(db,actor,taskId,evaluationDate,store.expectedRestoreGeneration):null;
+    },()=>null));
+}
+/** v28: the actor's own Someday tasks. */
+export function readPreflightedSomedayTasks(
+  store:TargetStagingReadStore,access:TargetStagingReadCredential,
+):{tasks:SomedayTask[];hasMore:boolean}|null{
+  return withPreflightedStore(store,()=>null,(db,preflight)=>
+    inReadSnapshot(db,()=>{
+      if(!preflight(db))return null;
+      const actor=verifiedActor(db,access);
+      return actor?readAuthorizedSomedayTasks(db,actor):null;
+    },()=>null));
+}
+/** v28: actor-scoped project completion CAS preview on one pinned, preflighted snapshot. */
+export function readPreflightedProjectStatusPreview(
+  store:TargetStagingReadStore,access:TargetStagingReadCredential,projectId:string,
+):ProjectStatusPreview|null{
+  return withPreflightedStore(store,()=>null,(db,preflight)=>
+    inReadSnapshot(db,()=>{
+      if(!preflight(db))return null;
+      const actor=verifiedActor(db,access);
+      return actor?readProjectStatusPreview(db,actor,projectId):null;
+    },()=>null));
+}
 export function readPreflightedPersonalWhenCommandPreview(
   store:TargetStagingReadStore,access:TargetStagingReadCredential,taskId:string,
 ):PersonalWhenCommandPreview|null {
@@ -1419,7 +1454,7 @@ export function readPreflightedProjectTitlePreview(
       if (!preflight(db)) return null;
       const actorUserId = verifiedActor(db, access);
       const version = db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as {value:string} | undefined;
-      if (!actorUserId || (version?.value !== String(TARGET_STORE_SCHEMA_VERSION) && version?.value !== String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION))) return null;
+      if (!actorUserId || (!isSupportedTargetSchemaVersion(version?.value) || version?.value === String(TARGET_STORE_LEGACY_SCHEMA_VERSION))) return null;
       return readAuthorizedProjectTasksPage(db, { actorUserId, projectId, limit:1, offset:0,
         restoreGeneration:store.expectedRestoreGeneration });
     }, () => null));

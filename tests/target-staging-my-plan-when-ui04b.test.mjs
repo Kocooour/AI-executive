@@ -25,7 +25,7 @@ const previousWhenOn="2026-11-06";
 const confirmed={command,previousWhenOn};
 const snapshot={
   expectedRevision:"b".repeat(64),expectedPrivateEpoch:4,
-  expectedPlanRevision:0,whenOn:command.whenOn,
+  expectedPlanRevision:0,whenOn:command.whenOn,someday:false,
   writeAreaId:command.writeAreaId,
   restoreGeneration:command.restoreGeneration,
 };
@@ -67,21 +67,18 @@ test("UI-04b: human-readable 44px actions are gated per task/Area",()=>{
   const ui=source("app/ui/target-staging-my-plan-preview.tsx");
   const css=source("app/target-staging/my-plan/preview/preview.css");
   assert.match(ui,/whenWriteEnabled=false/);
-  assert.match(ui,/\{canWhen&&<div className="stagingMyPlanWhenControls"/);
-  assert.match(ui,/myPlanWhenTarget\(date,choice\)/);
-  assert.match(ui,/task\.whenOn!==target/);
-  assert.match(ui,/onClick=\{\(\)=>onWhen\(task,target\)\}/);
-  assert.match(ui,/copy\.whenTodayAria\(task\.title\)/);
-  assert.match(ui,/copy\.whenTomorrowAria\(task\.title\)/);
-  assert.match(copySource(),/Naplánovat osobně na dnešek: /);
-  assert.match(copySource(),/Naplánovat osobně na zítřek: /);
-  assert.match(ui,/canWhen=\{canWhen\}/);
+  // #529: the inline Dnes/Zítra buttons and the raw date input are replaced by the When popover
+  // opened from a 44px row trigger; every choice is an explicit absolute day (never relative).
+  assert.match(ui,/canWhenDate&&!hideWhenAction&&[\s\S]*?<TargetWhenAction/);
+  assert.match(ui,/<TargetWhenAction language=\{language\} taskId=\{task\.taskId\} title=\{task\.title\}/);
   assert.match(ui,/canWhenDate=\{canWhenDate\}/);
   assert.match(ui,/const canWhenDate=whenWriteEnabled&&!anyPending&&date!==null/);
-  assert.match(ui,/onChange=\{target=>onWhen\(task,target,true\)\}/);
-  assert.match(ui,/actionContext=\{task.title\}/);
-  assert.match(ui,/deadlineWarning=\{\{dueOn:task.dueOn/);
-  assert.match(css,/stagingMyPlanWhenControls button\s*\{[\s\S]*?min-height:44px/);
+  assert.match(ui,/void changeWhen\(task,choice\.whenOn,false,true\)/);
+  assert.match(ui,/dueOn=\{task\.dueOn\}/);
+  assert.match(source("app/ui/target-when-popover.tsx"),/overdueTitle/);
+  assert.match(source("app/ui/target-row-actions.tsx"),/aria-label=\{label\?label\+": "\+title:copy\.trigger\(title\)\}/);
+  assert.match(source("lib/target-when-popover-copy.ts"),/trigger:t=>"Naplánovat: "\+t/);
+  assert.match(source("app/ui/target-when-popover.css"),/\.targetWhenTrigger\{[^}]*min-width:44px;min-height:44px/);
 });
 
 test("UI-04b: synchronous cross-family lock and no stale visible rows during uncertain write",()=>{
@@ -91,8 +88,7 @@ test("UI-04b: synchronous cross-family lock and no stale visible rows during unc
   assert.match(ui,/if\(!statusWriteEnabled\|\|statusOperation\.current\|\|whenOperation\.current\|\|/);
   assert.match(ui,/whenAction\.kind==="uncertain"\|\|/);
   assert.match(ui,/const anyPending=actionPending\|\|whenPending/);
-  assert.match(ui,/const canWhen=whenWriteEnabled&&!anyPending&&/);
-  assert.match(ui,/followToday&&date!==null&&date===localMyPlanDate\(\)/);
+  assert.match(ui,/const canWhenDate=whenWriteEnabled&&!anyPending&&date!==null/);
   assert.match(ui,/const canComplete=statusWriteEnabled&&!anyPending/);
   assert.match(ui,/\{!anyPending&&<>/);
   assert.match(ui,/disabled=\{anyPending\}/);

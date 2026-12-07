@@ -46,7 +46,7 @@ Duhový přechod se nikdy nepoužívá jako výplň plochy ani tlačítka a v te
 - **C6 — jiskra ✦** smí označovat i logo Lumi a tlačítko Lumi Chat (mění [rozhodnutí 2026-11-05](2026-11-05-ui-revize-a-vertikalni-rez.md) bod 1). Návrh Lumi zůstává rozlišitelný přerušovanou fialovou plochou, textem „Návrh Lumi“ a „Posoudit“.
 
 - **Paleta světlého titulku potvrzena vlastníkem 3. 12. 2026:** `#0E7490 → #4F46E5 → #7C3AED → #C026D3`; minima kontrastu a měření celé délky přechodu zůstávají závazná.
-- **Rozpočet V2:** vlastník delegoval jeho navýšení dle odhadu; nový limit šest PR celkem včetně tohoto dokumentačního PR #522. [Matice požadavků a akceptace A1–C6](../proposals/2026-12-03-v2-prototype-acceptance.md) eviduje rozsah, otevřené podklady i rozdělení implementace. Všech 16 ID je doloženo přepisem revize prototypu; akceptace vyžaduje důkazy ke všem gate.
+- **Rozpočet V2:** vlastník delegoval jeho navýšení dle odhadu; nový limit šest PR celkem včetně tohoto dokumentačního PR #522. **Rozhodnutí vlastníka 4. 12. 2026 zvyšuje rozpočet na 7 PR celkem** o samostatný implementační PR [#529](https://github.com/Kocooour/AI-executive/issues/529) (rychlé dokončení a odložení ve stylu Things). [Matice požadavků a akceptace A1–C6](../proposals/2026-12-03-v2-prototype-acceptance.md) eviduje rozsah, otevřené podklady i rozdělení implementace. Všech 16 ID je doloženo přepisem revize prototypu; akceptace vyžaduje důkazy ke všem gate.
 
 ## Vzorové obrazovky
 
@@ -61,3 +61,25 @@ Můj plán (iPhone, výchozí), Domů / Denní brief, Kalendář (jeden den, bub
 ## Upřesnění rozsahu implementace — 4. 12. 2026
 
 Vlastník schválil oddělení funkčních změn od prvního vizuálního průchodu #524/#525. Zůstává schválený vizuální cíl i kontrastní limity; nemění se IA, ACL ani datový model. V #525 ověřit skutečně dostupné prvky, typografii 32/48 px a 26/42 px podle cílových tokenů, osm screenshotů, lokální statická písma offline a stávající bezpečný offline fallback. Dokončené položky ověřit na existujících autorizovaných obrazovkách v [#527](https://github.com/Kocooour/AI-executive/issues/527) (PR 3), skutečný Návrh Lumi v [#528](https://github.com/Kocooour/AI-executive/issues/528) (PR 5). Offline reload s autorizovanými daty je přesunut do samostatného architektonického milníku [#526](https://github.com/Kocooour/AI-executive/issues/526), nikoli označen za splněný; žádné nové cachování soukromých dat ani změna chování bez samostatného bezpečnostního rozhodnutí. Rozpočet šesti PR V2 se nemění.
+
+## Rychlé dokončení a odložení — #529 (PR 7 ze 7)
+
+Rozhodnutí vlastníka 4. 12. 2026: dokončení jedním klepnutím na čtverec (úkol) či kruh (projekt) s hlídaným Undo; **odložení mění jen Kdy, nikdy termín**; okno Kdy s mřížkou 5 týdnů (Dál/Zpět), volbami **Někdy**, **Odebrat Kdy** a **✦ Nejbližší vhodný termín** (nejvýše dvě akce); tah doprava na telefonu s povinnou alternativou bez gesta; **Odložit** u Pozornosti na Domů používá totéž okno. Rozpočet V2 je tím **7 PR celkem**.
+
+**Rozhodnutí vlastníka 6. 12. 2026 (explicitní výjimka z omezení „bez změny datového modelu“):**
+
+- **Someday („Někdy“)** je třetí trvalý osobní stav Kdy odlišný od „bez Kdy“, od konkrétního dne i od společného termínu `dueOn`. Aditivní změna cílového schématu v28: samostatná tabulka osobního stavu s vyloučením vůči dni, bez fiktivního data. Skupina „Někdy“ je sbalená, na konci Mého plánu, mimo Dnes/Nadcházející/Bez data a mimo počet v titulku.
+- **Dokončení projektu** se přidává do cílového modelu (stav a čas dokončení projektu, revize, autorizovaný zápis s ACL, CAS, idempotencí, receiptem a hlídaným Undo). Projekt bez otevřených úkolů se dokončí jedním klepnutím; s otevřenými úkoly volba „Dokončit i úkoly“ / „Zrušit“; „Dokončit i úkoly“ je jeden atomický zápis a Zpět vrací právě tyto úkoly. Přidání úkolu do dokončeného projektu projekt atomicky znovu otevře a UI to oznámí.
+- Obrazovky tohoto PR: Můj plán, detail úkolu, Pozornost na Domů a kruh v seznamu projektů; Dnes, Nadcházející a seznamy úkolů projektu přesouvá [#532](https://github.com/Kocooour/AI-executive/issues/532).
+- Migrace v27 → v28 je aditivní a ověřená na syntetických datech. **Rozhodnutí vlastníka 6. 12. 2026:** po sloučení #533 další deploy `main` s profilem `personal-v1` automaticky migruje produkční cílové úložiště na v28, stejně jako v27 (`deploy-safe.sh` → `scripts/target-staging-upgrade-inbox.mjs --apply`), bez samostatného příznaku. Deploy dál spouští jen vlastník po plné Browser E2E přesného SHA a ověřené záloze podle AGENTS.md; návrat ke staršímu kódu je možný jen schválenou obnovou `target/` z této zálohy. Nové příznaky patří do profilu `personal-v1` (aktivace nasazením).
+
+**Přijaté odchylky implementace PR 7 / #529 (koordinátor, 6. 12. 2026):**
+
+1. Someday přežije dokončení úkolu (řádek Někdy se při dokončení nemaže), takže Undo jej obnoví bez dalšího stavu; maže se jen při ztrátě práva plánovat úkol. Dny se řídí dosavadním pravidlem.
+2. Smazání či Undo úkolu přidaného do dokončeného projektu projekt znovu neuzavře; automatické znovuotevření se eviduje jen jako receipt `auto_reopen`.
+3. V detailu úkolu zůstává dosavadní Dnes/Zítra a pole data; přibylo tlačítko „Naplánovat“ s oknem Kdy (nenahrazuje je).
+4. (Neakceptováno, opraveno.) Pozornost na Domů má jediné ovládání odložení „Odložit“ (okno Kdy); starý výběr „Skrýt na čas“ je sekundární akce uvnitř okna, ne druhé tlačítko v řádku.
+5. Release guard HTTP zápisu stavu projektu znovu ověřuje identitu, ale nepoužívá linearizační guard oblasti jako úkolové zápisy; ochranu zajišťují CAS, receipt a ACL uvnitř transakce.
+6. Stav projektu nemá samostatnou receipt route; nejistý zápis klient bere jako nejistý, Undo používá serverový receipt.
+7. Kapacita při čerstvém kalendáři (`load+calendar`) je ověřena jen jednotkově; žádný prohlížečový test nepoužívá čerstvý zdroj kalendáře.
+8. „Druhá identita“ v e2e je naplněna přímo v databázi (bez druhého přihlášení); je prokázána na úrovni HTTP a jednotkových testů, nikoli skutečnou druhou relací.

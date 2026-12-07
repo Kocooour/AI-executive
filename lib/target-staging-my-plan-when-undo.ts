@@ -6,7 +6,9 @@ import {
   type MyPlanWhenCommand,type MyPlanWhenFailure,
 } from "./target-staging-my-plan-when-client";
 
-export type ConfirmedWhen={command:MyPlanWhenCommand;previousWhenOn:string|null};
+export type ConfirmedWhen={command:MyPlanWhenCommand;previousWhenOn:string|null;
+  /** v28: the state before the change was Someday (restored by Undo). */
+  previousSomeday?:boolean};
 export type WhenUndoPreparation=
   |{kind:"ready";command:MyPlanWhenCommand}
   |{kind:"retry";reason:MyPlanWhenFailure}
@@ -43,12 +45,14 @@ export async function prepareConfirmedWhenUndo(
   const prepared=await prepareMyPlanWhen({
     taskId:original.command.taskId,
     areaId:original.command.writeAreaId,
-    whenOn:original.previousWhenOn,signal,
+    whenOn:original.previousWhenOn,
+    ...(original.previousSomeday===true?{someday:true}:{}),signal,
   },fetchImpl);
   if(prepared.ok===false)
     return prepared.reason==="signed-out"?{kind:"signed-out"}:
       {kind:"retry",reason:prepared.reason};
-  if(prepared.previousWhenOn!==original.command.whenOn)
+  if(prepared.previousWhenOn!==original.command.whenOn||
+    prepared.previousSomeday!==(original.command.someday===true))
     return {kind:"retry",reason:"stale"};
   return {kind:"ready",command:prepared.command};
 }

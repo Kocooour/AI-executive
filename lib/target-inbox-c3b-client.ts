@@ -23,7 +23,9 @@ export type C3bUndo={
 };
 export type C3bReceipt={status:"committed"|"undone"|"not_recorded"|"cancelled"|"undo_cancelled";
   next:{expectedTaskRevision:number;expectedTriageRevision:number;
-    expectedPrivateEpoch:number;expectedPlanRevision:number|null}|null};
+    expectedPrivateEpoch:number;expectedPlanRevision:number|null}|null;
+  /** #533: committed Accept that reopened a completed project. */
+  projectReopened?:true};
 export type C3bFailure="signed-out"|"stale"|"disabled"|"unavailable"|"rate-limited";
 export type C3bResponse<T>={ok:true;value:T}|{ok:false;reason:C3bFailure};
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -109,13 +111,26 @@ const parseOK=(x:unknown):boolean|null=>object(x)&&x.ok===true&&
   (Object.keys(x).sort().join(",")==="ok"||
    Object.keys(x).sort().join(",")==="ok,replayed"&&x.replayed===true)
   ?true:null;
+export type C3bAcceptReply={projectReopened:boolean};
+/** Accept may additionally report that it reopened the completed target project. */
+export const parseC3bAcceptReply=(x:unknown):C3bAcceptReply|null=>{
+  if(!object(x)||x.ok!==true)return null;
+  const keys=Object.keys(x).sort().join(",");
+  if(keys==="ok"||keys==="ok,replayed"&&x.replayed===true)return {projectReopened:false};
+  if(x.projectReopened===true&&(keys==="ok,projectReopened"||keys==="ok,projectReopened,replayed"&&x.replayed===true))
+    return {projectReopened:true};
+  return null;
+};
 export const acceptC3b=(command:C3bAccept)=>
-  post("accept",{command},parseOK);
+  post("accept",{command},parseC3bAcceptReply);
 export const undoC3b=(command:C3bUndo)=>
   post("undo",{command},parseOK);
-const parseReceipt=(x:unknown):C3bReceipt|null=>{
+export const parseC3bReceipt=(x:unknown):C3bReceipt|null=>{
+  // #533: a committed Accept that reopened a completed project says so (only `true`).
+  const reopened=object(x)&&x.status==="committed"&&x.projectReopened===true&&
+    Object.keys(x).sort().join(",")==="next,ok,projectReopened,status";
   if(!object(x)||x.ok!==true||
-     Object.keys(x).sort().join(",")!=="next,ok,status"||
+     (!reopened&&Object.keys(x).sort().join(",")!=="next,ok,status")||
      !["committed","undone","not_recorded","cancelled","undo_cancelled"].includes(x.status as string))return null;
   if(x.next!==null){
     if(!object(x.next)||Object.keys(x.next).sort().join(",")!==
@@ -127,12 +142,12 @@ const parseReceipt=(x:unknown):C3bReceipt|null=>{
         !Number.isSafeInteger(x.next.expectedPlanRevision)))return null;
   }
   return {status:x.status as C3bReceipt["status"],
-    next:x.next as C3bReceipt["next"]};
+    next:x.next as C3bReceipt["next"],...(reopened?{projectReopened:true as const}:{})};
 };
 export const cancelC3b=(command:C3bReceiptQuery|C3bUndo)=>
-  post("cancel",{command},parseReceipt);
+  post("cancel",{command},parseC3bReceipt);
 export const receiptC3b=(command:C3bAccept|C3bReceiptQuery)=>
-  post("receipt",{command},parseReceipt);
+  post("receipt",{command},parseC3bReceipt);
 /** Consent never loads a cached response, and never calls another AI provider. */
 export type C3bCapacity={limit:number;used:number;reserved:number;
   remainingAccepts:number;warning:boolean};
