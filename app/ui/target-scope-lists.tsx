@@ -31,7 +31,7 @@ import {detailIdOk} from "../../lib/target-detail-route";
 import {queuedTargetFetch} from "../../lib/target-read-queue";
 import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import TargetPrivateStructureCreate from "./target-private-project-create";
-import {ProjectCompleteControl,useProjectCompletion} from "./target-project-complete";
+import {ProjectCompleteControl,ProjectCompleteFeedback,useProjectCompletion} from "./target-project-complete";
 
 // Shared one-at-a-time read queue: the server answers 503 beyond two concurrent reads.
 const readFetch=queuedTargetFetch();
@@ -264,10 +264,12 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       :groups.map(group=><ul key={group.areaId} className="targetScopeGroup"
         data-area-kind={group.areaKind}
         aria-label={group.areaKind==="private"?copy.groupPersonal:copy.groupShared}>
-        {group.items.map(entry=><li key={entry.item.id} className="targetScopeRow" data-project-status={kind==="project"?(entry.item as {status?:string}).status:undefined}>
-          {projectComplete&&kind==="project"&&(entry.item as {writable?:boolean}).writable===true&&
-            <ProjectCompleteControl {...completion.rowProps(entry.item.id,entry.item.title,
-              (entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open")}/>}
+        {group.items.map(entry=>{
+          const circle=projectComplete&&kind==="project"&&(entry.item as {writable?:boolean}).writable===true
+            ?completion.rowProps(entry.item.id,entry.item.title,
+              (entry.item as {status?:"open"|"completed"}).status==="completed"?"completed":"open"):null;
+          return <li key={entry.item.id} className="targetScopeRow" data-project-status={kind==="project"?(entry.item as {status?:string}).status:undefined}>
+          {circle&&<ProjectCompleteControl {...circle}/>}
           {detail&&detailIdOk(entry.item.id)
             ?<button type="button" className="targetScopeRowButton"
                 data-detail-row={detailRowKey(kind,entry.item.id)}
@@ -277,7 +279,8 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
                   :{kind:"note",id:entry.item.id,view:"Notes"},event.currentTarget)}>
                 {entry.item.title}</button>
             :entry.item.title}
-        </li>)}
+          {circle&&<ProjectCompleteFeedback {...circle}/>}
+        </li>;})}
       </ul>))}
     {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more}
       onClick={()=>{statusRef.current?.focus();void more();}}>

@@ -86,8 +86,11 @@ li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decor
   border:2px solid currentColor;font-size:14px;line-height:1;font-weight:700}
 .targetProjectCircle[data-completed=true] .targetProjectCircleShape{background:var(--v1-completed-fill,#B3AAD2);
   border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33)}
-.targetProjectError{font-size:14px;color:var(--danger)}
-.targetProjectRetry{font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
+/* #533 P2: error + retry sit on their own full-width line under circle + title, indented to the title. */
+.targetProjectFeedback{flex:1 0 100%;box-sizing:border-box;min-width:0;display:flex;flex-wrap:wrap;align-items:center;
+  gap:6px 12px;padding:0 12px 8px 56px}
+.targetProjectError{flex:1 1 12em;min-width:0;font-size:14px;font-weight:500;color:var(--danger)}
+.targetProjectRetry{font:inherit;font-size:15px;font-weight:600;flex:none;white-space:nowrap;max-width:100%;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
 .targetProjectRetry:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .targetProjectDialogBackdrop{position:fixed;inset:0;z-index:80;display:grid;place-items:center;background:var(--overlay);padding:16px}
 .targetProjectDialog{box-sizing:border-box;width:min(100%,420px);display:grid;gap:12px;padding:18px;border-radius:14px;

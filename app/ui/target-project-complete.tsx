@@ -236,26 +236,36 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
 }
 type RetryKind="complete"|"reopen"|"undo";
 
-/** The row's circle: purely presentational, all state comes from `useProjectCompletion`. */
-export function ProjectCompleteControl({projectId,title,status,language,busy,error,onClick,uncertain=false,onRetry,retryKind,retryLabel}:{
-  projectId:string;title:string;status:Status;language:WhenPopoverLanguage;busy:boolean;error?:string;
-  onClick:()=>void;uncertain?:boolean;onRetry?:()=>void;
+/** The row's circle: purely presentational, all state comes from `useProjectCompletion`. Its error and
+ * retry are rendered by `ProjectCompleteFeedback` after the row title. */
+export function ProjectCompleteControl({projectId,title,status,language,busy,onClick,retryKind}:{
+  projectId:string;title:string;status:Status;language:WhenPopoverLanguage;busy:boolean;onClick:()=>void;
   /** Set while an unconfirmed command is held: the click re-sends it, and the label says so. */
-  retryKind?:RetryKind;retryLabel?:string;
+  retryKind?:RetryKind;
 }){
   const copy=whenCopy(language);
-  return <>
-    <button type="button" className="targetProjectCircle" data-testid="target-project-circle"
+  return <button type="button" className="targetProjectCircle" data-testid="target-project-circle"
       data-project-circle={projectId}
       data-completed={status==="completed"?"true":undefined} disabled={busy}
       aria-label={retryKind?copy.retryProjectAction(retryKind,title)
         :status==="completed"?copy.reopenProject(title):copy.completeProject(title)}
       aria-pressed={status==="completed"} onClick={onClick}>
       <span className="targetProjectCircleShape" aria-hidden="true">{status==="completed"?"✓":""}</span>
-    </button>
+    </button>;
+}
+
+/** #533 P2: the row's error and retry, rendered AFTER the title on their own full-width line (never
+ * squeezed between the circle and the title). Takes the same props as `ProjectCompleteControl`. */
+export function ProjectCompleteFeedback({language,busy,error,uncertain=false,onRetry,retryLabel}:{
+  language:WhenPopoverLanguage;busy:boolean;error?:string;uncertain?:boolean;onRetry?:()=>void;retryLabel?:string;
+}){
+  const copy=whenCopy(language);
+  const retry=uncertain&&!!onRetry;
+  if(!error&&!retry)return null;
+  return <div className="targetProjectFeedback" data-testid="target-project-feedback">
     {error&&<span role="alert" className="targetProjectError" data-testid="target-project-error"
       data-uncertain={uncertain?"true":undefined}>{error}</span>}
-    {uncertain&&onRetry&&<button type="button" className="targetProjectRetry" data-testid="target-project-retry"
+    {retry&&<button type="button" className="targetProjectRetry" data-testid="target-project-retry"
       disabled={busy} onClick={onRetry}>{retryLabel??copy.projectRetry}</button>}
-  </>;
+  </div>;
 }

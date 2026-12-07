@@ -27,8 +27,11 @@
 .targetScopeGroup{list-style:none;margin:0;padding:6px;display:grid;gap:2px;border-radius:16px;
   background:#DCFCE7;color:#1a1a1a;}
 .targetScopeGroup[data-area-kind="shared"]{background:#DBEAFE;}
-.targetScopeRow{min-height:44px;display:flex;align-items:center;padding:8px 12px;
+.targetScopeRow{min-height:44px;display:flex;flex-wrap:wrap;align-items:center;padding:8px 12px;
   font-size:17px;font-weight:650;line-height:1.35;overflow-wrap:anywhere;}
+/* #533 P2: the title takes the rest of the first line (beside an optional circle); a project's error
+   and retry wrap onto their own full-width line below it (.targetProjectFeedback). */
+.targetScopeRow>.targetScopeRowButton{flex:1 1 0;min-width:0;width:auto;}
 html[data-theme="night"] .targetScopeOption{--scope-color:var(--v1-scope-all-base);}
 html[data-theme="night"] .targetScopeOption[data-scope-option="personal"]{--scope-color:var(--v1-scope-personal-base);}
 html[data-theme="night"] .targetScopeOption[data-scope-option="shared"]{--scope-color:var(--v1-scope-shared-base);}
