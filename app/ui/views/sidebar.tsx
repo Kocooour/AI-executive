@@ -103,7 +103,7 @@ export function Sidebar({ app, navigation, targetPlan = false, onTargetCapture }
     <>
       <aside>
         <div className="appIdentity" aria-label="Lumi">
-          <span className="brandMark" aria-hidden="true" />
+          <span className="brandMark" aria-hidden="true"><span className="v2LumiSpark">✦</span></span>
           <span><strong>Lumi</strong><small>{tr("appTagline")}</small></span>
         </div>
         <div className="workspaceSwitcher">

@@ -2982,8 +2982,9 @@ h3 {
 .danger {
   color: var(--danger) !important;
 }
+/* Preserve the legacy toast outside V2; the V2 shell owns its token colors. */
 .undo {
-  color: #ff8a94 !important;
+  color: #ff8a94;
 }
 
 :root[data-theme="night"] .entityIcon.projectIcon { background: #393550; color: #aaa4ff; }

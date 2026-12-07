@@ -7,7 +7,7 @@
 .targetInboxRowText{display:flex;flex-direction:column;align-items:flex-start;gap:.25rem;
   min-width:0;flex:1;overflow-wrap:anywhere}
 .targetInboxRowText strong{font-weight:600}
-.targetInboxCompleted,.targetInboxReadOnly{font-size:.82rem;opacity:.78}
+.targetInboxCompleted,.targetInboxReadOnly{font-size:.82rem;color:var(--muted)}
 .targetInboxRow button,.targetInboxDecision button,.targetInboxMore{flex-shrink:0;min-height:38px}
 .targetInboxDecision{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap;
   border:1px solid var(--border,rgba(127,127,127,.25));border-radius:12px;padding:.75rem;
@@ -46,4 +46,21 @@
 }
 @media(min-width:900px){
   .targetInboxSuggestionHeading>span{flex-basis:auto}
+}
+
+.targetInboxRow[data-task-status="completed"] .targetInboxRowText > :is(strong,.targetInboxDetailLink,.targetInboxCompleted) {
+  color: var(--v1-completed-text);
+}
+.targetInboxSuggestionWhy { color: var(--muted); }
+.targetInbox :is(button,input,select):focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Keep the symbol aligned with its title when the actions wrap on phones.
+   The text column (including Why/Accept) still receives the remaining width. */
+.targetInboxRow { display: grid; grid-template-columns: 23px minmax(0,1fr) auto; align-items: start; }
+.targetInboxRow > .v2TaskStatusSquare { margin-block-start: 4px; }
+.targetInboxRowText { min-width: 0; }
+.targetInboxDetailLink { max-width: 100%; }
+@media (max-width:480px) {
+  .targetInboxRow { grid-template-columns: 23px minmax(0,1fr); }
+  .targetInboxRow > :is(button,.targetInboxReadOnly) { grid-column: 2; justify-self: end; }
 }

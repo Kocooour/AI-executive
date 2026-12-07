@@ -131,7 +131,7 @@ jobs:
           set -o pipefail
           pnpm exec playwright test e2e/v2-noc-shell.spec.ts --project=desktop --output=test-results/v2-noc 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
           # A passing suite is insufficient if its required evidence was lost.
-          for evidence in rendered-contrast.json scoped-control-contrast.json offline-native-navigation.json offline-forced-network-rejection.json area-tint-measurement.json area-tint-original.png area-tint-underlying.png gradient-geometry.json gradient-original.png gradient-background.png gradient-black-mask.png gradient-white-mask.png gradient-full-gradient.png capture-plus-shape.json capture-plus-image.png inspector-capture-plus-shape.json inspector-capture-plus-image.png; do
+          for evidence in pr3-contrast.json pr3-login-auth-status.json rendered-contrast.json scoped-control-contrast.json offline-native-navigation.json offline-forced-network-rejection.json area-tint-measurement.json area-tint-original.png area-tint-underlying.png gradient-geometry.json gradient-original.png gradient-background.png gradient-black-mask.png gradient-white-mask.png gradient-full-gradient.png capture-plus-shape.json capture-plus-image.png inspector-capture-plus-shape.json inspector-capture-plus-image.png; do
             count=$(find test-results/v2-noc -type f -name "$evidence" -size +0c | wc -l)
             if [ "$count" -ne 4 ]; then
               echo "::error::Expected four nonempty V2 evidence files named $evidence, found $count"
@@ -140,10 +140,11 @@ jobs:
           done
           for theme in night light; do
             for width in 390 1280; do
-              for screen in my-plan settings; do
+              for screen in my-plan settings pr3-Home pr3-Inbox pr3-Upcoming pr3-Calendar pr3-Projects pr3-project-detail pr3-note-form pr3-Notes-ready pr3-note-detail pr3-Search pr3-chat pr3-capture pr3-task-form pr3-created-toast pr3-task-detail-open pr3-task-detail-completed pr3-confirm pr3-attention-why pr3-inbox-completed pr3-login pr3-offline; do
                 test "$(find test-results/v2-noc -type f -name "$screen-$theme-$width.png" -size +0c | wc -l)" -eq 1
               done
             done
+            test "$(find test-results/v2-noc -type f -name "pr3-more-$theme-390.png" -size +0c | wc -l)" -eq 1
             test "$(find test-results/v2-noc -type f -name "my-plan-inspector-$theme.png" -size +0c | wc -l)" -eq 1
           done
       - name: "#529 quick completion, When popover, Someday, Lumi suggestion and project circle (390/1280, Night + Light, isolated SQLite)"

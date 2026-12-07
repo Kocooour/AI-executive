@@ -26,6 +26,7 @@ import "./lumi-completion-v1.css";
 import "./lumi-my-plan-v1.css";
 import "./lumi-calendar-v1.css";
 import "./lumi-desktop-v1.css";
+import "./lumi-v2-screens.css";
 import { PWARegister } from "./pwa-register";
 
 export const metadata: Metadata = {
@@ -35,7 +36,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "Lumi",
-    statusBarStyle: "default",
+    statusBarStyle: "black",
   },
   icons: {
     icon: [

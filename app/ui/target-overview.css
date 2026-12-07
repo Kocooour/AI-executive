@@ -24,3 +24,6 @@
  .targetOverviewTotals>div{padding:.8rem}
  .targetOverviewRow{padding:.7rem .55rem}
 }
+
+.targetOverviewWhy summary:focus-visible,
+.targetOverviewRowBody button:focus-visible { outline-color: var(--focus-ring); }

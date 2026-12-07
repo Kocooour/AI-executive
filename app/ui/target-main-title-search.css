@@ -55,3 +55,7 @@
   border-inline-start-color:#4ade80;}
 :root[data-theme="night"] .targetMainSearchItem[data-area-kind="shared"]{
   border-inline-start-color:#60a5fa;}
+
+.targetMainSearchActions button, .targetMainSearchMore { border-color: var(--control-border); }
+html[data-theme="night"] .targetMainSearchItem[data-area-kind="private"] { border-inline-start-color: var(--v1-scope-personal-base); }
+html[data-theme="night"] .targetMainSearchItem[data-area-kind="shared"] { border-inline-start-color: var(--v1-scope-shared-base); }

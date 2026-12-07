@@ -69,7 +69,7 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
             aria-label={tr("askAi")}
             title={`${tr("askAi")} · ⌘⇧L`}
           >
-            <img className="aiButtonIcon" src="/icons/lumi-icon-v3-192.png" width="20" height="20" alt="" />
+            <span className="aiButtonIcon v2LumiSpark" aria-hidden="true">✦</span>
             <span className="aiButtonLabel">{tr("askAi")}</span>
           </button>
         </header>
