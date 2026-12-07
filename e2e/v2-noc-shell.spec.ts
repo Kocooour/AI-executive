@@ -936,15 +936,36 @@ for (const width of [390, 1280]) {
         await shot("more");
         await more.locator(".mobileMoreClose").click();
       }
-      // A fresh unauthenticated context exercises the real login without
-      // exposing credentials or invalidating the shared fixture's session.
-      const authContext=await browser.newContext({baseURL,locale:"cs-CZ",viewport:{width,height:844},deviceScaleFactor:3,serviceWorkers:"block"});
+      // browser.newContext inherits the Playwright project's sessionFile unless
+      // storageState is explicitly overridden. Never invalidate the shared
+      // fixture's authenticated session just to exercise the real login UI.
+      const authContext=await browser.newContext({
+        baseURL,locale:"cs-CZ",viewport:{width,height:844},deviceScaleFactor:3,
+        serviceWorkers:"block",storageState:{cookies:[],origins:[]},
+      });
       try {
         await authContext.addInitScript(({theme,origin})=>{
           if(location.origin===origin)localStorage.setItem("ai-executive-theme",theme);
         },{theme,origin:new URL(baseURL).origin});
+        expect(await authContext.cookies(),"Login witness must start without inherited cookies").toEqual([]);
         const login=await authContext.newPage();
+        // Witness the application's own real auth-status read, not a mock or
+        // a separate API context. Subscribe before navigation.
+        const authStatus=login.waitForResponse(response=>
+          response.url()===new URL("/api/auth/status",baseURL).href &&
+          response.request().method()==="GET");
         await login.goto("/");
+        const statusResponse=await authStatus;
+        expect(statusResponse.status()).toBe(200);
+        const status=await statusResponse.json();
+        expect(status,"Real login context must be unauthenticated").toMatchObject({
+          enabled:true,configured:true,authenticated:false,
+        });
+        await persistV2Evidence(testInfo,"pr3-login-auth-status",{
+          body:JSON.stringify({width,theme,httpStatus:statusResponse.status(),
+            enabled:status.enabled,configured:status.configured,authenticated:status.authenticated},null,2),
+          contentType:"application/json",
+        });
         const auth=login.locator(".authCard");
         const password=auth.locator('input[type="password"]');
         await expect(password).toBeVisible();

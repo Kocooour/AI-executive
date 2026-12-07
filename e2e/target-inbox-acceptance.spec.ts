@@ -488,11 +488,16 @@ test("C-3a: lost Process + concurrent title edit cancels old UUID and unlocks fr
     // committed receipt and that the monotonic CAS can never match again:
     // the browser can retire it without any permanent negative UUID row.
     await page.getByRole("button",{name:"Opakovat původní příkaz"}).click();
-    expect(commands).toHaveLength(2);
+    // click() resolves before the asynchronous replay reaches the route
+    // observer. Require the exact second command, not a timing-dependent
+    // synchronous array snapshot or another replay from this test.
+    await expect.poll(()=>commands.length,{timeout:15000,
+      message:"Observe exactly one replay of the original Process command"}).toBe(2);
     expect(commands[1]).toEqual(commands[0]);
     await expect.poll(async()=>await page.evaluate(()=>
       sessionStorage.getItem("lumi:target-inbox-command:v1")),
       {timeout:20000}).toBeNull();
+    expect(commands).toHaveLength(2);
     const fenced=(db.prepare("SELECT COUNT(*) AS n FROM metadata WHERE key LIKE ?")
       .get("r3:inbox-triage-cancel-v1:%") as {n:number}).n;
     expect(fenced).toBe(0); // No permanent actor+UUID ledger after stale-CAS recovery.
