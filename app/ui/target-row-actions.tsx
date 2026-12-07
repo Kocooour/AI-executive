@@ -108,9 +108,11 @@ export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;
   },[toast,onDismiss,ms]);
   if(!toast)return null;
   return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast" aria-busy={toast.busy||undefined}>
-    <span>{toast.message}</span>
-    <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
-      onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
-    {toast.dismissLabel&&<button type="button" data-testid="target-undo-toast-close" onClick={onDismiss}>{toast.dismissLabel}</button>}
+    <span data-testid="target-undo-toast-message">{toast.message}</span>
+    <div className="targetUndoToastActions">
+      <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
+        onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
+      {toast.dismissLabel&&<button type="button" data-testid="target-undo-toast-close" onClick={onDismiss}>{toast.dismissLabel}</button>}
+    </div>
   </div>;
 }

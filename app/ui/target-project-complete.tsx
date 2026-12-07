@@ -278,8 +278,8 @@ export function ProjectCompleteControl({projectId,title,status,language,busy,onC
 
 /** #533 P2: the row's error and retry, rendered AFTER the title on their own full-width line (never
  * squeezed between the circle and the title). Takes the same props as `ProjectCompleteControl`. */
-export function ProjectCompleteFeedback({language,busy,error,uncertain=false,onRetry,retryLabel}:{
-  language:WhenPopoverLanguage;busy:boolean;error?:string;uncertain?:boolean;onRetry?:()=>void;retryLabel?:string;
+export function ProjectCompleteFeedback({title,language,busy,error,uncertain=false,onRetry,retryLabel}:{
+  title:string;language:WhenPopoverLanguage;busy:boolean;error?:string;uncertain?:boolean;onRetry?:()=>void;retryLabel?:string;
 }){
   const copy=whenCopy(language);
   const retry=uncertain&&!!onRetry;
@@ -288,6 +288,7 @@ export function ProjectCompleteFeedback({language,busy,error,uncertain=false,onR
     {error&&<span role="alert" className="targetProjectError" data-testid="target-project-error"
       data-uncertain={uncertain?"true":undefined}>{error}</span>}
     {retry&&<button type="button" className="targetProjectRetry" data-testid="target-project-retry"
+      aria-label={copy.retryButtonName(retryLabel??copy.projectRetry,title)}
       disabled={busy} onClick={onRetry}>{retryLabel??copy.projectRetry}</button>}
   </div>;
 }

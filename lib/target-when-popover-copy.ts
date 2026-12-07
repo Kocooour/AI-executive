@@ -46,6 +46,8 @@ export type WhenCopy={
   completeProject:(title:string)=>string;reopenProject:(title:string)=>string;
   /** Circle label while an unconfirmed command is held: the click re-sends exactly that command. */
   retryProjectAction:(kind:"complete"|"reopen"|"undo",title:string)=>string;
+  /** Accessible name of the row's retry button: its visible text plus the project title. */
+  retryButtonName:(label:string,title:string)=>string;
   projectOpenTasks:(n:number)=>string;completeWithTasks:string;cancel:string;
   projectTooMany:(n:number)=>string;projectTooManyNow:string;projectCompleted:(title:string)=>string;projectCompletedMessage:(title:string,tasks:number)=>string;projectTasksCompleted:(n:number)=>string;
   projectReopened:string;projectAutoReopened:string;
@@ -75,6 +77,7 @@ const cs:WhenCopy={
   projectUndoFailed:"Vrácení se teď nepodařilo, zkuste to znovu.",projectUndoUncertain:"Výsledek vrácení není jistý. Zopakujte stejné vrácení.",undoRetry:"Zkusit vrátit znovu",
   completeProject:t=>"Dokončit projekt: "+t,reopenProject:t=>"Znovu otevřít projekt: "+t,
   retryProjectAction:(k,t)=>(k==="complete"?"Zopakovat dokončení projektu: ":k==="reopen"?"Zopakovat znovuotevření projektu: ":"Zopakovat vrácení dokončení projektu: ")+t,
+  retryButtonName:(l,t)=>`${l}: ${t}`,
   projectOpenTasks:n=>n===1?"Projekt má 1 otevřený úkol.":n>=2&&n<=4?`Projekt má ${n} otevřené úkoly.`:`Projekt má ${n} otevřených úkolů.`,
   completeWithTasks:"Dokončit i úkoly",cancel:"Zrušit",
   projectTooMany:n=>`Projekt má ${n} otevřených úkolů. Najednou lze dokončit nejvýše 200, dokončete část úkolů ručně.`,
@@ -106,6 +109,7 @@ const en:WhenCopy={
   projectUndoFailed:"Undo did not go through right now, try again.",projectUndoUncertain:"The Undo outcome is uncertain. Retry the same Undo.",undoRetry:"Retry Undo",
   completeProject:t=>"Complete project: "+t,reopenProject:t=>"Reopen project: "+t,
   retryProjectAction:(k,t)=>(k==="complete"?"Retry completing project: ":k==="reopen"?"Retry reopening project: ":"Retry undoing the completion of project: ")+t,
+  retryButtonName:(l,t)=>`${l}: ${t}`,
   projectOpenTasks:n=>n===1?"The project has 1 open task.":`The project has ${n} open tasks.`,
   completeWithTasks:"Complete tasks too",cancel:"Cancel",
   projectTooMany:n=>`The project has ${n} open tasks. At most 200 can be completed at once, complete some manually.`,

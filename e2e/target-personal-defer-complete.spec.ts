@@ -69,6 +69,40 @@ async function toastLayout(page:Page,toast:Locator,button:string,width:number){
     expect(tb.x<ob.x+ob.width&&ob.x<tb.x+tb.width&&tb.y<ob.y+ob.height&&ob.y<tb.y+tb.height,"toast overlaps "+sel).toBe(false);
   }
 }
+/** #533 round 5: the persistent held-Undo toast keeps a readable message. The message takes most of the
+ * toast's inner width (buttons wrap beneath it when short of room) and is at most 3 lines; both buttons
+ * are one line and >= 44px; the toast is inside the viewport, off the nav/capture button, no sideways scroll. */
+async function heldToastLayout(page:Page,toast:Locator,width:number){
+  await expect(toast).toBeVisible();
+  const message=toast.getByTestId("target-undo-toast-message");
+  for(const id of ["target-undo-toast-undo","target-undo-toast-close"]){
+    const b=toast.getByTestId(id);
+    await expect(b).toBeVisible();
+    expect(await b.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return r.getClientRects().length;}),
+      id+" on one line at "+width).toBe(1);
+    const bb=(await b.boundingBox())!;
+    expect(bb.height).toBeGreaterThanOrEqual(44);
+  }
+  const inner=await toast.evaluate(el=>{const s=getComputedStyle(el);
+    return el.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight);});
+  const mb=(await message.boundingBox())!;
+  expect(mb.width,"toast message width at "+width).toBeGreaterThanOrEqual(inner*0.6);
+  const lines=await message.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);
+    return new Set([...r.getClientRects()].filter(c=>c.width>0).map(c=>Math.round(c.top))).size;});
+  expect(lines,"toast message rendered at "+width).toBeGreaterThanOrEqual(1);
+  expect(lines,"toast message lines at "+width).toBeLessThanOrEqual(3);
+  const tb=(await toast.boundingBox())!;
+  expect(tb.x).toBeGreaterThanOrEqual(0);expect(tb.x+tb.width).toBeLessThanOrEqual(width);
+  expect(tb.y).toBeGreaterThanOrEqual(0);expect(tb.y+tb.height).toBeLessThanOrEqual(844);
+  for(const sel of [".mobileNav",".mobileCaptureButton",".desktopCaptureFab"]){
+    const other=page.locator(sel).first();
+    if(!await other.count()||!await other.isVisible())continue;
+    const ob=(await other.boundingBox())!;
+    expect(tb.x<ob.x+ob.width&&ob.x<tb.x+tb.width&&tb.y<ob.y+ob.height&&ob.y<tb.y+tb.height,"toast overlaps "+sel).toBe(false);
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),
+    "no horizontal scroll at "+width).toBe(true);
+}
 /** #533 P2: a held retry never breaks the project row. The retry button is one line and >= 44px, the
  * error and retry sit below circle + title, the title keeps most of the row, and nothing scrolls sideways. */
 async function projectFeedbackLayout(page:Page,row:Locator,width:number){
@@ -637,13 +671,20 @@ for(const width of [390,1280]){
     // the retry also lives on A's row, and A's circle says that its click retries the same Undo
     await expect(rowA.getByTestId("target-project-error")).toContainText("Výsledek vrácení není jistý");
     await expect(rowA.getByTestId("target-project-retry")).toHaveText("Zkusit vrátit znovu");
+    // its accessible name names the project; the visible text stays short
+    await expect(rowA.getByTestId("target-project-retry")).toHaveAccessibleName("Zkusit vrátit znovu: "+ta);
+    await expect(rowA.getByRole("button",{name:"Zkusit vrátit znovu: "+ta})).toBeVisible();
     await expect(circleA).toHaveAttribute("aria-label","Zopakovat vrácení dokončení projektu: "+ta);
+    await heldToastLayout(page,toast,width);
+    await persistV2Evidence(test.info(),"held-undo-toast-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
     await projectFeedbackLayout(page,rowA,width);
     await persistV2Evidence(test.info(),"project-row-retry-"+width,{body:await rowA.screenshot({animations:"disabled"}),contentType:"image/png"});
     // P3: the persistent retry toast can be dismissed; the retry path stays on the row
     await toast.getByTestId("target-undo-toast-close").click();
     await expect(toast).toHaveCount(0);
     await expect(rowA.getByTestId("target-project-retry")).toBeVisible();
+    // after Zavřít nothing covers the row retry: it receives the pointer at its centre
+    await rowA.getByTestId("target-project-retry").click({trial:true});
     // complete B: B's toast takes the slot, A keeps its retry
     await circleB.click();
     await page.getByTestId("target-project-complete-with-tasks").click();
@@ -727,6 +768,7 @@ test(`P3 reopening a completed project from detail withdraws its completion toas
   await expect(circleX).toHaveAttribute("aria-label","Dokončit projekt: "+tx);
   await expect(rowY.getByTestId("target-project-retry")).toBeVisible();
   await expect(rowY.getByTestId("target-project-retry")).toHaveText("Zkusit vrátit znovu");
+  await expect(rowY.getByTestId("target-project-retry")).toHaveAccessibleName("Zkusit vrátit znovu: "+ty);
   // Y's held Undo still restores Y
   await rowY.getByTestId("target-project-retry").click();
   await expect.poll(()=>status(y)).toBe("open");

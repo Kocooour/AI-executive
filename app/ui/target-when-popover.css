@@ -48,9 +48,12 @@ li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigge
 .targetWhenTrigger:hover{background:var(--hover);color:var(--text);border-color:var(--line-strong)}
 .targetRowSwipe{touch-action:pan-y}
 .targetUndoToast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + env(safe-area-inset-bottom));z-index:70;
-  display:flex;align-items:center;gap:12px;width:min(560px,calc(100vw - 32px));box-sizing:border-box;justify-content:space-between;padding:10px 14px;border-radius:12px;
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;width:min(560px,calc(100vw - 32px));box-sizing:border-box;justify-content:space-between;padding:10px 14px;border-radius:12px;
   background:var(--surface-raised);color:var(--text);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35)}
-.targetUndoToast span{flex:1 1 auto;min-width:0}
+/* The message takes the remaining width; when the buttons do not fit beside it they wrap as one group
+ * onto their own line beneath it (#533: never a narrow multi-line message column at 390px). */
+.targetUndoToast>span{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.targetUndoToastActions{display:flex;flex:0 0 auto;gap:8px;margin-left:auto;max-width:100%}
 .targetUndoToast button{flex:0 0 auto;white-space:nowrap;font:inherit;color:inherit;min-height:44px;padding:6px 12px;border-radius:10px;border:1px solid var(--control-border);background:var(--surface);cursor:pointer}
 .targetUndoToast button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .targetUndoToast button[aria-disabled=true]{opacity:.6;cursor:progress}
