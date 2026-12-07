@@ -10,8 +10,8 @@
     bottom: calc(28px + env(safe-area-inset-bottom));
     display: grid;
     place-items: center;
-    width: 58px;
-    height: 58px;
+    width: 56px;
+    height: 56px;
     border: 1px solid var(--v1-accent);
     border-radius: 18px;
     background: var(--v1-accent);
@@ -109,6 +109,6 @@
     box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 45%, transparent);
   }
   html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .desktopCaptureFab:hover {
-    background: var(--accent);
+    background: color-mix(in srgb, var(--accent) 88%, var(--text));
   }
 }

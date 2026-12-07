@@ -11,7 +11,7 @@ export async function persistV2Evidence(info: TestInfo, name: string, data: {bod
 }
 
 
-type Kind = "text" | "gradient" | "outline" | "border" | "focus" | "placeholder";
+type Kind = "text" | "gradient" | "outline" | "border" | "focus" | "placeholder" | "fill";
 
 /**
  * Pixel witness on a real rendered element, not a reconstruction of CSS colors.
@@ -28,6 +28,9 @@ type Kind = "text" | "gradient" | "outline" | "border" | "focus" | "placeholder"
  * High-DPI rasterization provides opaque cores even on thin glyphs and 1px
  * strokes without enlarging the CSS element or relaxing the 98% mask gate.
  * A zero-pixel probe or missing contour side still fails.
+ * Filled symbols use the same opaque-mask threshold against the actual
+ * backdrop revealed by removing both fill and border. The independent check
+ * witness measures its ink against the unchanged fill.
  * The mask styles are screenshot-only and never change persistent state.
  */
 export async function renderedContrast(page: Page, element: Locator, required: number, kind: Kind, evidence?: TestInfo, subject?: string) {
@@ -39,9 +42,10 @@ export async function renderedContrast(page: Page, element: Locator, required: n
   // Match only the marked element; ID specificity defeats existing active-state
   // !important rules without changing the app's original screenshot.
   const selector = ":is(#v2-witness-unused-id,[" + marker + "])";
-  const property = kind === "border" ? "border-color" : kind === "focus" ? "outline-color" : "color";
+  const property = kind === "fill" ? "background-color" : kind === "border" ? "border-color" : kind === "focus" ? "outline-color" : "color";
   const target = kind === "outline" ? selector + "::before" : kind === "placeholder" ? selector + "::placeholder" : selector;
   const style = (paint: string) => target + "{" + property + ":" + paint + "!important;" +
+    (kind === "fill" ? "border-color:" + paint + "!important;background-image:none!important;" : "") +
     (kind === "gradient" ? "background-image:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") +
     (kind === "text" || kind === "placeholder" ? "text-shadow:none!important;-webkit-text-fill-color:" + paint + "!important;" : "") + "}";
   const contour = kind === "border" || kind === "outline" || kind === "focus";
@@ -51,7 +55,8 @@ export async function renderedContrast(page: Page, element: Locator, required: n
   // Text witnesses measure readable text only. Decorative aria-hidden glyphs
   // (e.g. coloured navigation icons) inherit the mask fill and would otherwise
   // be measured as text; hide them identically in every layer.
-  const decorative = kind === "text" || kind === "placeholder" ? selector + " [aria-hidden=\"true\"]{visibility:hidden!important;}" : "";
+  const decorative = kind === "fill" ? selector + "::after{visibility:hidden!important;}" :
+    kind === "text" || kind === "placeholder" ? selector + " [aria-hidden=\"true\"]{visibility:hidden!important;}" : "";
   const capture = async (extra?: string) => {
     const css = decorative + (extra ?? "") || undefined;
     if (!fixedClip) return (await element.screenshot({animations: "disabled", scale: "device", style: css})).toString("base64");

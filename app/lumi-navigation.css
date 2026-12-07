@@ -567,3 +567,11 @@ html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="shared"])
   color: var(--muted);
   opacity: 1;
 }
+
+@media (max-width: 700px) {
+  html[data-theme="light"] .appShell[data-design-system="lumi-v1"] .mobileCaptureButton {
+    width: 56px;
+    height: 56px;
+    border-radius: 18px;
+  }
+}

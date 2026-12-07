@@ -740,7 +740,8 @@ export default function TargetInbox({language="cs",taskDetail=false,
     {page.items.length===0&&<p role="status">
       {speak("Žádné úkoly nečekají na zpracování.","No tasks await processing.")}</p>}
     <ul className="targetInboxList">
-      {page.items.map(item=><li key={item.id} className="targetInboxRow">
+      {page.items.map(item=><li key={item.id} className="targetInboxRow" data-task-status={item.status}>
+        <span className="v2TaskStatusSquare" aria-hidden="true"/>
         <div className="targetInboxRowText">{taskDetail&&detailIdOk(item.id)
           ?<button type="button" className="targetInboxDetailLink"
             data-detail-row={detailRowKey("task",item.id)}

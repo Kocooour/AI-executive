@@ -535,7 +535,7 @@ async function verifyOfflineFallback(page: Page, context: BrowserContext, baseUR
     });
     if(observed.result==="rejected"){
       expect(usedFallback).toBe(true);
-      await expect(page.getByRole("heading",{name:"You're offline",exact:true})).toBeVisible();
+      await expect(page.getByRole("heading",{name:"Jste offline",exact:true})).toBeVisible();
     }else{
       // The worker obtained an HTTP document, but the page is offline.
       // Require the precise existing auth failure, not any empty screen.
@@ -558,7 +558,7 @@ async function verifyOfflineFallback(page: Page, context: BrowserContext, baseUR
     expect(rejected.fromServiceWorker()).toBe(true);
     expect(rejected.status()).toBe(200);
     expect((await rejected.text())===cachedDocument).toBe(true);
-    await expect(page.getByRole("heading",{name:"You're offline",exact:true})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"Jste offline",exact:true})).toBeVisible();
     await assertNoPrivateData();
     await persistV2Evidence(evidence,"offline-forced-network-rejection",{
       body:JSON.stringify({observed:final[1],fromServiceWorker:true,exactCachedDocument:true},null,2),
@@ -597,13 +597,17 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
     #both-good {width:100px;height:60px;border:4px solid #000;background:#fff;margin:12px}
     #focus-good:focus-visible {outline:3px solid #000;outline-offset:2px}
     #focus-bad:focus-visible {outline:3px solid #ddd;outline-offset:2px}
+    #fill-good,#fill-bad {width:23px;height:23px;box-sizing:border-box;border:2px solid currentColor;border-radius:5px;display:inline-grid;place-items:center;margin:12px;background:currentColor;}
+    #fill-good {color:#000}
+    #fill-bad {color:#eee}
+    #fill-good::after,#fill-bad::after {content:"";width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
     #placeholder-good::placeholder {color:#000}
     #placeholder-bad::placeholder {color:#aaa}
     input,button {margin:20px;background:#fff;color:#000;font:700 24px sans-serif;}
   </style>
   <p id="good">Readable</p><p id="bad">Unreadable</p>
   <p id="gradient">Text   gradient</p><p id="good-gradient">Text gradient</p><div id="edge"></div><div id="missing"></div>
-  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div><button id="focus-good">Focus good</button><button id="focus-bad">Focus bad</button><input id="placeholder-good" placeholder="Readable"><input id="placeholder-bad" placeholder="Unreadable">`);
+  <div id="outside-bad"></div><div id="inside-bad"></div><div id="both-good"></div><button id="focus-good">Focus good</button><button id="focus-bad">Focus bad</button><input id="placeholder-good" placeholder="Readable"><input id="placeholder-bad" placeholder="Unreadable"><span id="fill-good"></span><span id="fill-bad"></span>`);
   const good=await renderedContrast(page,page.locator("#good"),4.5,"text");
   const bad=await renderedContrast(page,page.locator("#bad"),4.5,"text");
   const edge=await renderedContrast(page,page.locator("#edge"),3,"border");
@@ -639,6 +643,8 @@ test("V2 pixel witness detects weak text, borders, and intermediate gradient sto
   expect((await renderedContrast(page,page.locator("#focus-bad"),3,"focus")).minimum).toBeLessThan(3);
   expect((await renderedContrast(page,page.locator("#placeholder-good"),4.5,"placeholder")).minimum).toBeGreaterThan(4.5);
   expect((await renderedContrast(page,page.locator("#placeholder-bad"),4.5,"placeholder")).minimum).toBeLessThan(4.5);
+  expect((await renderedContrast(page,page.locator("#fill-good"),3,"fill")).minimum).toBeGreaterThan(20);
+  expect((await renderedContrast(page,page.locator("#fill-bad"),3,"fill")).minimum).toBeLessThan(3);
   await expect(page.locator("[data-v2-rendered-contrast]")).toHaveCount(0);
 });
 
@@ -693,4 +699,300 @@ for (const theme of ["night", "light"] as const) {
       await expectTheme(page,theme);
     } finally {await ctx.close();}
   });
+}
+
+// #527: same isolated real-store profile and pixel witness, not a legacy
+// fallback or fabricated completion DTO. Unavailable states remain open.
+for (const width of [390, 1280]) {
+  for (const theme of ["night", "light"] as const) {
+    test("V2 authorized screens and completed task detail " + width + " " + theme, async ({page, browser, baseURL}, testInfo) => {
+      test.setTimeout(480_000);
+      if (!baseURL) throw Error("isolated base URL required");
+      const store = JSON.parse(process.env.LUMI_E2E_TARGET_STORE || "null") as {
+        seed: { areaTitle: string }
+      } | null;
+      if (!store) throw Error("real synthetic store required");
+      await page.setViewportSize({width, height: 844});
+      await page.addInitScript(({theme, origin}) => {
+        if (location.origin === origin) localStorage.setItem("ai-executive-theme", theme);
+      }, {theme, origin: new URL(baseURL).origin});
+      const externalFonts: string[] = [];
+      page.on("request", request => {
+        if (request.resourceType() === "font" && new URL(request.url()).origin !== new URL(baseURL).origin)
+          externalFonts.push(request.url());
+      });
+      const evidence: {subject:string; witness:Awaited<ReturnType<typeof renderedContrast>>}[] = [];
+      const shot = async (name: string) => {
+        await expectTheme(page, theme);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+        await page.screenshot({path:testInfo.outputPath("pr3-" + name + "-" + theme + "-" + width + ".png"), animations:"disabled", scale:"css"});
+      };
+      const measure = async (subject: string, el: Locator, minimum = 4.5,
+        kind: Parameters<typeof renderedContrast>[3] = "text", witnessPage: Page = page) => {
+        await expect(el).toBeVisible();
+        const witness = await renderedContrast(witnessPage, el, minimum, kind, testInfo, "pr3-" + subject);
+        evidence.push({subject,witness});
+        await persistV2Evidence(testInfo,"pr3-contrast",{body:JSON.stringify({width,theme,evidence},null,2),contentType:"application/json"});
+        expect(witness.minimum, subject).toBeGreaterThanOrEqual(minimum);
+      };
+      const focus = async (subject: string, el: Locator, witnessPage: Page = page) => {
+        await witnessPage.keyboard.press("Tab");
+        await el.focus();
+        await expect(el).toBeFocused();
+        await measure(subject, el, 3, "focus", witnessPage);
+      };
+      const route = async (view: string, surface: Locator, ready?: Locator) => {
+        await page.goto("/?view=" + view + "&scope=personal");
+        await expect(surface).toBeVisible();
+        if (ready) await expect(ready).toBeVisible();
+        if (view === "Projects" || view === "Notes") await expect(surface).toHaveAttribute("data-state", "ready");
+        await expect(surface).toHaveCSS("font-family", /^Figtree/);
+        await shot(view);
+        const h1 = page.locator(".pageTitleRow h1");
+        expect(parseFloat(await h1.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
+        await measure(view + "-heading", h1, 3);
+      };
+      await route("Home", page.getByTestId("target-home"));
+      await measure("home-summary", page.getByTestId("target-home").locator(".targetOverviewSubtle").first());
+      await route("Inbox", page.getByTestId("target-inbox"), page.getByTestId("target-inbox-count"));
+      await measure("inbox-count", page.getByTestId("target-inbox-count"));
+      await route("Upcoming", page.getByTestId("target-upcoming"));
+      await route("Calendar", page.locator(".calendarView"));
+      await route("Projects", page.getByTestId("target-scope-list"));
+      const projectList = page.getByTestId("target-scope-list");
+      await expect(projectList).toHaveAttribute("data-state", "ready");
+      const project = projectList.locator("[data-detail-row^='project:']").first();
+      await expect(project).toBeVisible();
+      await measure("project-row", project);
+      await project.click();
+      const detail = page.getByTestId("target-detail");
+      const article = detail.locator(".targetDetailContent");
+      await expect(article).toBeVisible();
+      await measure("project-detail-title", article.locator("h2"));
+      await shot("project-detail");
+      await route("Notes", page.getByTestId("target-scope-list"));
+      const fab = page.locator('[data-target-private-capture-fab="' + (width === 390 ? "mobile" : "desktop") + '"]');
+      const token = "V2 PR3 " + width + " " + theme;
+      const noteTitle = token + " poznámka";
+      const noteBody = "Text poznámky " + token;
+      await fab.click();
+      await page.getByTestId("target-capture-note-kind").click();
+      await page.getByTestId("target-private-area-select").selectOption({label:store.seed.areaTitle});
+      const noteForm = page.getByTestId("target-private-create-form");
+      await noteForm.getByRole("textbox",{name:"Název"}).fill(noteTitle);
+      await noteForm.getByRole("textbox",{name:"Text poznámky"}).fill(noteBody);
+      const noteTitleInput = noteForm.getByRole("textbox",{name:"Název",exact:true});
+      await measure("note-form-title-contour",noteTitleInput,3,"border");
+      await focus("note-form-title-focus",noteTitleInput);
+      await focus("note-form-body-focus",noteForm.getByRole("textbox",{name:"Text poznámky"}));
+      await shot("note-form");
+      const noteSave = page.waitForResponse(r => r.request().method()==="POST" && new URL(r.url()).pathname==="/api/target-staging/notes");
+      await noteForm.getByTestId("target-private-create-save").click();
+      expect((await noteSave).status()).toBe(201);
+      await expect(page.getByTestId("target-private-note-areas")).toHaveCount(0);
+      const noteRow = page.getByTestId("target-scope-list").getByRole("button",{name:new RegExp(noteTitle)});
+      await expect(noteRow).toBeVisible();
+      await measure("note-list-title",noteRow);
+      await shot("Notes-ready");
+      await noteRow.click();
+      await expect(article.locator("h2")).toHaveText(noteTitle);
+      await measure("note-detail-title",article.locator("h2"));
+      await measure("note-detail-body",detail.getByTestId("target-detail-note-body"));
+      await shot("note-detail");
+      await detail.locator(".inspectorClose").click();
+      await expect(detail).toHaveCount(0);
+      const input = page.locator(".searchField input");
+      await input.fill(noteTitle);
+      const search = page.getByTestId("target-main-title-search");
+      await expect(search).toBeVisible();
+      await input.press("Enter");
+      const result = search.locator(".targetMainSearchItem").filter({hasText:noteTitle});
+      await expect(result).toBeVisible();
+      await measure("search-result-title",result.locator("strong"));
+      await measure("search-result-kind",result.locator("small"));
+      await measure("search-result-symbol",result.locator(".targetMainSearchGlyph"),3,"border");
+      await shot("Search");
+
+      const chat = page.locator(".topbar .aiButton");
+      await expect(chat.locator(".v2LumiSpark")).toHaveAttribute("aria-hidden", "true");
+      await expect(chat).toHaveAccessibleName(/Lumi|AI/i);
+      await chat.click();
+      const assistant = page.locator(".assistantPanel");
+      await expect(assistant).toBeVisible();
+      await expect(assistant).toHaveCSS("font-family", /^Figtree/);
+      await measure("chat-heading", assistant.locator(".assistantHead b"));
+      await shot("chat");
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      await expect(page.getByTestId("target-my-plan")).toBeVisible();
+      await expect(fab).toHaveCSS("width", "56px");
+      await expect(fab).toHaveCSS("height", "56px");
+      await fab.click();
+      const capture = page.getByTestId("target-private-quick-capture");
+      await expect(capture).toBeVisible();
+      await measure("capture-title",capture.locator("h2"));
+      await focus("capture-keyboard-focus",page.getByTestId("target-capture-task-kind"));
+      await shot("capture");
+      await page.getByTestId("target-capture-task-kind").click();
+      await page.getByTestId("target-private-task-area").selectOption({label:store.seed.areaTitle});
+      const title = token + " dlouhý název dokončeného úkolu pro kontrolu zalomení";
+      const taskInput = page.getByTestId("target-private-task-form").getByRole("textbox", {name:"Název úkolu"});
+      await taskInput.fill(title);
+      // Regression: the failed screenshot showed the focus band touching the
+      // preceding label glyphs; assert the actual layout as well as pixels.
+      expect(await taskInput.evaluate(el => parseFloat(getComputedStyle(el.parentElement!).rowGap))).toBeGreaterThanOrEqual(10);
+      await measure("task-form-contour",taskInput,3,"border");
+      await focus("task-form-focus",taskInput);
+      await measure("task-form-save",page.getByTestId("target-private-task-save"));
+      await shot("task-form");
+      const created = page.waitForResponse(r => r.request().method()==="POST" && new URL(r.url()).pathname==="/api/target-staging/tasks");
+      await page.getByTestId("target-private-task-save").click();
+      expect((await created).status()).toBe(201);
+      const toast = page.getByTestId("target-private-task-created");
+      await expect(toast).toBeVisible();
+      await measure("created-toast",toast.locator("p"));
+      await shot("created-toast");
+      await page.getByTestId("target-private-task-open").click();
+      await expect(article.locator("h2")).toHaveText(title);
+      const toggle = detail.getByTestId("target-detail-edit-status-toggle");
+      await expect(toggle).toBeEnabled();
+      await measure("open-square", article.locator(".v2TaskStatusSquare"), 3, "border");
+      await shot("task-detail-open");
+      await toggle.click();
+      const completed = article.locator('.v2TaskStatus[data-task-status="completed"]');
+      await expect(completed).toHaveText("Dokončeno");
+      if (theme === "night") await expect(article.locator("h2")).toHaveCSS("color", "rgb(179, 170, 210)");
+      await measure("completed-title", article.locator("h2"));
+      await measure("completed-status", completed);
+      // The filled square has no separate border against its identical fill;
+      // its functional check is painted by currentColor on the pseudo element.
+      await measure("completed-check", completed.locator(".v2TaskStatusSquare"), 3, "text");
+      await measure("completed-fill", completed.locator(".v2TaskStatusSquare"), 3, "fill");
+      await shot("task-detail-completed");
+      await expect(detail.getByTestId("target-detail-edit-undo")).toBeEnabled();
+      await detail.getByTestId("target-detail-edit-undo").click();
+      await expect(article.locator('.v2TaskStatus[data-task-status="open"]')).toHaveText("Otevřeno");
+      // Set an overdue deadline via the real authorized editor. No simulated row
+      // or changed server clock; today is always after this fixed date.
+      const due = detail.getByTestId("target-detail-edit-due-date");
+      // Every task write hides the edit controls until the detail re-read and
+      // the serialized writer probes finish (behind the list refreshes, ~5 s).
+      await expect(due).toBeEnabled({timeout:30_000});
+      await due.fill("2020-01-02");
+      await detail.getByRole("button",{name:"Uložit: Termín",exact:true}).click();
+      await expect(due).toHaveAttribute("data-confirmed-date","2020-01-02",{timeout:30_000});
+      await detail.getByTestId("target-detail-edit-delete").click();
+      const confirmation = detail.getByTestId("target-detail-edit-confirm");
+      await expect(confirmation).toBeVisible();
+      await measure("confirm-delete-copy",confirmation.locator("p"));
+      await measure("confirm-delete-action",confirmation.getByTestId("target-detail-edit-confirm-yes"));
+      await focus("confirm-cancel-focus",confirmation.getByTestId("target-detail-edit-confirm-cancel"));
+      await shot("confirm");
+      await confirmation.getByTestId("target-detail-edit-confirm-cancel").click();
+      await page.goto("/?view=Home&scope=personal");
+      const attention = page.getByTestId("target-home-attention-item").filter({hasText:title});
+      await expect(attention).toBeVisible({timeout:25_000});
+      await expect(attention).toHaveAttribute("data-rule","deadline_overdue");
+      await measure("attention-reason",attention.locator(".targetHomeAttentionReason"));
+      await measure("attention-contour",attention.locator(".targetHomeAttentionMarker"),3,"border");
+      const why = attention.locator("summary");
+      await why.click();
+      await measure("attention-why",attention.locator("details p"));
+      await focus("attention-why-focus",why);
+      await shot("attention-why");
+      // Complete through the actual detail again, then inspect the authorized
+      // unprocessed Inbox (completion is independent of triage membership).
+      await attention.locator("[data-detail-row]").click();
+      await expect(article.locator("h2")).toHaveText(title);
+      await detail.getByTestId("target-detail-edit-status-toggle").click();
+      await expect(article.locator('.v2TaskStatus[data-task-status="completed"]')).toHaveText("Dokončeno");
+      await page.goto("/?view=Inbox&scope=personal");
+      await expect(page.getByTestId("target-inbox-count")).toBeVisible({timeout:25_000});
+      const inboxRow=page.locator(".targetInboxRow").filter({hasText:title});
+      for(let step=0;step<25 && !(await inboxRow.count());step++){
+        const more=page.getByTestId("target-inbox").getByRole("button",{name:"Načíst další"});
+        if(!(await more.count()))break;
+        const before=await page.locator(".targetInboxRow").count();
+        await more.click();
+        await expect.poll(()=>page.locator(".targetInboxRow").count()).toBeGreaterThan(before);
+      }
+      await expect(inboxRow).toHaveAttribute("data-task-status","completed");
+      const inboxTitle=inboxRow.locator(".targetInboxDetailLink");
+      const inboxSquare=inboxRow.locator(".v2TaskStatusSquare");
+      const [titleBox,squareBox]=await Promise.all([inboxTitle.boundingBox(),inboxSquare.boundingBox()]);
+      expect(titleBox && squareBox && squareBox.y < titleBox.y + titleBox.height && titleBox.y < squareBox.y + squareBox.height).toBeTruthy();
+      await measure("inbox-completed-title",inboxTitle);
+      await measure("inbox-completed-status",inboxRow.locator(".targetInboxCompleted"));
+      await measure("inbox-completed-check",inboxSquare,3,"text");
+      await measure("inbox-completed-fill",inboxSquare,3,"fill");
+      await shot("inbox-completed");
+      await inboxTitle.click();
+      await expect(article.locator("h2")).toHaveText(title);
+      await detail.getByTestId("target-detail-edit-status-toggle").click();
+      await expect(article.locator('.v2TaskStatus[data-task-status="open"]')).toHaveText("Otevřeno");
+      await detail.locator(".inspectorClose").click();
+      if(width===390){
+        await page.locator('.mobileNav [data-nav-tab="More"]').click();
+        const more=page.locator(".mobileMore");
+        await expect(more).toBeVisible();
+        await measure("more-heading",more.locator("h2"));
+        await shot("more");
+        await more.locator(".mobileMoreClose").click();
+      }
+      // browser.newContext inherits the Playwright project's sessionFile unless
+      // storageState is explicitly overridden. Never invalidate the shared
+      // fixture's authenticated session just to exercise the real login UI.
+      const authContext=await browser.newContext({
+        baseURL,locale:"cs-CZ",viewport:{width,height:844},deviceScaleFactor:3,
+        serviceWorkers:"block",storageState:{cookies:[],origins:[]},
+      });
+      try {
+        await authContext.addInitScript(({theme,origin})=>{
+          if(location.origin===origin)localStorage.setItem("ai-executive-theme",theme);
+        },{theme,origin:new URL(baseURL).origin});
+        expect(await authContext.cookies(),"Login witness must start without inherited cookies").toEqual([]);
+        const login=await authContext.newPage();
+        // Witness the application's own real auth-status read, not a mock or
+        // a separate API context. Subscribe before navigation.
+        const authStatus=login.waitForResponse(response=>
+          response.url()===new URL("/api/auth/status",baseURL).href &&
+          response.request().method()==="GET");
+        await login.goto("/");
+        const statusResponse=await authStatus;
+        expect(statusResponse.status()).toBe(200);
+        const status=await statusResponse.json();
+        expect(status,"Real login context must be unauthenticated").toMatchObject({
+          enabled:true,configured:true,authenticated:false,
+        });
+        await persistV2Evidence(testInfo,"pr3-login-auth-status",{
+          body:JSON.stringify({width,theme,httpStatus:statusResponse.status(),
+            enabled:status.enabled,configured:status.configured,authenticated:status.authenticated},null,2),
+          contentType:"application/json",
+        });
+        const auth=login.locator(".authCard");
+        const password=auth.locator('input[type="password"]');
+        await expect(password).toBeVisible();
+        await expectTheme(login,theme);
+        await expect(auth).toHaveCSS("font-family",/^Figtree/);
+        const box=await auth.boundingBox();
+        expect(box && Math.abs(box.x+box.width/2-width/2)<2).toBeTruthy();
+        await password.fill("synthetic-not-submitted");
+        await measure("login-heading",auth.locator("h1"),4.5,"text",login);
+        await measure("login-input",password,3,"border",login);
+        await focus("login-focus",password,login);
+        await measure("login-action",auth.locator('button[type="submit"]'),4.5,"text",login);
+        await password.clear();
+        await login.screenshot({path:testInfo.outputPath("pr3-login-"+theme+"-"+width+".png"),animations:"disabled",scale:"css"});
+        // The installed-worker auth fallback is exercised by verifyOfflineFallback above;
+        // a root React crash is not manufactured with a test-only production switch.
+      } finally {await authContext.close();}
+      await page.goto("/offline");
+      await expect(page.locator(".offlinePage h1")).toHaveText("Jste offline");
+      await expect(page.locator(".offlinePage")).toHaveCSS("font-family", /^Figtree/);
+      await measure("offline-copy", page.locator(".offlinePage p"));
+      await measure("offline-action", page.locator(".offlinePage a"));
+      await focus("offline-action-focus",page.locator(".offlinePage a"));
+      await shot("offline");
+      expect(externalFonts).toEqual([]);
+    });
+  }
 }

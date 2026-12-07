@@ -1,6 +1,6 @@
 .stagingGlobalIndex {
   box-sizing:border-box;max-width:880px;padding:24px 20px 90px;margin:0 auto;
-  font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;
+  font-family:var(--font-sans);
   line-height:1.5;color:var(--text,#20242a);
 }
 .stagingGlobalIndex h1{font-size:clamp(24px,4vw,34px);margin:6px 0 10px}

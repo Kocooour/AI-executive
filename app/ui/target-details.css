@@ -23,8 +23,8 @@
   font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line,#9da99e);
   background:var(--surface,#fff);color:inherit;cursor:pointer;justify-self:start;}
 .targetDetail button:disabled{opacity:.6;cursor:default;}
-:root[data-theme="night"] .targetDetailTasks{background:#183a26;color:#f2f2f5;}
-:root[data-theme="night"] .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:#1b2f55;}
+:root[data-theme="night"] .targetDetailTasks{background:var(--v1-area-personal);color:var(--text);}
+:root[data-theme="night"] .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:var(--v1-area-work);}
 :root[data-theme="night"] .targetDetailTaskRow:hover{background:rgba(255,255,255,.1);}
 /* Rows of the target lists and of My Plan that open a detail. */
 .targetScopeRowButton,.stagingMyPlanOpen{font:inherit;font-weight:inherit;text-align:left;width:100%;
@@ -68,8 +68,8 @@
    status must already be focusable, including before the pending message. */
 .targetDetailEditFeedback [data-testid="target-detail-edit-status"]:empty{display:block;min-height:1px;margin:0;padding:0;}
 .targetDetailEditFeedback [role="alert"]{color:#8a1c12;font-weight:600;}
-:root[data-theme="night"] .targetDetail button.targetDetailEditDanger{color:#ff9d92;border-color:#ff9d92;}
-:root[data-theme="night"] .targetDetailEditFeedback [role="alert"]{color:#ffb4aa;}
+:root[data-theme="night"] .targetDetail button.targetDetailEditDanger{color:var(--danger);border-color:var(--danger);}
+:root[data-theme="night"] .targetDetailEditFeedback [role="alert"]{color:var(--danger);}
 @media (max-width:640px){
   .targetDetailEditActions button,.targetDetailEditRow>button{flex:1 1 140px;justify-self:stretch;}
 }
@@ -108,4 +108,14 @@ html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-v
 /* This functional control needs a real contour, not a decorative divider. */
 .targetDetail button[data-testid="target-detail-capture"]:not(.inspectorClose):not(.targetDetailTaskRow):not(.targetDetailLink) {
   border-color: var(--control-border);
+}
+
+/* V2: functional contours, including the existing authorized editors. */
+.targetDetail button:not(.inspectorClose):not(.targetDetailTaskRow):not(.targetDetailLink),
+.targetDetailEditForm :is(input,textarea), .targetNoteEdit :is(input,textarea),
+.targetDetailEditConfirm, .targetDetailEditConflict { border-color: var(--control-border); }
+.targetDetail button.targetDetailEditDanger { border-color: var(--danger); color: var(--danger); }
+.targetDetail :is(button,input,textarea,select):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
 }

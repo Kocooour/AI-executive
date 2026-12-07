@@ -12,7 +12,7 @@ import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 import {randomUUID} from "node:crypto";
 import {chromium,test,expect} from "@playwright/test";
-import {matchingNativeBackReasons,validateNativeBackEvidence} from "./target-personal-native-bfcache-gate";
+import {matchingNativeBackReasons,validateNativeBackEvidence,nativeParsedSessionProof} from "./target-personal-native-bfcache-gate";
 import {stopNativeChromeAndRemoveProfile,watchNativeChromeClose} from "./native-chrome-cleanup";
 import type {NativeBackEvidence,NativeCacheNotUsedEvent} from "./target-personal-native-bfcache-gate";
 
@@ -238,6 +238,10 @@ for(const width of [390,1280]){
     const taskCreatePosts:{phase:string;path:string}[]=[];
     let networkOrder=0;
     let backReadMark:number|null=null;
+    let cacheMissSessionProof:{read:NativeRead;parsedAt:number;transport:"completed"|"late-abort"}|null=null;
+    const sessionMarks=()=>cdp.eval<{name:string;at:number}[]>(
+      "performance.getEntriesByType('mark').filter(x=>x.name.startsWith('lumi-e2e:session-parsed:'))"+
+      ".map(x=>({name:x.name,at:performance.timeOrigin+x.startTime}))");
     const targetReadPaths=new Set([
       "/api/target-staging/session",
       "/api/target-staging/notes/create-targets",
@@ -320,7 +324,12 @@ for(const width of [390,1280]){
       let browser:Record<string,unknown>;
       try{browser=await cdp.eval<Record<string,unknown>>(snapshotExpression(secret));}
       catch(snapshotError){browser={snapshotError:String(snapshotError)};}
+      const parsedSessionMarks=await sessionMarks().catch(()=>[]);
       const record={status,phase,width,
+        strictReleaseGate:strict,
+        evidenceMode:strict?"strict-release":"pr-diagnostic",
+        parsedSessionMarks,
+        cacheMissSessionProof,
         checkedOutSha:process.env.LUMI_TESTED_CHECKOUT_SHA??null,
         postBackObserved,initialPageShowObserved,evaluatedBranch,
         topFrameId,returnedLoaderId,backReasonStartIndex,
@@ -335,6 +344,7 @@ for(const width of [390,1280]){
           read.requestOrder>backReadMark).map(read=>({
           path:read.path,method:read.method,status:read.status??null,
           responseOrder:read.responseOrder??null,requestOrder:read.requestOrder,
+          witness:read.witness,startedWallMs:read.startedWallMs,
           finished:read.finishedOrder!==undefined,failed:read.failed===true,
           failureReason:read.failureReason??null,cancelled:read.cancelled??null,
           fromServiceWorker:read.fromServiceWorker??null,
@@ -488,10 +498,21 @@ for(const width of [390,1280]){
           .not.toBe(preBack?.docToken);
         // Strict validation already required a matching browser CDP reason
         // for this precise Back/loader (or rejected the unexplained miss).
-        // Prove a newly completed direct HTTP GET 200 for the owner session
-        // BEFORE any new editor action; cached, failed and SW reads are excluded.
-        const session=await waitFor("fresh authorized session after native Back",async()=>
-          successfulRead("/api/target-staging/session"));
+        // Require a fresh direct GET 200 and the request-scoped mark emitted
+        // only after strict session-body validation. C17 strict release mode
+        // additionally REQUIRES CDP loadingFinished, as the runbook specifies.
+        // Only a non-strict PR diagnostic may accept the correlated late abort;
+        // it cannot certify the release gate. The restored branch is unchanged.
+        const session=await waitFor("fresh parsed authorized session after native Back",async()=>{
+          const marks=await sessionMarks();
+          for(const read of reads){
+            const proof=nativeParsedSessionProof(read,marks,backReadMark,{strict});
+            if(proof)return {read,...proof};
+          }
+          return null;
+        });
+        cacheMissSessionProof=session;
+        if(strict)expect(session.transport,"C17 strict release requires completed HTTP session").toBe("completed");
         expect(taskCreatePosts,"Automatic CREATE during cache-miss reload")
           .toHaveLength(0);
         enter("reopening private editor after newly authorized reload");
@@ -517,8 +538,16 @@ for(const width of [390,1280]){
               proof.name==="lumi-e2e:area-parsed:"+read.witness&&
               proof.at>=read.startedWallMs))||null;
         });
-        expect(session.finishedOrder,"Session authorization must precede private Area access")
+        // Preserve the original HTTP completion ordering in strict release
+        // mode. Only a diagnostic late-abort path uses the validated-body
+        // timestamp and response ordering in lieu of loadingFinished.
+        expect(session.read.responseOrder,"Session HTTP response must precede private Area access")
           .toBeLessThan(areaRead.requestOrder);
+        expect(session.parsedAt,"Session body validation must precede private Area access")
+          .toBeLessThanOrEqual(areaRead.startedWallMs);
+        if(strict||session.transport==="completed")
+          expect(session.read.finishedOrder,"Session HTTP completion must precede private Area access")
+            .toBeLessThan(areaRead.requestOrder);
         const label=JSON.stringify(store!.seed!.areaTitle);
         await waitFor("new authorized private Area choices",()=>cdp.eval<boolean>(
           "Array.from(document.querySelector('[data-testid=\"target-private-task-area\"]')?.options||[]).some(x=>x.textContent==="+label+")"));
