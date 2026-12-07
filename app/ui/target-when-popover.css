@@ -84,6 +84,8 @@ li[data-lingering=true] strong{color:var(--v1-completed-text,#B3AAD2);text-decor
 /* Project circle (project = circle) and its choice dialog. */
 .targetProjectCircle{flex:0 0 44px;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;border:0;
   background:transparent;color:var(--v1-neutral-stroke,var(--control-border));cursor:pointer}
+/* Beats the generic `.targetScopeList button` box (border, surface, padding): the circle is never a bordered box. */
+.targetScopeList .targetProjectCircle{border:0;background:transparent;padding:0}
 .targetProjectCircle:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 .targetProjectCircleShape{display:grid;place-items:center;box-sizing:border-box;width:22px;height:22px;border-radius:50%;
   border:2px solid currentColor;font-size:14px;line-height:1;font-weight:700}
