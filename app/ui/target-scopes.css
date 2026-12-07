@@ -41,7 +41,11 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
   color:inherit;cursor:pointer;justify-self:start;}
 .targetScopeList button:disabled{opacity:.6;cursor:default;}
 
-.targetScopeList button:not(.targetScopeRowButton), .targetScopeGate button { border-color: var(--control-border); }
+/* Scope-list actions only: PR 7 (#533) owns project row circles, retry
+   controls and completion overlays. Do not recolor their semantic borders. */
+.targetScopeList > button,
+.targetScopeList > :is(.targetDataStatus,.targetStructureCreate) button,
+.targetScopeGate button { border-color: var(--control-border); }
 .targetScopeList .targetScopeRowButton { border: 0; background: transparent; }
 .targetScopeList :is(button,input,select):focus-visible, .targetScopeGate button:focus-visible {
   outline: 3px solid var(--focus-ring); outline-offset: 2px;

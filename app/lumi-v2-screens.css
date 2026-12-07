@@ -111,7 +111,7 @@ html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .aiProposal {
 .appShell[data-design-system="lumi-v1"] .aiProposal.resolved { opacity: 1; }
 .appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) {
   background-color: var(--surface-raised);
-  color: var(--text) !important;
+  color: var(--text);
   border: 1px solid var(--control-border);
 }
 .appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) button {
