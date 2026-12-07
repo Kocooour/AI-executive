@@ -69,6 +69,28 @@ async function toastLayout(page:Page,toast:Locator,button:string,width:number){
     expect(tb.x<ob.x+ob.width&&ob.x<tb.x+tb.width&&tb.y<ob.y+ob.height&&ob.y<tb.y+tb.height,"toast overlaps "+sel).toBe(false);
   }
 }
+/** #533 P2: a held retry never breaks the project row. The retry button is one line and >= 44px, the
+ * error and retry sit below circle + title, the title keeps most of the row, and nothing scrolls sideways. */
+async function projectFeedbackLayout(page:Page,row:Locator,width:number){
+  const retry=row.getByTestId("target-project-retry"),error=row.getByTestId("target-project-error");
+  const title=row.locator(".targetScopeRowButton"),circle=row.getByTestId("target-project-circle");
+  await expect(retry).toBeVisible();await expect(error).toBeVisible();
+  expect(await retry.evaluate(el=>{const r=document.createRange();r.selectNodeContents(el);return r.getClientRects().length;}),
+    "retry label on one line at "+width).toBe(1);
+  const rb=(await retry.boundingBox())!,eb=(await error.boundingBox())!,tb=(await title.boundingBox())!,cb=(await circle.boundingBox())!;
+  expect(rb.height).toBeGreaterThanOrEqual(44);expect(rb.width).toBeGreaterThanOrEqual(44);
+  const content=await row.evaluate(el=>{const s=getComputedStyle(el);
+    return el.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight);});
+  expect(tb.width,"title not squeezed at "+width).toBeGreaterThanOrEqual(content*0.5);
+  // circle and title share the first line; error and retry are below both
+  expect(Math.abs((tb.y+tb.height/2)-(cb.y+cb.height/2))).toBeLessThanOrEqual(12);
+  expect(eb.y).toBeGreaterThanOrEqual(tb.y+tb.height-1);
+  expect(rb.y).toBeGreaterThanOrEqual(tb.y+tb.height-1);
+  const rowBox=(await row.boundingBox())!;
+  expect(rb.x+rb.width).toBeLessThanOrEqual(rowBox.x+rowBox.width+1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),
+    "no horizontal scroll at "+width).toBe(true);
+}
 async function touchSwipe(page:Page,from:[number,number],to:[number,number]){
   const cdp=await page.context().newCDPSession(page);
   await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
@@ -470,6 +492,8 @@ for(const width of [390,1280]){
     await page.unroute("**/api/target-staging/project-tasks");
     await expect(detail.getByTestId("target-project-reopened-notice")).toBeVisible({timeout:20_000});
     expect(status()).toBe("open");
+    // #533 P3: no completion toast (or its Undo) for the reopened project stays beside the reopen notice
+    await expect(toast.filter({hasText:"Projekt dokončen: "+title})).toHaveCount(0,{timeout:20_000});
     await page.keyboard.press("Escape");
     await expect(list).toBeVisible();
     await expect(page.locator('[data-project-circle="'+pid+'"]')).toHaveAttribute("aria-pressed","false",{timeout:20_000});
@@ -570,22 +594,93 @@ test(`P2-7/8 project write and Undo: uncertain outcome is honest, retries reuse 
 // Tester B (#533) P2: Undo state is per project. A's Undo fails (503 before the server), the user
 // dismisses its toast and completes B: A's unconfirmed Undo stays reachable on A's row with the SAME
 // undo command, A's late result never wipes B's toast, and B's Undo is not blocked by A's.
-test(`P2-10 an unconfirmed Undo of project A survives completing B and dismissing its toast`,async({page})=>{
+for(const width of [390,1280]){
+  test(`P2-10 an unconfirmed Undo of project A survives completing B and dismissing its toast; row layout at ${width}px`,async({page})=>{
+    test.setTimeout(150_000);
+    const t=stamp()+width,ta="P10 A "+t,tb="P10 B "+t,a="p10a:"+t,b="p10b:"+t;
+    withDb(db=>{
+      for(const [id,title] of [[a,ta],[b,tb]]){
+        db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(id,store!.seed.areaId,title);
+        db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)").run(early(id+"t"),id,title+" úkol");
+      }
+    });
+    const status=(id:string)=>one("SELECT status FROM projects WHERE id=?",id)?.status;
+    const taskStatus=(id:string)=>one("SELECT status FROM tasks WHERE id=?",early(id+"t"))?.status;
+    const bodies:{commandId:string;projectId:string;status:string;undoOf?:unknown}[]=[];
+    page.on("request",r=>{
+      if(r.method()==="PATCH"&&new URL(r.url()).pathname==="/api/target-staging/project-status/command")
+        bodies.push(JSON.parse(r.postData()??"{}"));
+    });
+    let failNext=false;
+    await page.route("**/api/target-staging/project-status/command",async route=>{
+      if(route.request().method()!=="PATCH"||!failNext)return route.fallback();
+      failNext=false;
+      await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+    });
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=Projects&scope=personal");
+    const circleA=page.locator('[data-project-circle="'+a+'"]'),circleB=page.locator('[data-project-circle="'+b+'"]');
+    const rowA=page.locator("li.targetScopeRow").filter({has:circleA});
+    await expect(circleA).toHaveAttribute("aria-pressed","false");
+    await circleA.click();
+    await page.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(()=>status(a)).toBe("completed");
+    const toast=page.getByTestId("target-undo-toast");
+    await expect(toast).toContainText("Projekt dokončen: "+ta);
+    failNext=true;
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect(toast).toContainText("Výsledek vrácení není jistý");
+    const undoBody=bodies.at(-1)!;
+    expect(undoBody.undoOf).toBeTruthy();
+    expect(undoBody.projectId).toBe(a);
+    expect(status(a)).toBe("completed");
+    // the retry also lives on A's row, and A's circle says that its click retries the same Undo
+    await expect(rowA.getByTestId("target-project-error")).toContainText("Výsledek vrácení není jistý");
+    await expect(rowA.getByTestId("target-project-retry")).toHaveText("Zkusit vrátit znovu");
+    await expect(circleA).toHaveAttribute("aria-label","Zopakovat vrácení dokončení projektu: "+ta);
+    await projectFeedbackLayout(page,rowA,width);
+    await persistV2Evidence(test.info(),"project-row-retry-"+width,{body:await rowA.screenshot({animations:"disabled"}),contentType:"image/png"});
+    // P3: the persistent retry toast can be dismissed; the retry path stays on the row
+    await toast.getByTestId("target-undo-toast-close").click();
+    await expect(toast).toHaveCount(0);
+    await expect(rowA.getByTestId("target-project-retry")).toBeVisible();
+    // complete B: B's toast takes the slot, A keeps its retry
+    await circleB.click();
+    await page.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(()=>status(b)).toBe("completed");
+    await expect(toast).toContainText("Projekt dokončen: "+tb);
+    await expect(rowA.getByTestId("target-project-retry")).toBeVisible();
+    // retry A from its row: the SAME undo command commits, A and its task are restored, B's toast stays
+    const before=bodies.length;
+    await rowA.getByTestId("target-project-retry").click();
+    await expect.poll(()=>status(a)).toBe("open");
+    expect(taskStatus(a)).toBe("open");
+    expect(bodies.length).toBe(before+1);
+    expect(bodies.at(-1)!.commandId).toBe(undoBody.commandId);
+    await expect(circleA).toHaveAttribute("aria-pressed","false");
+    await expect(rowA.getByTestId("target-project-retry")).toHaveCount(0);
+    await expect(circleA).toHaveAttribute("aria-label","Dokončit projekt: "+ta);
+    await expect(toast).toContainText("Projekt dokončen: "+tb);
+    // B's Undo still works
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status(b)).toBe("open");
+    expect(taskStatus(b)).toBe("open");
+    await expect(toast).toHaveCount(0);
+  });
+}
+
+// #533 P3: a project reopened by adding a task in its detail withdraws ITS completion toast and held
+// Undo (they would contradict the reopen notice); another project's held Undo stays untouched.
+test(`P3 reopening a completed project from detail withdraws its completion toast and Undo, not another project's`,async({page})=>{
   test.setTimeout(150_000);
-  const t=stamp(),ta="P10 A "+t,tb="P10 B "+t,a="p10a:"+t,b="p10b:"+t;
+  const t=stamp(),tx="P3 X "+t,ty="P3 Y "+t,x="p3x:"+t,y="p3y:"+t;
   withDb(db=>{
-    for(const [id,title] of [[a,ta],[b,tb]]){
+    for(const [id,title] of [[x,tx],[y,ty]]){
       db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(id,store!.seed.areaId,title);
       db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)").run(early(id+"t"),id,title+" úkol");
     }
   });
   const status=(id:string)=>one("SELECT status FROM projects WHERE id=?",id)?.status;
-  const taskStatus=(id:string)=>one("SELECT status FROM tasks WHERE id=?",early(id+"t"))?.status;
-  const bodies:{commandId:string;projectId:string;status:string;undoOf?:unknown}[]=[];
-  page.on("request",r=>{
-    if(r.method()==="PATCH"&&new URL(r.url()).pathname==="/api/target-staging/project-status/command")
-      bodies.push(JSON.parse(r.postData()??"{}"));
-  });
   let failNext=false;
   await page.route("**/api/target-staging/project-status/command",async route=>{
     if(route.request().method()!=="PATCH"||!failNext)return route.fallback();
@@ -594,51 +689,49 @@ test(`P2-10 an unconfirmed Undo of project A survives completing B and dismissin
   });
   await page.setViewportSize({width:1280,height:844});
   await page.goto("/?view=Projects&scope=personal");
-  const circleA=page.locator('[data-project-circle="'+a+'"]'),circleB=page.locator('[data-project-circle="'+b+'"]');
-  const rowA=page.locator("li.targetScopeRow").filter({has:circleA});
-  await expect(circleA).toHaveAttribute("aria-pressed","false");
-  await circleA.click();
-  await page.getByTestId("target-project-complete-with-tasks").click();
-  await expect.poll(()=>status(a)).toBe("completed");
+  const list=page.getByTestId("target-scope-list");
+  const circleX=page.locator('[data-project-circle="'+x+'"]'),circleY=page.locator('[data-project-circle="'+y+'"]');
+  const rowX=page.locator("li.targetScopeRow").filter({has:circleX}),rowY=page.locator("li.targetScopeRow").filter({has:circleY});
   const toast=page.getByTestId("target-undo-toast");
-  await expect(toast).toContainText("Projekt dokončen: "+ta);
-  failNext=true;
-  await toast.getByRole("button",{name:"Zpět"}).click();
+  // Y: completed, its Undo unconfirmed (503 before the server) -> held on Y's row
+  // X: completed, its Undo unconfirmed too -> X owns the persistent toast
+  for(const [circle,id,title] of [[circleY,y,ty],[circleX,x,tx]] as const){
+    await expect(circle).toHaveAttribute("aria-pressed","false");
+    await circle.click();
+    await page.getByTestId("target-project-complete-with-tasks").click();
+    await expect.poll(()=>status(id)).toBe("completed");
+    await expect(toast).toContainText("Projekt dokončen: "+title);
+    failNext=true;
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect(toast).toContainText("Výsledek vrácení není jistý");
+    expect(status(id)).toBe("completed");
+  }
+  await expect(rowX.getByTestId("target-project-retry")).toBeVisible();
+  await expect(rowY.getByTestId("target-project-retry")).toBeVisible();
+  // open X's detail (the list and X's held toast stay) and add a task: the server reopens X
+  await list.locator('[data-detail-row="project:'+x+'"]').click();
+  const detail=page.getByTestId("target-detail");
+  await expect(detail).toContainText(tx);
   await expect(toast).toContainText("Výsledek vrácení není jistý");
-  const undoBody=bodies.at(-1)!;
-  expect(undoBody.undoOf).toBeTruthy();
-  expect(undoBody.projectId).toBe(a);
-  expect(status(a)).toBe("completed");
-  // the retry also lives on A's row, and A's circle says that its click retries the same Undo
-  await expect(rowA.getByTestId("target-project-error")).toContainText("Výsledek vrácení není jistý");
-  await expect(rowA.getByTestId("target-project-retry")).toHaveText("Zkusit vrátit znovu");
-  await expect(circleA).toHaveAttribute("aria-label","Zopakovat vrácení dokončení projektu: "+ta);
-  // P3: the persistent retry toast can be dismissed; the retry path stays on the row
-  await toast.getByTestId("target-undo-toast-close").click();
-  await expect(toast).toHaveCount(0);
-  await expect(rowA.getByTestId("target-project-retry")).toBeVisible();
-  // complete B: B's toast takes the slot, A keeps its retry
-  await circleB.click();
-  await page.getByTestId("target-project-complete-with-tasks").click();
-  await expect.poll(()=>status(b)).toBe("completed");
-  await expect(toast).toContainText("Projekt dokončen: "+tb);
-  await expect(rowA.getByTestId("target-project-retry")).toBeVisible();
-  // retry A from its row: the SAME undo command commits, A and its task are restored, B's toast stays
-  const before=bodies.length;
-  await rowA.getByTestId("target-project-retry").click();
-  await expect.poll(()=>status(a)).toBe("open");
-  expect(taskStatus(a)).toBe("open");
-  expect(bodies.length).toBe(before+1);
-  expect(bodies.at(-1)!.commandId).toBe(undoBody.commandId);
-  await expect(circleA).toHaveAttribute("aria-pressed","false");
-  await expect(rowA.getByTestId("target-project-retry")).toHaveCount(0);
-  await expect(circleA).toHaveAttribute("aria-label","Dokončit projekt: "+ta);
-  await expect(toast).toContainText("Projekt dokončen: "+tb);
-  // B's Undo still works
-  await toast.getByRole("button",{name:"Zpět"}).click();
-  await expect.poll(()=>status(b)).toBe("open");
-  expect(taskStatus(b)).toBe("open");
-  await expect(toast).toHaveCount(0);
+  await detail.getByTestId("target-project-task-create-open").click();
+  await detail.getByTestId("target-project-task-create-form").getByRole("textbox",{name:"Název"}).fill("P3 nový "+t);
+  const save=detail.getByTestId("target-project-task-create-save");
+  await expect(save).toBeEnabled({timeout:20_000});
+  await save.click();
+  await expect(detail.getByTestId("target-project-reopened-notice")).toBeVisible({timeout:20_000});
+  expect(status(x)).toBe("open");
+  // X's completion toast and its Undo/retry are withdrawn; Y's held Undo is untouched
+  await expect(toast).toHaveCount(0,{timeout:20_000});
+  await expect(rowX.getByTestId("target-project-retry")).toHaveCount(0);
+  await expect(circleX).toHaveAttribute("aria-pressed","false");
+  await expect(circleX).toHaveAttribute("aria-label","Dokončit projekt: "+tx);
+  await expect(rowY.getByTestId("target-project-retry")).toBeVisible();
+  await expect(rowY.getByTestId("target-project-retry")).toHaveText("Zkusit vrátit znovu");
+  // Y's held Undo still restores Y
+  await rowY.getByTestId("target-project-retry").click();
+  await expect.poll(()=>status(y)).toBe("open");
+  await expect(rowY.getByTestId("target-project-retry")).toHaveCount(0);
+  expect(status(x)).toBe("open");
 });
 
 test.describe("D2 phone gesture (touch device emulation)",()=>{
