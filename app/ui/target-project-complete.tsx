@@ -61,9 +61,30 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
   const focusCircle=(id:string)=>queueMicrotask(()=>
     document.querySelector<HTMLElement>('[data-project-circle="'+CSS.escape(id)+'"]')?.focus());
   const statusFor=(id:string,server:Status):Status=>overrides[id]?.status??server;
+  /** Retry memory for Undo: the SAME undo command (same commandId) is re-sent after a transient
+   * failure, so a retried Undo can never become a second, different write. */
+  const undoCommands=useRef(new Map<string,ProjectStatusCommand>());
+  /** #533 P3: the latest confirmed completion per project (its toast owner and when the browser saw the
+   * commit), so a later reopen of THAT project can withdraw its now contradicting toast and Undo. */
+  const completions=useRef(new Map<string,{key:string;at:number}>());
+  /** The project is open again (a fresh read, e.g. after adding a task in detail reopened it): drop
+   * its completion toast and any held Undo, unless that Undo is in flight. Other projects untouched. */
+  const withdrawCompletion=useCallback((projectId:string)=>{
+    const done=completions.current.get(projectId);
+    if(!done||undoing.current.has(done.key))return;
+    completions.current.delete(projectId);
+    undoCommands.current.delete(done.key);
+    setToast(t=>t&&t.owner==="complete:"+done.key?null:t);
+    setUndoHeld(h=>omit(h,projectId));
+  },[]);
   /** The server list caught up: forget overrides that agree with it, and any override older than the
    * read behind these rows (that read already saw the commit, e.g. a later auto-reopen from detail). */
   const reconcile=useCallback((items:ReadonlyArray<{id:string;status?:string}>,readAt:number)=>{
+    for(const item of items){
+      // Only a read that STARTED after the browser saw the completion commit can prove a reopen.
+      const done=completions.current.get(item.id);
+      if(done&&item.status==="open"&&readAt>done.at)withdrawCompletion(item.id);
+    }
     setOverrides(o=>{
       let next=o;
       for(const item of items){
@@ -72,11 +93,8 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
       }
       return next;
     });
-  },[]);
+  },[withdrawCompletion]);
 
-  /** Retry memory for Undo: the SAME undo command (same commandId) is re-sent after a transient
-   * failure, so a retried Undo can never become a second, different write. */
-  const undoCommands=useRef(new Map<string,ProjectStatusCommand>());
   const completedToast=(projectId:string,title:string,command:ProjectStatusCommand,taskCount:number)=>
     showToast("complete:"+command.commandId,{message:copy.projectCompletedMessage(title,taskCount),undoLabel:copy.undo,
       onUndo:()=>void undo(projectId,title,command,taskCount)},"replace");
@@ -91,7 +109,8 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
       showToast(owner,{message,undoLabel:copy.undoRetry,persist:true,dismissLabel:copy.close,
         onUndo:()=>void undo(projectId,title,command,taskCount)},"ownedOrEmpty");
     };
-    const release=()=>setUndoHeld(h=>omit(h,projectId));
+    const release=()=>{setUndoHeld(h=>omit(h,projectId));
+      if(completions.current.get(projectId)?.key===key)completions.current.delete(projectId);};
     // Keep the toast (and its Undo) visible until the Undo is committed.
     patchToast(owner,{persist:true,busy:true});
     try{
@@ -147,7 +166,10 @@ export function useProjectCompletion({language,onChanged}:{language:WhenPopoverL
     setBusyId(null);
     if(result.kind==="committed"){
       setUncertain(projectId,null);
-      setOverrides(o=>({...o,[projectId]:{status:command.status==="completed"?"completed":"open",at:Date.now()}}));
+      const at=Date.now();
+      if(command.status==="completed")completions.current.set(projectId,{key:command.commandId,at});
+      else completions.current.delete(projectId);
+      setOverrides(o=>({...o,[projectId]:{status:command.status==="completed"?"completed":"open",at}}));
       changed.current();
       if(command.status==="completed")completedToast(projectId,title,command,result.taskCount);
       else showToast("reopen:"+command.commandId,{message:copy.projectReopened,undoLabel:copy.close,onUndo:dismiss},"replace");
