@@ -898,7 +898,9 @@ for (const width of [390, 1280]) {
       await expect(attention).toBeVisible({timeout:25_000});
       await expect(attention).toHaveAttribute("data-rule","deadline_overdue");
       await measure("attention-reason",attention.locator(".targetHomeAttentionReason"));
-      await measure("attention-contour",attention.locator(".targetHomeAttentionMarker"),3,"border");
+      // #532: the attention marker is now the one-tap completion square; its red contour keeps the meaning.
+      await expect(attention.getByRole("button",{name:"Dokončit úkol: "+title})).toHaveAttribute("data-tone","danger");
+      await measure("attention-contour",attention.locator(".targetQuickSquare .targetQuickSquareShape"),3,"border");
       const why = attention.locator("summary");
       await why.click();
       await measure("attention-why",attention.locator("details p"));
