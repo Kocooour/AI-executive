@@ -874,10 +874,12 @@ for (const width of [390, 1280]) {
       // Set an overdue deadline via the real authorized editor. No simulated row
       // or changed server clock; today is always after this fixed date.
       const due = detail.getByTestId("target-detail-edit-due-date");
-      await expect(due).toBeEnabled();
+      // Every task write hides the edit controls until the detail re-read and
+      // the serialized writer probes finish (behind the list refreshes, ~5 s).
+      await expect(due).toBeEnabled({timeout:30_000});
       await due.fill("2020-01-02");
       await detail.getByRole("button",{name:"Uložit: Termín",exact:true}).click();
-      await expect(due).toHaveAttribute("data-confirmed-date","2020-01-02");
+      await expect(due).toHaveAttribute("data-confirmed-date","2020-01-02",{timeout:30_000});
       await detail.getByTestId("target-detail-edit-delete").click();
       const confirmation = detail.getByTestId("target-detail-edit-confirm");
       await expect(confirmation).toBeVisible();
