@@ -110,6 +110,8 @@ Cíl je co nejjednodušší ovládání ve stylu Things. **Dokončení** je jedn
 
 **Domů — Pozornost:** Odložit otevře totéž okno (viz Domů). **Někdy** je sbalená skupina na konci Mého plánu. Dokončení projektu: bod 9.
 
+**Kde platí (rozhodnutí vlastníka 2026-12-07, [#532](https://github.com/Kocooour/AI-executive/issues/532)):** stejný čtverec se Zpět, okno Kdy (ikona při hoveru i fokusu) a tah doprava mají kromě Mého plánu také **Domů** (seznamy „Dnes a dříve“ a „Následujících 7 dní“ i **karty Pozornosti**, kde Odložit zůstává), **Nadcházející** a **úkoly v detailu projektu**. Ovladač se zobrazí jen u úkolu, který aktér smí měnit (vlastní soukromý úkol nebo sdílený úkol jemu přidělený); jinde zůstává řádek ke čtení a server nepovolený zápis odmítne. V detailu projektu je hotový úkol tlumený čtverec s fajfkou, nikdy prázdný čtverec. Hlášení se Zpět a otevřené okno přežijí běžné obnovení seznamu; nejistý výsledek nabídne zopakování přesně téhož příkazu.
+
 ## Stránka a kontext projektu — UX (rozhodnutí vlastníka 2026-10-22)
 
 Návrh: [proposals/2026-10-zjednoduseni-ui.md](proposals/2026-10-zjednoduseni-ui.md) §4, schváleno 2026-10-22 (stránka projektu, Oblasti jako skupiny seznamu, Lumi smí kontext navrhovat jen přes PACT proposal a schválení). Dodáno je B1 (vlastnická editace); tlačítko „✦ Lumi navrhne“ (B2) zatím neexistuje.
