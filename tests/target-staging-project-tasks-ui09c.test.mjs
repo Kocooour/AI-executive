@@ -9,7 +9,7 @@ import {
 const project={id:"family",title:"Rodinný projekt",areaId:"shared-area",areaKind:"shared"};
 const task=(id,area="shared-area")=>({
   id,title:"Úkol "+id,projectId:"family",areaId:area,effectiveAreaId:area,
-  areaKind:"shared",assignedToMe:id==="a",
+  areaKind:"shared",assignedToMe:id==="a",status:id==="c"?"completed":"open",
 });
 const payload=(tasks=[task("a")],hasMore=false,nextCursor=null)=>({
   project,tasks,hasMore,nextCursor,
@@ -42,7 +42,7 @@ test("strict project page parser accepts only matching inherited-ACL rows",()=>{
   assert.equal(v?.tasks[0].assignedToMe,true);
   const privateProject={id:"secret",title:"Soukromý",areaId:"private-area",areaKind:"private"};
   const privateRow={id:"a",title:"Soukromý úkol",projectId:"secret",
-    areaId:"private-area",effectiveAreaId:"private-area",areaKind:"private"};
+    areaId:"private-area",effectiveAreaId:"private-area",areaKind:"private",status:"open"};
   assert.ok(parseProjectTasksPage({project:privateProject,tasks:[privateRow],
     hasMore:false,nextCursor:null},{projectId:"secret",limit:25}));
   for(const bad of [
@@ -57,6 +57,9 @@ test("strict project page parser accepts only matching inherited-ACL rows",()=>{
     payload([task("a")],true,"YQ.Yg"),
     {...payload(),hasMore:false,nextCursor:"YQ.Yg"},
     {...payload(),tasks:[{...task("a"),body:"Private note body"}]},
+    // #532: the child status is required and closed-set.
+    payload([{...task("a"),status:undefined}]),
+    payload([{...task("a"),status:"archived"}]),
   ]){
     assert.equal(parseProjectTasksPage(bad,{projectId:"family",limit:25}),null);
   }
