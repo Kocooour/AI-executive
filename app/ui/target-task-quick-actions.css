@@ -1,0 +1,37 @@
+/* #532: task quick actions outside My Plan (Home lists and attention, Today/Upcoming, project detail).
+   The square is a 44px target around the 20px task square (task = square, never a circle). */
+.targetQuickSquare{flex:0 0 44px;width:44px;height:44px;min-height:44px;margin:-10px -6px -10px -10px;padding:0;
+  display:grid;place-items:center;border:0;border-radius:10px;background:transparent;cursor:pointer;
+  color:var(--v1-neutral-stroke,#6b7280);font:inherit}
+.targetQuickSquareShape{display:grid;place-items:center;box-sizing:border-box;width:20px;height:20px;
+  border:2px solid currentColor;border-radius:5px;font-size:14px;line-height:1;font-weight:700}
+.targetQuickSquare:hover .targetQuickSquareShape{background:color-mix(in srgb,currentColor 12%,transparent)}
+.targetQuickSquare:focus-visible{outline:3px solid var(--focus-ring);outline-offset:-3px}
+.targetQuickSquare[aria-disabled=true]{cursor:progress}
+.targetQuickSquare[data-tone=danger]{color:var(--v1-attention-red,#dc2626)}
+.targetQuickSquare[data-tone=warning]{color:var(--v1-attention-orange,#d97706)}
+/* An unconfirmed Undo: the row is completed (check) and its square re-sends the same Undo. */
+.targetQuickSquare[data-done=true] .targetQuickSquareShape{background:var(--v1-completed-fill,#B3AAD2);
+  border-color:var(--v1-completed-fill,#B3AAD2);color:var(--on-accent,#150A33)}
+.targetQuickSquare[data-held=true] .targetQuickSquareShape{border-style:dashed}
+.targetQuickDone{flex:0 0 20px;margin:2px 6px 0 2px}
+li[data-lingering=true] .targetOverviewRowBody strong,
+li[data-lingering=true] .targetDetailTaskRow,li[data-lingering=true] .targetDetailTaskText{
+  color:var(--v1-completed-text,#6b6585);text-decoration:line-through}
+/* Today / Upcoming / Home rows: square, body, When trigger on one line. */
+.targetOverviewRow>.targetRowWhen{margin:-10px -8px -10px 0}
+/* Project detail rows. */
+.targetDetailTasks>li.targetQuickRow{display:flex;align-items:center;gap:4px;padding-left:12px;min-width:0}
+.targetDetailTasks>li.targetQuickRow>.targetDetailTaskRow,
+.targetDetailTasks>li.targetQuickRow>.targetDetailTaskText{flex:1 1 auto;min-width:0;padding-left:8px}
+.targetDetailTasks>li.targetQuickRow>.targetQuickSquare{margin:0}
+.targetDetailTasks>li.targetQuickRow>.targetRowWhen{margin:0}
+.targetDetailTasks>li>.targetQuickDone{margin:0 12px 0 12px}
+/* The detail panel's generic button styles must not turn the row controls into padded boxes. */
+.targetDetail .targetDetailTasks button.targetQuickSquare.targetQuickSquare.targetQuickSquare,
+.targetDetail .targetDetailTasks button.targetWhenTrigger.targetWhenTrigger.targetWhenTrigger{
+  min-height:44px;padding:0;border:1px solid transparent;background:transparent;justify-self:auto}
+.targetDetail .targetDetailTasks button.targetQuickSquare.targetQuickSquare.targetQuickSquare{border:0;color:var(--v1-neutral-stroke,#6b7280)}
+.targetDetail .targetDetailTasks button.targetWhenTrigger.targetWhenTrigger.targetWhenTrigger{color:var(--muted)}
+.targetDetail .targetDetailTasks button.targetWhenTrigger.targetWhenTrigger.targetWhenTrigger:hover{
+  background:var(--hover);color:var(--text);border-color:var(--line-strong)}

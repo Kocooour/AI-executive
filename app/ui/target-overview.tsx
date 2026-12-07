@@ -6,7 +6,9 @@ import {useTargetTick,useTargetWake} from "./use-target-revalidation";
 import {useTargetScope} from "./target-scope-state";
 import {TargetDataStatus} from "./target-data-status";
 import {TargetHomeAttention} from "./target-home-attention";
-import type {DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import type {DeferCalendar} from "../../lib/target-defer-suggestion";
+import {TaskQuickScope,TaskQuickSquare,TaskQuickWhen,useTaskQuick,type TaskQuickApi} from "./target-task-quick-actions";
 import {openTargetDetail} from "./target-detail-state";
 import {detailIdOk} from "../../lib/target-detail-route";
 import {targetOverviewGate} from "../../lib/target-my-plan-embed";
@@ -46,10 +48,16 @@ function Why({task,language}:{task:C2Task;language:Language}){
       :"The earliest of these dates selects the day. This is not an urgency warning."}</p>
   </details>;
 }
-function Row({task,language,view,openable}:{task:C2Task;language:Language;
-  view:"Home"|"Upcoming";openable:boolean}){
-  return <li className="targetOverviewRow">
-    <span className="stagingMyPlanSquare" aria-hidden="true"/>
+/** #532: with a quick-action scope the row gets the completion square, the When trigger and the swipe;
+ * every row of these lists is the actor's own private task or a shared task assigned to them (editor or
+ * admin by store invariant), the same writable signal as My Plan. */
+function Row({task,language,view,openable,quick,group,planningRead,calendar}:{task:C2Task;language:Language;
+  view:"Home"|"Upcoming";openable:boolean;quick:TaskQuickApi|null;group:string;planningRead:boolean;calendar?:DeferCalendar}){
+  const lingering=quick?.isLingering(task.taskId)===true;
+  return <li className="targetOverviewRow" data-lingering={lingering?"true":undefined}>
+    {quick&&quick.statusWrite
+      ?<TaskQuickSquare quick={quick} task={task} group={group}/>
+      :<span className="stagingMyPlanSquare" aria-hidden="true"/>}
     <div className="targetOverviewRowBody">
       {openable&&detailIdOk(task.taskId)
         ?<button type="button" className="stagingMyPlanOpen"
@@ -60,11 +68,14 @@ function Row({task,language,view,openable}:{task:C2Task;language:Language;
         :<strong>{task.title}</strong>}
       <Why task={task} language={language}/>
     </div>
+    {quick&&<TaskQuickWhen quick={quick} task={task} planningRead={planningRead} calendar={calendar}/>}
   </li>;
 }
-function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
+function TargetOverviewRead({kind,language,generation,onRefusal,openable,planningRead=false,calendarFeed}:{
   kind:Kind;language:Language;generation:string;onRefusal:()=>void;openable:boolean;
+  planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
 }){
+  const quick=useTaskQuick();
   const scope=useTargetScope();
   const filter:MyPlanSliceFilter=scope;
   const summaryScope:C2Summary["scope"]=scope==="all"?"my-plan":scope;
@@ -78,7 +89,12 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
   const [moreBusy,setMoreBusy]=useState(false);
   const readAbort=useRef<AbortController|null>(null);
   const moreAbort=useRef<AbortController|null>(null);
-  const reload=useCallback(()=>setRefresh(n=>n+1),[]);
+  const reloadNow=useCallback(()=>setRefresh(n=>n+1),[]);
+  // #532: a routine re-read waits while a quick write or a When popover is open (it would unmount the
+  // rows and drop the popover); it runs once they settle. Privacy hide/sign-out below never waits.
+  const deferReload=quick?.deferReload;
+  const reload=useCallback(()=>{if(deferReload?.(reloadNow))return;reloadNow();},[deferReload,reloadNow]);
+  const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,today),[calendarFeed,today]);
   // A session poll is also an ACL witness: membership revocation does not
   // necessarily rotate the authenticated actor generation.
   useTargetTick(reload);
@@ -88,6 +104,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
   const {markHidden}=useTargetWake({
     hide(reason){
       readAbort.current?.abort();moreAbort.current?.abort();
+      quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
       setState({status:"error",key:viewKey,
@@ -100,6 +117,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
     },
     signedOut(){
       readAbort.current?.abort();moreAbort.current?.abort();
+      quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
       setState({status:"error",key:viewKey,reason:"signed-out"});
@@ -201,7 +219,10 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
       language={language} onAction={reload}/>
     <button type="button" onClick={reload}>{message.retry}</button>
   </div>;
-  const groups=c2SevenDayGroups(state.future.tasks,today);
+  // Lingering completed rows (D1) are merged per group, so a group that just lost its last task stays.
+  const groups=c2SevenDayGroups(state.future.tasks,today)
+    .map(group=>({...group,tasks:quick?quick.rows(group.tasks,"day:"+group.day):group.tasks}));
+  const todayRows=state.today?(quick?quick.rows(state.today.tasks,"home-today"):state.today.tasks):[];
   return <section className="targetOverview" data-testid={kind==="home"?"target-home":"target-upcoming"}
     data-target-source="authorized">
     {kind==="home"&&state.summary&&<>
@@ -216,22 +237,24 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
       </div>
       <section className="targetOverviewSection">
         <h2>{language==="cs"?"Dnes a dříve":"Today and earlier"}</h2>
-        {state.today?.tasks.length
-          ?<ul>{state.today.tasks.map(task=><Row key={task.taskId} task={task}
-              language={language} view="Home" openable={openable}/>)}</ul>
+        {todayRows.length
+          ?<ul>{todayRows.map(task=><Row key={task.taskId} task={task}
+              language={language} view="Home" openable={openable} quick={quick} group="home-today"
+              planningRead={planningRead} calendar={calendar}/>)}</ul>
           :<p>{message.noToday}</p>}
       </section>
     </>}
     <section className="targetOverviewSection">
       <h2>{language==="cs"?"Následujících 7 dní":"Next 7 days"}</h2>
-      {state.future.tasks.length===0
+      {groups.every(group=>group.tasks.length===0)
         ?<p className="targetOverviewSubtle">{message.empty}</p>
         :groups.filter(group=>group.tasks.length>0).map(group=>
           <section key={group.day} className="targetOverviewDay" data-target-day={group.day}
             aria-label={dayLabel(group.day,language)}>
             <h3>{dayLabel(group.day,language)}</h3>
             <ul>{group.tasks.map(task=><Row key={task.taskId} task={task}
-              language={language} view={kind==="home"?"Home":"Upcoming"} openable={openable}/>)}</ul>
+              language={language} view={kind==="home"?"Home":"Upcoming"} openable={openable} quick={quick}
+              group={"day:"+group.day} planningRead={planningRead} calendar={calendar}/>)}</ul>
           </section>)}
       {kind==="upcoming"&&state.future.hasMore&&<button type="button"
         disabled={moreBusy} onClick={()=>void loadMore()}>
@@ -244,9 +267,11 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable}:{
     </section>
   </section>;
 }
-export default function TargetOverview({kind,language="cs",taskDetail=false,attentionEnabled=false,whenWrite=false,planningRead=false,calendarFeed}:{
+export default function TargetOverview({kind,language="cs",taskDetail=false,attentionEnabled=false,statusWrite=false,whenWrite=false,planningRead=false,calendarFeed}:{
   /** v28: Home attention "Odložit" opens the When popover (When write gate). */
   whenWrite?:boolean;planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
+  /** #532: the My Plan status write gate also enables the completion square here (no new flag). */
+  statusWrite?:boolean;
   kind:Kind;language?:Language;taskDetail?:boolean;attentionEnabled?:boolean;
 }){
   const runtime=useTargetRuntime(),generation=useTargetGeneration();
@@ -287,12 +312,18 @@ export default function TargetOverview({kind,language="cs",taskDetail=false,atte
   // Independent readers share the verified runtime gate, not the overview's
   // transient loading state. Ordinary polls must never destroy an in-flight
   // attention receipt or its Undo witness. Scope and actor changes still remount.
-  return <>
+  const content=<>
     {kind==="home"&&attentionEnabled&&scope!=="shared"&&<TargetHomeAttention
       key={gate.generation+":"+scope} generation={gate.generation} language={language}
       openable={taskDetail} onRefusal={refusal}
       whenWrite={whenWrite} planningRead={planningRead} calendarFeed={calendarFeed}/>}
     <TargetOverviewRead key={kind+":"+gate.generation} kind={kind}
-      language={language} generation={gate.generation} openable={taskDetail} onRefusal={refusal}/>
+      language={language} generation={gate.generation} openable={taskDetail} onRefusal={refusal}
+      planningRead={planningRead} calendarFeed={calendarFeed}/>
   </>;
+  // #532: one quick-action controller (and toast slot) for Home attention and the lists, keyed by the
+  // verified generation: an actor change drops every pending command, Undo and lingering title.
+  if(!statusWrite&&!whenWrite)return content;
+  return <TaskQuickScope key={gate.generation} language={language} statusWrite={statusWrite} whenWrite={whenWrite}
+    onRefusal={refusal} onChanged={id=>emitTargetChange({kind:"task",id,change:"updated"})}>{content}</TaskQuickScope>;
 }
