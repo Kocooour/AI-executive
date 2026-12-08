@@ -165,6 +165,62 @@ for(const [kind,view] of [["project","Projects"],["note","Notes"]] as const){
   }
 }
 
+test("#534 Projects: a wake re-walks every loaded page, and \"Načíst další\" waits until that re-read answers",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp();
+  // 120 rows: after one "Načíst další" two pages are loaded and more are still available.
+  // Ids and titles sort AFTER every other row of this spec, so later tests' first page is not crowded.
+  const all=withDb(db=>Array.from({length:120},(_,i)=>{
+    const title="534 zz projekt "+t+" "+i;
+    db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run("0-534-z-"+t+"-"+i,SPEC_AREA,title);
+    return title;
+  }));
+  const reads=indexReads(page,"project");
+  try{
+    await page.setViewportSize({width:1280,height:844});
+    await page.goto("/?view=Projects&scope=personal");
+    const list=page.getByTestId("target-scope-list");
+    await expect(list).toHaveAttribute("data-state","ready",{timeout:30_000});
+    const more=list.getByRole("button",{name:"Načíst další"});
+    // exact row titles (textContent concatenates rows without a separator)
+    const mine=async()=>{
+      const shown=new Set(await list.locator("button,span").evaluateAll(nodes=>nodes.map(n=>n.textContent?.trim()??"")));
+      return all.filter(title=>shown.has(title));
+    };
+    const firstPage=(await mine()).length;
+    await expect(more).toBeEnabled({timeout:30_000}); // a mount-time re-read may still be running
+    await more.click();
+    // the titles of this test that are on the two loaded pages (more than one page's worth)
+    await expect.poll(async()=>(await mine()).length,{timeout:30_000}).toBeGreaterThan(firstPage);
+    await expect(list).toHaveAttribute("data-state","ready");
+    const titles=await mine();
+    expect(titles.length).toBeGreaterThan(50);
+    await expect(more).toBeVisible();
+    // a slow server: every index read takes 1.5 s
+    await page.route("**/api/target-staging/project-index/**",async route=>{
+      await new Promise(resolve=>setTimeout(resolve,1500));await route.continue();
+    });
+    const before=reads.n;
+    await startSampler(page,titles);
+    await wake(page);
+    await sleep(page,300);
+    // while the kept rows are re-read, load more is disabled (a click would cancel the re-read and fail)
+    await expect(more).toBeDisabled();
+    await expect.poll(()=>reads.n-before,{timeout:30_000,message:"the wake re-walks both loaded pages"}).toBeGreaterThanOrEqual(2);
+    await expect(more).toBeEnabled({timeout:30_000});
+    await sleep(page,500);
+    const {samples,drops}=await stopSampler(page);
+    expect(samples.filter(s=>s.state!=="ready"),"no loading/error state during the multi-page re-read").toEqual([]);
+    expect(samples.filter(s=>s.present!==titles.length),"every loaded row stays").toEqual([]);
+    expect(drops).toEqual([]);
+    await page.unroute("**/api/target-staging/project-index/**");
+  }finally{
+    // later tests read the first page: this test's 120 rows must not crowd it
+    withDb(db=>db.prepare("UPDATE projects SET status='completed',completed_at_ms=? WHERE id LIKE ? AND status='open'")
+      .run(Date.now(),"0-534-z-"+t+"-%"));
+  }
+});
+
 test("#534 Area access removal: the revoked shared row leaves the list within the documented bound",async({page})=>{
   test.setTimeout(120_000);
   const t=stamp();

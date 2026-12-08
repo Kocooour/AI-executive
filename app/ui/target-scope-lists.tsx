@@ -44,6 +44,9 @@ type State=
   |{kind:"idle"}
   |{kind:"loading";session:Session}
   |{kind:"ready";session:Session;rowKind:"project"|"note";page:GlobalIndexPage;more:boolean;
+    /** #534: the kept rows are being re-read (wake/tick): "load more" waits until the re-read answers
+     * (the session is busy; a click would cancel the re-read and fail). */
+    refreshing?:boolean;
     /** When the read behind these rows started (a local status override older than it is settled). */
     readAt?:number}
   |{kind:"error";reason:GlobalIndexFailure|"hidden"};
@@ -107,7 +110,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     const previous=stateRef.current;
     const kept=previous.kind==="ready"&&previous.session===session&&previous.rowKind===kind?previous:null;
     const wanted=kept?loadedRowCount(kept.page):0;
-    setState(kept?(kept.more?{...kept,more:false}:kept):{kind:"loading",session});
+    setState(kept?{...kept,more:false,refreshing:true}:{kind:"loading",session});
     const readAt=Date.now();
     // A transient 409 (a write committed during the read) or 503 (busy) is retried, bounded.
     void readWithTransientRetry(()=>walkTo(session,wanted),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
@@ -132,6 +135,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     const wanted=loadedRowCount(current.page);
     const readAt=Date.now();
     const walk=()=>walkTo(live,wanted);
+    setState({...current,refreshing:true});
     void (async()=>{
       // #533: a transient failure (409 read_stale_reload while a write commits, 503 busy) of an
       // ALREADY READY list keeps the current rows and retries; only a lasting or a privacy failure
@@ -215,7 +219,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     setNonce(value=>value+1);
   },[]);
   async function more(){
-    if(state.kind!=="ready"||state.more||!state.page.hasMore||state.session!==session||
+    if(state.kind!=="ready"||state.more||state.refreshing||!state.page.hasMore||state.session!==session||
       document.visibilityState==="hidden"||!navigator.onLine)return;
     const current=state;
     const id=++epoch.current;
@@ -293,7 +297,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
           {circle&&<ProjectCompleteFeedback {...circle}/>}
         </li>;})}
       </ul>))}
-    {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more}
+    {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more||state.refreshing===true}
       onClick={()=>{statusRef.current?.focus();void more();}}>
       {state.more?copy.loadingMore:copy.loadMore}</button>}
     {projectComplete&&kind==="project"&&completion.overlay}
