@@ -5,6 +5,7 @@
 import {test,expect} from "./fixtures";
 import type {Locator,Page,TestInfo} from "@playwright/test";
 import {DatabaseSync} from "node:sqlite";
+import {realpathSync} from "node:fs";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
 import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
@@ -16,8 +17,11 @@ test.use({deviceScaleFactor:3});
 type Store={directory:string;ownerUserId:string;restoreGeneration:string;seed:{areaId:string;
   revokeProjects:Record<string,{areaId:string;adminId:string;projectId:string;projectTitle:string}>}};
 const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as Store|null;
+const specArea="area:e2e:spec:quick-actions-532";
 const withDb=<T>(fn:(db:DatabaseSync)=>T):T=>{
-  if(!store)throw Error("real synthetic store required");
+  if(!store||!process.env.LUMI_E2E_RUN_DIR||store.ownerUserId!=="e2e-owner"||
+    realpathSync(store.directory)!==path.join(realpathSync(process.env.LUMI_E2E_RUN_DIR),"target-store"))
+    throw Error("isolated synthetic store required");
   const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
   try{return fn(db);}finally{db.close();}
@@ -26,7 +30,7 @@ let testPrefix="";
 const id=(raw:string)=>testPrefix+raw;
 const task=(raw:string,title:string,due:string|null=null,plan:string|null=null,projectId:string|null=null)=>withDb(db=>{
   if(projectId)db.prepare("INSERT INTO tasks(id,project_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),projectId,title,due);
-  else db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),store!.seed.areaId,title,due);
+  else db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),specArea,title,due);
   if(plan)db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id(raw),plan);
 });
 const one=(sql:string,...a:string[])=>withDb(db=>db.prepare(sql).get(...a) as Record<string,unknown>|undefined);
@@ -40,6 +44,20 @@ const stamp=()=>Math.random().toString(36).slice(2,8);
 test.beforeEach(({},info)=>{
   const name=info.title.match(/^Q\d+[a-z]?/i)?.[0].toLowerCase()??"case";
   testPrefix=`0-q-${name}-${stamp()}-`;
+  withDb(db=>{
+    const workspace=db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(store!.ownerUserId) as {id:string}|undefined;
+    if(!workspace)throw Error("missing synthetic owner workspace");
+    db.prepare("INSERT OR IGNORE INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'private',?,?)")
+      .run(specArea,"Spec #532",workspace.id,store!.ownerUserId);
+    // Home is scoped to all personal Areas, not a single Area. Clear only earlier synthetic
+    // owner's due/planned items from this isolated run so its five-row limit is deterministic.
+    db.prepare(`UPDATE tasks SET status='completed',completed_at_ms=1 WHERE status='open' AND id IN (
+      SELECT t.id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+      JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
+      LEFT JOIN personal_task_plans plan ON plan.task_id=t.id AND plan.user_id=?
+      WHERE a.kind='private' AND a.owner_user_id=? AND a.id<>? AND
+      (t.due_on<=? OR plan.when_on<=?))`).run(store!.ownerUserId,store!.ownerUserId,specArea,localDay(0),localDay(0));
+  });
 });
 test.afterEach(()=>{
   if(!store||!testPrefix)return;
@@ -286,7 +304,7 @@ for(const width of [390,1280]){
   test(`Q4 project detail tasks: square + Undo, completed shows a check, When from the resolved state, viewer has no controls and the server refuses at ${width}px`,async({page})=>{
     test.setTimeout(180_000);
     const t=stamp()+width,pid="q4p:"+t,a="Q4 úkol A "+t,b="Q4 úkol B "+t,done="Q4 hotový "+t,deadline=localDay(2);
-    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4 projekt "+t));
+    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4 projekt "+t));
     task("q4a:"+t,a,null,null,pid);task("q4b:"+t,b,deadline,localDay(1),pid);task("q4d:"+t,done,null,null,pid);
     withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id=?").run(id("q4d:"+t)));
     const net=writes(page);
@@ -362,7 +380,7 @@ for(const width of [390,1280]){
 test("Q4b project detail: a failed When read never completes the task (the Undo could not restore its day)",async({page})=>{
   test.setTimeout(120_000);
   const t=stamp(),pid="q4bp:"+t,title="Q4b den "+t,raw="q4bt:"+t;
-  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4b projekt "+t));
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4b projekt "+t));
   task(raw,title,null,localDay(1),pid);
   const net=writes(page);
   let failRead=true;
@@ -389,7 +407,7 @@ test("Q4b project detail: a failed When read never completes the task (the Undo 
 test("Q4c project detail: a held uncertain completion keeps its exact retry after the re-read and a closed toast",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),pid="q4cp:"+t,title="Q4c nejisté "+t,raw="q4ct:"+t;
-  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4c projekt "+t));
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4c projekt "+t));
   task(raw,title,null,null,pid);
   const net=writes(page);
   let lose=true;
@@ -789,7 +807,7 @@ for(const width of [390,1280]){
       const t=stamp()+width+theme,today="Q7 dnes "+theme+" "+t,att="Q7 pozornost "+theme+" "+t,up="Q7 příště "+theme+" "+t;
       const pid="q7p:"+t,child="Q7 v projektu "+theme+" "+t;
       task("q7t:"+t,today,null,localDay(0));task("q7a:"+t,att,localDay(-1));task("q7u:"+t,up,localDay(6),localDay(3));
-      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q7 projekt "+t));
+      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q7 projekt "+t));
       task("q7c:"+t,child,null,null,pid);
       await page.addInitScript(({mode,origin})=>{if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);},
         {mode:theme,origin:new URL(baseURL!).origin});
@@ -852,7 +870,7 @@ test.describe("phone without hover (mobile emulation)",()=>{
     const t=stamp(),title="Q6b tlačítko "+t,pid="q6bp:"+t,ptitle="Q6b projektový "+t;
     task("q6b:"+t,title,null,localDay(0));
     const later="Q6b nadcházející "+t;task("q6bu:"+t,later,null,localDay(2));
-    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q6b projekt "+t));
+    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q6b projekt "+t));
     task("q6bp:"+t,ptitle,null,null,pid);
     expect(await page.evaluate(()=>matchMedia("(hover:none)").matches)).toBe(true);
     const opacity=(el:Locator)=>el.evaluate(node=>getComputedStyle(node).opacity);
