@@ -161,6 +161,8 @@ for(const width of [390,1280]){
     expect(due("q1a:"+t)).toBeNull();
     // after the linger the completed rows leave the list
     await expect(rowOf(lists,b)).toHaveCount(0,{timeout:20_000});
+    expect(await lists.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
   });
 
   test(`Q2 Home attention card: one-tap square with Undo; Odložit stays at ${width}px`,async({page})=>{
