@@ -39,6 +39,8 @@ import "./target-scopes.css";
 import "./target-details.css";
 
 const visibleOnline=()=>document.visibilityState!=="hidden"&&navigator.onLine;
+/** #534: minimum age of a ready list before an ordinary (non-forced) wake re-reads it again. */
+export const WAKE_REWALK_MIN_MS=10_000;
 type Session=NonNullable<ReturnType<typeof useScopeSession>>;
 type State=
   |{kind:"idle"}
@@ -188,6 +190,11 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       const choice=consumeGlobalIndexWake(wakeGate.current,Date.now(),force);
       wakeGate.current=choice.gate;
       if(!choice.reload)return;
+      // #534: a same-view wake re-walks every loaded page (rate-limited bucket shared with the sidebar
+      // and the tick). A ready list read less than WAKE_REWALK_MIN_MS ago is still fresh: the 60 s ACL
+      // tick keeps re-verifying it. After a hide/offline the list is an error state, never skipped.
+      const current=stateRef.current;
+      if(!force&&current.kind==="ready"&&current.readAt!==undefined&&Date.now()-current.readAt<WAKE_REWALK_MIN_MS)return;
       sessionRef.current?.resume();
       setNonce(value=>value+1);
     };

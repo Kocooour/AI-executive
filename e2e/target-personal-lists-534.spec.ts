@@ -114,6 +114,8 @@ async function wake(page:Page,pageshow=false){
   },pageshow);
 }
 const sleep=(page:Page,ms:number)=>page.waitForTimeout(ms);
+/** A ready list read less than WAKE_REWALK_MIN_MS (10 s) ago is not re-read by an ordinary wake. */
+const STALE_FOR_WAKE_MS=10_500;
 
 for(const [kind,view] of [["project","Projects"],["note","Notes"]] as const){
   for(const width of kind==="project"?[390,1280]:[1280]){
@@ -128,6 +130,11 @@ for(const [kind,view] of [["project","Projects"],["note","Notes"]] as const){
       await expect(list).toHaveAttribute("data-state","ready");
       const sidebarShown=kind==="project"&&width===1280&&await page.getByTestId("target-sidebar-projects").isVisible();
       if(sidebarShown)for(const title of titles)await expect(page.getByTestId("target-sidebar-projects")).toContainText(title);
+      // A wake right after the read is throttled (no new read: rate-limit budget of the multi-page walk).
+      const fresh=reads.n;
+      await wake(page);await sleep(page,800);
+      expect(reads.n-fresh,"a wake within 10 s of the last read does not re-read").toBe(0);
+      await sleep(page,STALE_FOR_WAKE_MS);
       const before=reads.n;
       await startSampler(page,titles);
       // Ordinary returns to the window, then frequent wakes (faster than a read can finish).
@@ -135,7 +142,8 @@ for(const [kind,view] of [["project","Projects"],["note","Notes"]] as const){
       for(let i=0;i<12;i++){await wake(page,true);await sleep(page,120);}
       await sleep(page,1500);
       const {samples,drops}=await stopSampler(page);
-      expect(reads.n-before,"the wakes really re-read the list from the server").toBeGreaterThanOrEqual(3);
+      // after 10 s the first wake re-reads; the rest of the burst is within 10 s of that read
+      expect(reads.n-before,"the wakes really re-read the list from the server").toBeGreaterThanOrEqual(1);
       expect(samples.length).toBeGreaterThanOrEqual(20);
       expect(samples.filter(s=>s.state!=="ready"),"no loading/error state while the same view re-reads").toEqual([]);
       expect(samples.filter(s=>s.present!==titles.length),"every row stays").toEqual([]);
@@ -200,6 +208,7 @@ test("#534 Projects: a wake re-walks every loaded page, and \"Načíst další\"
     await page.route("**/api/target-staging/project-index/**",async route=>{
       await new Promise(resolve=>setTimeout(resolve,1500));await route.continue();
     });
+    await sleep(page,STALE_FOR_WAKE_MS);
     const before=reads.n;
     await startSampler(page,titles);
     await wake(page);
@@ -234,6 +243,8 @@ test("#534 Area access removal: the revoked shared row leaves the list within th
   await expect(list).toHaveAttribute("data-state","ready");
   // Remove the owner's access (the ACL / policy change), then return to the window.
   withDb(db=>db.prepare("DELETE FROM area_members WHERE area_id=? AND user_id=?").run(shared.areaId,store!.ownerUserId));
+  // (an ordinary wake re-reads a list older than 10 s; the 60 s ACL tick covers fresher ones)
+  await sleep(page,STALE_FOR_WAKE_MS);
   const started=Date.now();
   await wake(page);
   await expect(list).not.toContainText(shared.title,{timeout:ACL_REMOVAL_BOUND_MS});

@@ -1,8 +1,10 @@
 /** #534: per-spec data isolation on the shared real isolated store of ONE Playwright process.
  * Several personal acceptance specs run against the same synthetic SQLite store when they are
  * invoked together (any order). Each spec therefore writes into its OWN private Area (prefix) and
- * closes everything it left open when it ends (cleanup), so the next spec's open lists (My Plan,
- * Home, Projects, Someday) never contain the previous spec's rows. Synthetic store only. */
+ * closes the tasks and projects it left open when it ends (cleanup), so the next spec's OPEN task
+ * lists (My Plan, Home, Someday) do not contain the previous spec's rows. Completed projects and
+ * notes still appear in the Projects/Notes indexes (they do not filter by status), and shared test
+ * Areas of a spec stay in the store. Synthetic store only. */
 import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 
@@ -14,9 +16,14 @@ function withStore<T>(store:IsolatedStore,fn:(db:DatabaseSync)=>T):T{
   finally{db.close();}
 }
 
+const SPEC_AREA=/^area:e2e:spec:[a-z0-9-]+$/;
+function specArea(areaId:string):void{
+  if(!SPEC_AREA.test(areaId))throw Error("spec Area ids use the area:e2e:spec: prefix");
+}
+
 /** Creates (once) a private Area of the signed-in owner, used only by one spec. */
 export function ensureSpecArea(store:IsolatedStore,areaId:string,title:string):string{
-  if(!/^area:e2e:spec:[a-z0-9-]+$/.test(areaId))throw Error("spec Area ids use the area:e2e:spec: prefix");
+  specArea(areaId);
   withStore(store,db=>{
     const workspace=db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?")
       .get(store.ownerUserId) as {id:string}|undefined;
@@ -31,6 +38,7 @@ export function ensureSpecArea(store:IsolatedStore,areaId:string,title:string):s
 /** Completes every task and project the spec left open in its Area (a completed task also loses its
  * personal When plan through the store's reconcile trigger, and leaves Someday). */
 export function closeSpecArea(store:IsolatedStore,areaId:string):{tasks:number;projects:number}{
+  specArea(areaId);
   return withStore(store,db=>{
     const now=Date.now();
     const tasks=db.prepare(`UPDATE tasks SET status='completed',completed_at_ms=?
@@ -44,6 +52,7 @@ export function closeSpecArea(store:IsolatedStore,areaId:string):{tasks:number;p
 
 /** Open tasks of `areaId` (for a cleanup assertion). */
 export function openTasksIn(store:IsolatedStore,areaId:string):number{
+  specArea(areaId);
   return withStore(store,db=>Number((db.prepare(`SELECT COUNT(*) AS n FROM tasks WHERE status='open'
     AND (area_id=? OR project_id IN (SELECT id FROM projects WHERE area_id=?))`).get(areaId,areaId) as {n:number}).n));
 }
