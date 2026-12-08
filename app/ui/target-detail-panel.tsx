@@ -245,7 +245,8 @@ function ProjectTaskRow({task,projectId,copy,openable}:{task:ProjectTask;project
     {quick&&(done
       ?<span className="stagingMyPlanSquare stagingMyPlanDone targetQuickDone" role="img"
         aria-label={quick.copy.completedRow+": "+task.title}>✓</span>
-      :writable&&quick.statusWrite
+      // The DTO has no When: completion needs the When read (Undo restores the day), see `complete`.
+      :writable&&quick.statusWrite&&quick.whenWrite
         ?<TaskQuickSquare quick={quick} task={quickTask} group={"project:"+projectId}/>
         :<span className="stagingMyPlanSquare targetQuickDone" aria-hidden="true"/>)}
     {openable

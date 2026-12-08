@@ -78,7 +78,8 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   },[]);
 
   // Lingering rows expire on their own clock.
-  const nextExpiry=lingering.current.reduce((m,l)=>Math.min(m,l.until),Infinity);
+  // Held rows never expire (they wait for their command), so they must not pin the next expiry.
+  const nextExpiry=lingering.current.reduce((m,l)=>held(l.task.taskId)?m:Math.min(m,l.until),Infinity);
   useEffect(()=>{
     if(!Number.isFinite(nextExpiry))return;
     const timer=window.setTimeout(()=>{
@@ -157,12 +158,20 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     let touched:string|undefined;
     try{
       // The completion records the actor's When so that Undo can restore it (as in My Plan).
+      // Completion drops the actor's When; without the recorded day the Undo could not restore it, so a
+      // row whose DTO carries no When completes only after the read succeeded (never a silent loss).
       let previousWhenOn=task.whenOn;
-      if(previousWhenOn===undefined&&whenWrite){
+      if(previousWhenOn===undefined){
+        if(!whenWrite)return;
         const state=await readMyPlanWhenState({taskId:task.taskId,areaId:task.areaId,signal:controller.signal});
         if(controller.signal.aborted||!live.current)return;
-        if(state.ok===true)previousWhenOn=state.state.whenOn;
-        else if(state.ok===false&&state.reason==="signed-out"){notice(copy.signedOut);refused.current();return;}
+        if(state.ok===false){
+          notice(failureMessage(state.reason));
+          if(state.reason==="signed-out")refused.current();
+          if(state.reason==="stale")touched=task.taskId;
+          return;
+        }
+        previousWhenOn=state.state.whenOn;
       }
       const prepared=await prepareMyPlanStatus({taskId:task.taskId,areaId:task.areaId,status:"completed",
         ...(previousWhenOn!==undefined?{previousWhenOn}:{}),signal:controller.signal});
@@ -361,7 +370,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   const busy=op.current!==null;
   /** Shown as completed (check, muted title): a lingering completion or an unconfirmed Undo of one. */
   const isLingering=(taskId:string)=>!heldComplete.current.has(taskId)&&
-    (lingering.current.some(l=>l.task.taskId===taskId)||heldUndo.current.has(taskId));
+    (lingering.current.some(l=>l.task.taskId===taskId&&(l.until>Date.now()||held(taskId)))||heldUndo.current.has(taskId));
   /** Rows of a group plus its lingering completed rows (D1): the row object the user tapped is kept as is,
    * so `T` is whatever the list renders. A row with an unconfirmed Undo keeps lingering until settled. */
   function rows<T extends QuickTask>(tasks:readonly T[],group:string):T[]{

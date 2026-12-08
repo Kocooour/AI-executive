@@ -286,7 +286,8 @@ for(const width of [390,1280]){
     await expect(detail.getByTestId("target-undo-toast")).toBeVisible();
     await expect(detail.getByRole("img",{name:"Dokončeno: "+a})).toBeVisible();
     await toast.getByRole("button",{name:"Zpět"}).click();
-    await expect.poll(()=>status("q4a:"+t)).toBe("open");
+    // The detail serializes its writer probes behind the re-reads (~5 s under load), as in #533.
+    await expect.poll(()=>status("q4a:"+t),{timeout:30_000}).toBe("open");
     expect(net.count(STATUS)).toBe(2);
     await expect(square(detail,a)).toBeVisible({timeout:20_000});
     // the title still opens the task detail
@@ -338,6 +339,33 @@ for(const width of [390,1280]){
     expect(own).toBe(200);
   });
 }
+
+test("Q4b project detail: a failed When read never completes the task (the Undo could not restore its day)",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),pid="q4bp:"+t,title="Q4b den "+t,raw="q4bt:"+t;
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4b projekt "+t));
+  task(raw,title,null,localDay(1),pid);
+  const net=writes(page);
+  let failRead=true;
+  await page.route("**/api/target-staging/task-temporal/personal-when/command?*",async route=>{
+    if(route.request().method()!=="GET"||!failRead)return route.fallback();
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  const detail=await projectDetail(page,1280,pid);
+  await square(detail,title).click();
+  await expect(page.getByTestId("target-undo-toast")).toContainText("nepodařilo");
+  expect(net.count(STATUS)).toBe(0);
+  expect(status(raw)).toBe("open");
+  expect(plan(raw)).toBe(localDay(1));
+  failRead=false;
+  await square(detail,title).click();
+  await expect.poll(()=>status(raw)).toBe("completed");
+  expect(net.count(STATUS)).toBe(1);
+  expect(net.bodies(STATUS)[0].previousWhenOn).toBe(localDay(1));
+  await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("open");
+  await expect.poll(()=>plan(raw)).toBe(localDay(1));
+});
 
 test(`Q5 uncertain completion and Undo are honest: retries re-send the SAME command, never the opposite`,async({page})=>{
   test.setTimeout(180_000);
