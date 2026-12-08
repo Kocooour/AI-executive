@@ -370,7 +370,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           </>}
           {targetOverview && <TargetOverview kind={view==="Home"?"home":"upcoming"}
             language={language} taskDetail={detailGates.task} attentionEnabled={targetHomeAttention}
-            whenWrite={Boolean(targetMyPlan?.whenWrite)} planningRead={Boolean(targetPlanning?.deferLoad)}
+            statusWrite={Boolean(targetMyPlan?.statusWrite)} whenWrite={Boolean(targetMyPlan?.whenWrite)} planningRead={Boolean(targetPlanning?.deferLoad)}
             calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} />}
           {view === "Today" && !targetPlan && <TodayTop app={app} />}
           {view==="Search" && targetSearch
@@ -403,7 +403,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           :<TargetPrivateNoteAreaChooser language={language} createEnabled={targetPrivateNoteCreate}
             onClose={closeAreaChooser} onCreated={createdPrivateNote}/>)}
       {!(scopesOn && targetView) && <DetailPanel app={app} />}
-      {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><ProjectCompleteContext.Provider value={Boolean(targetPlanning?.projectComplete)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} /></ProjectCompleteContext.Provider></PlanningReadContext.Provider>}
+      {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><ProjectCompleteContext.Provider value={Boolean(targetPlanning?.projectComplete)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} quickActions={{statusWrite:Boolean(targetMyPlan?.statusWrite),whenWrite:Boolean(targetMyPlan?.whenWrite)}} /></ProjectCompleteContext.Provider></PlanningReadContext.Provider>}
       <AssistantPanel app={app} />
       <DeferPopover app={app} />
       <ConfirmDialog app={app} />

@@ -8,6 +8,8 @@ export type ProjectTasksProject={
 export type ProjectTasksTask={
   id:string;title:string;projectId:string;areaId:string;
   effectiveAreaId:string;areaKind:"private"|"shared";assignedToMe?:boolean;
+  /** #532: the child task's open/completed status. */
+  status:"open"|"completed";
 };
 export type ProjectTasksPage={
   project:ProjectTasksProject;tasks:ProjectTasksTask[];
@@ -58,9 +60,10 @@ export function parseProjectTasksPage(
   const tasks:ProjectTasksTask[]=[];
   for(const raw of value.tasks){
     if(!record(raw)||!exact(raw,[
-      "id","title","projectId","areaId","effectiveAreaId","areaKind",
+      "id","title","projectId","areaId","effectiveAreaId","areaKind","status",
       ...(project.areaKind==="shared"?["assignedToMe"]:[]),
     ])||!readableProjectId(raw.id)||!validTitle(raw.title)||
+      (raw.status!=="open"&&raw.status!=="completed")||
       raw.projectId!==project.id||raw.areaId!==project.areaId||
       raw.effectiveAreaId!==project.areaId||raw.areaKind!==project.areaKind||
       (project.areaKind==="shared"&&typeof raw.assignedToMe!=="boolean")||

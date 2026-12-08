@@ -13,6 +13,7 @@ import {readHomeAttention,readMoreHomeAttention,changeHomeAttention,undoHomeAtte
   from "../../lib/target-home-attention-actions";
 import type {AttentionPage,AttentionItem} from "../../lib/target-staging-attention-client";
 import {TargetWhenAction} from "./target-row-actions";
+import {TaskQuickSquare,useTaskQuick} from "./target-task-quick-actions";
 import {prepareMyPlanWhen,dispatchMyPlanWhen} from "../../lib/target-staging-my-plan-when-client";
 import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
 import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-staging-my-plan-when-undo";
@@ -62,6 +63,8 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   whenWrite?:boolean;planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
 }){
   const t=labels[language],runtime=useTargetRuntime();
+  // #532: one-tap completion square with guarded Undo (shared Home controller); Odložit (D4) stays.
+  const quick=useTaskQuick();
   const [state,setState]=useState<State>({kind:"loading"});
   const [hidden,setHidden]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -120,6 +123,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     refreshPending.current=false;focusPending.current=false;focusedBeforeSwap.current=null;pickerRef.current=null;
     setHidden(true);setState({kind:"loading"});setUndo(null);setNotice("");
     setBusy(false);setPicker(null);setExpanded(false);setCustom("");
+    quick?.conceal();
   };
   const {markHidden}=useTargetWake({
     hide:conceal,signedOut:conceal,
@@ -151,7 +155,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       const active=document.activeElement;
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       pickerRef.current=null;setPicker(null);setCustom("");setExpanded(false);
-      setState({kind:"error"});setUndo(null);
+      {quick?.conceal();setState({kind:"error"});}setUndo(null);
       if(unauthorized)onRefusal();
     };
     void (async()=>{
@@ -231,9 +235,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       const result=await readMoreHomeAttention(state.page,controller.signal);
       if(controller.signal.aborted||!live())return;
       if(result.status==="ok"){setState({kind:"ready",page:result.page});setExpanded(true);}
-      else{setUndo(null);setState({kind:"error"});setExpanded(false);
+      else{setUndo(null);{quick?.conceal();setState({kind:"error"});}setExpanded(false);
         if(result.status==="unauthorized")onRefusal();}
-    }catch{if(!controller.signal.aborted){setState({kind:"error"});setUndo(null);setExpanded(false);}}
+    }catch{if(!controller.signal.aborted){{quick?.conceal();setState({kind:"error"});}setUndo(null);setExpanded(false);}}
     finally{finish(controller);}
   }
   async function hide(item:AttentionItem,action:"snooze"|"dismiss",until:number|null){
@@ -329,8 +333,10 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     <button ref={retryRef} type="button" onClick={reload}>{t.retry}</button></section>;
   const {page}=state;
   if(page.explanationLanguage!==language||!page.explanations)return <p role="status">{t.loading}</p>;
-  if(!page.items.length&&!undo)return null;
-  const items=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
+  const visible=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
+  // A just completed card lingers briefly as a check beside its Undo (D1), even if the re-read dropped it.
+  const items=quick?quick.rows(visible,"attention"):visible;
+  if(!items.length&&!undo)return null;
   const explanations=new Map(page.explanations.map(x=>[x.attentionKey,x]));
   return <section ref={sectionRef} className="targetOverviewSection targetHomeAttention" data-testid="target-home-attention"
     aria-label={t.heading}>
@@ -341,10 +347,14 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     {whenUndo&&<button type="button" disabled={busy||picker!==null} data-testid="target-home-attention-when-undo"
       aria-label={t.undoSnooze+whenUndo.title} onClick={()=>void restoreWhen()}>{t.undo}</button>}
     <ul>{items.map(item=>{
-      const explanation=explanations.get(item.attentionKey)!;
+      const explanation=explanations.get(item.attentionKey);
+      const lingering=quick?.isLingering(item.taskId)===true;
       return <li className="targetOverviewRow" key={item.attentionKey}
-        data-testid="target-home-attention-item" data-rule={item.ruleId}>
-        <span className="stagingMyPlanSquare targetHomeAttentionMarker" aria-hidden="true"/>
+        data-testid="target-home-attention-item" data-rule={item.ruleId} data-lingering={lingering?"true":undefined}>
+        {quick&&quick.statusWrite
+          ?<TaskQuickSquare quick={quick} task={item} group="attention"
+            tone={item.ruleId==="deadline_overdue"?"danger":item.ruleId==="deadline_soon"?"warning":undefined}/>
+          :<span className="stagingMyPlanSquare targetHomeAttentionMarker" aria-hidden="true"/>}
         <div className="targetOverviewRowBody">
           {openable&&detailIdOk(item.taskId)
             ?<button type="button" className="stagingMyPlanOpen" data-detail-row={"task:"+item.taskId}
@@ -352,11 +362,11 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
               onClick={event=>openTargetDetail({kind:"task",id:item.taskId,view:"Home"},event.currentTarget)}>
                 <strong>{item.title}</strong></button>
             :<strong>{item.title}</strong>}
-          <p className="targetHomeAttentionReason">{explanation.reason}</p>
-          <details className="targetOverviewWhy"><summary>{t.why}</summary>
+          {explanation&&<p className="targetHomeAttentionReason">{explanation.reason}</p>}
+          {explanation&&<details className="targetOverviewWhy"><summary>{t.why}</summary>
             <p>{explanation.why}</p>
-          </details>
-          <div className="targetHomeAttentionActions">
+          </details>}
+          {!lingering&&<div className="targetHomeAttentionActions">
             {whenWrite
               ?<TargetWhenAction language={language} taskId={item.taskId} title={item.title} today={localMyPlanDate()}
                 whenOn={item.whenOn} someday={false} dueOn={item.dueOn} planningRead={planningRead} calendar={calendar}
@@ -369,7 +379,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
               :<button type="button" disabled={busy} aria-expanded={picker===item.attentionKey}
                 onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}
             <button type="button" disabled={busy} onClick={()=>void hide(item,"dismiss",null)}>{t.dismiss}</button>
-          </div>
+          </div>}
           {picker===item.attentionKey&&!(whenWrite&&whenPopoverKey.current===item.attentionKey)&&<div className="targetHomeAttentionActions">
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning())}>{t.tomorrow}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+DAY)}>{t.day}</button>

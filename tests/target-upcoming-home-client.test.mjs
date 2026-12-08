@@ -157,7 +157,11 @@ test("C-2 abort settles even if the fetch adapter ignores its signal",async()=>{
 test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecycle",()=>{
   const ui=readFileSync(new URL("../app/ui/target-overview.tsx",import.meta.url),"utf8");
   const dayReader=readFileSync(new URL("../lib/target-my-plan-day-task-read-model.ts",import.meta.url),"utf8");
-  assert.match(ui,/useTargetTick\(reload\)/,"membership can change while the generation remains valid");
+  assert.match(ui,/useTargetTick\(reloadNow\)/,"membership can change while the generation remains valid; the witness tick is never deferred");
+  assert.doesNotMatch(ui,/useTargetTick\(reload\)/);
+  // #532 fail closed: every error state also invalidates the quick-action controller.
+  assert.doesNotMatch(ui,/setState\(\{status:"error"/);
+  assert.match(ui,/const fail=useCallback\(\(next:ViewState\)=>\{conceal\?\.\(\);setState\(next\);\}/);
   assert.match(ui,/useTargetWake\(\{/);
   assert.match(ui,/hide\(reason\)\{/);
   assert.match(ui,/readAbort\.current\?\.abort\(\);moreAbort\.current\?\.abort\(\)/);
@@ -166,7 +170,11 @@ test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecyc
   assert.match(ui,/setPrivacyHidden\(false\)/);
   assert.match(ui,/markHidden\(\)/,"initial hidden or offline mount must require a fresh wake");
   assert.match(ui,/privacyHidden\|\|document\.visibilityState==="hidden"\|\|!navigator\.onLine/);
-  assert.match(ui,/state\.status==="loading"\|\|\(!privacyHidden&&state\.key!==viewKey\)/);
+  assert.match(ui,/state\.status==="loading"\|\|\(!privacyHidden&&state\.key!==viewKey&&!revalidating\)/);
+  // #532: only a plain refresh of the SAME view (actor generation, kind, scope, date) keeps ready rows.
+  assert.match(ui,/const baseKey=\[generation,kind,filter,today\]\.join\(":"\)/);
+  assert.match(ui,/const revalidating=state\.status==="ready"&&state\.key!==viewKey&&state\.base===baseKey/);
+  assert.match(ui,/if\(privacyHidden\|\|state\.status==="error"\)return/,"privacy hide and errors still replace rows at once");
   assert.match(dayReader,/m\.role IN \('editor','admin'\) AND t\.assignee_user_id=actor\.id/,
     "each verified tick re-reads the server-authorized actor assignment");
   assert.doesNotMatch(ui,/localStorage|sessionStorage|indexedDB|legacyTasks/);

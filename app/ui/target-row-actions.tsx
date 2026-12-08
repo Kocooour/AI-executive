@@ -44,7 +44,7 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
 }
 
 export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
-  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,onSnooze,snoozeLabel}:{
+  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,onSnooze,snoozeLabel,resolve}:{
   language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
   dueOn:string|null;
   /** The ✦ read is gated separately (default off). */
@@ -52,6 +52,9 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
   /** Visible text instead of the calendar icon (Home attention "Odložit"). */
   label?:string;onOpenChange?:(open:boolean)=>void;onSnooze?:()=>void;snoozeLabel?:string;
+  /** #532: rows whose DTO carries no When/deadline read the actor's current state (read-only GET) before
+   * the popover opens; null keeps it closed (the caller reports why). Without it the props are used. */
+  resolve?:(signal:AbortSignal)=>Promise<{whenOn:string|null;someday:boolean;dueOn:string|null}|null>;
 }){
   const copy=whenCopy(language);
   const [anchor,setAnchor]=useState<HTMLButtonElement|null>(null);
@@ -59,7 +62,25 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   const [state,setState]=useState<WhenSuggestionState>(planningRead?"loading":"off");
   const [suggestion,setSuggestion]=useState<DeferSuggestion|null>(null);
   const cal=useMemo<DeferCalendar>(()=>calendar??{state:"unknown"},[calendar]);
-  const openIt=useCallback(()=>{if(!busy)setOpen(true);},[busy]);
+  const [resolved,setResolved]=useState<{whenOn:string|null;someday:boolean;dueOn:string|null}|null>(null);
+  const [resolving,setResolving]=useState(false);
+  const resolveRef=useRef(resolve);resolveRef.current=resolve;
+  const resolveAbort=useRef<AbortController|null>(null);
+  useEffect(()=>()=>resolveAbort.current?.abort(),[]);
+  const openIt=useCallback(()=>{
+    if(busy)return;
+    const read=resolveRef.current;
+    if(!read){setOpen(true);return;}
+    if(resolveAbort.current)return; // one read at a time; the popover opens when it answers
+    const controller=new AbortController();resolveAbort.current=controller;setResolving(true);
+    void read(controller.signal).then(state=>{
+      if(controller.signal.aborted)return;
+      if(state){setResolved(state);setOpen(true);}
+    }).finally(()=>{if(resolveAbort.current===controller){resolveAbort.current=null;setResolving(false);}});
+  },[busy]);
+  const whenNow=resolve?resolved?.whenOn??null:whenOn;
+  const somedayNow=resolve?resolved?.someday===true:someday;
+  const dueNow=resolve?resolved?.dueOn??null:dueOn;
   useRowSwipeOpen(anchor,true,openIt);
   const openRef=useRef(onOpenChange);openRef.current=onOpenChange;
   useEffect(()=>{openRef.current?.(open);},[open]);
@@ -72,19 +93,19 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
     void fetchDeferLoad({taskId,date:today,signal:controller.signal}).then(result=>{
       if(controller.signal.aborted)return;
       if(result.ok===false){setState("none");return;}
-      const s=suggestNearestDay({today,dueOn:result.load.dueOn,loads:result.load.loads,calendar:cal,currentWhenOn:whenOn});
+      const s=suggestNearestDay({today,dueOn:result.load.dueOn,loads:result.load.loads,calendar:cal,currentWhenOn:whenNow});
       setSuggestion(s);setState(s?"ready":"none");
     });
     return()=>controller.abort();
-  },[open,planningRead,taskId,today,cal,whenOn]);
+  },[open,planningRead,taskId,today,cal,whenNow]);
 
   return <>
     <button type="button" ref={setAnchor} className={label?undefined:"targetWhenTrigger"} data-testid={testId??"target-when-trigger"}
       aria-label={label?label+": "+title:copy.trigger(title)} aria-haspopup="dialog" aria-expanded={open}
-      disabled={label?busy:undefined}
-      onClick={()=>setOpen(o=>!o)}>{label??<CalendarIcon/>}</button>
+      disabled={label?busy:undefined} aria-busy={resolving||undefined}
+      onClick={()=>{if(resolve&&!open)openIt();else setOpen(o=>!o);}}>{label??<CalendarIcon/>}</button>
     <TargetWhenPopover open={open} anchor={anchor} onClose={()=>setOpen(false)} language={language}
-      title={title} today={today} whenOn={whenOn} someday={someday} dueOn={dueOn}
+      title={title} today={today} whenOn={whenNow} someday={somedayNow} dueOn={dueNow}
       suggestion={suggestion} suggestionState={state} busy={busy}
       deadlineStays={deadlineStays} onHide={onHide} somedayEnabled={planningRead}
       onSnooze={onSnooze?()=>{setOpen(false);onSnooze();}:undefined} snoozeLabel={snoozeLabel}

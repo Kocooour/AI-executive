@@ -94,6 +94,24 @@ const writeOptions=(command:MyPlanStatusCommand,method:"PATCH"|"POST",signal?:Ab
 
 /** A fresh server preflight is required for EVERY completion or reversal.
  * Area equality is an additional stale-page guard, not ACL authorization. */
+/** #532: what the actor-bound, read-only status preflight says about the actor's access to ONE task.
+ * "denied": the server refused it (401/403 = session, 404 = gone or no longer readable, 400, or an
+ * unsafe/invalid 200); "transient": no answer about access (rate limit, 5xx, offline, abort). Never a
+ * write. Callers drop cached task state on "denied" and simply re-check later on "transient". */
+export type MyPlanStatusAccess="granted"|"denied"|"signed-out"|"transient";
+export async function probeMyPlanStatusAccess(taskId:string,signal?:AbortSignal,
+  fetchImpl:typeof fetch=targetAppFetch):Promise<MyPlanStatusAccess>{
+  if(!validStatusTaskId(taskId))return "denied";
+  let response:Response;
+  try{response=await fetchImpl(statusUrl+"?"+new URLSearchParams({taskId}),readOptions(signal));}
+  catch{return "transient";}
+  if(signal?.aborted)return "transient";
+  if(response.status===401||response.status===403)return "signed-out";
+  if(response.status===404||response.status===400||response.status===410)return "denied";
+  if(response.status!==200)return "transient";
+  return safeResponse(response)?"granted":"denied";
+}
+
 export async function prepareMyPlanStatus(
   params:{taskId:string;areaId:string;status:MyPlanStatus;
     commandId?:string;signal?:AbortSignal;

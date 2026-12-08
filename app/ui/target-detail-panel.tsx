@@ -13,7 +13,10 @@
  * refusal budget. Missing, foreign and revoked items show one calm sentence.
  * A reading-scope change does NOT close an open detail (the scope filters
  * lists only); closing returns to the list of the scope that is current then. */
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useContext,useEffect,useRef,useState} from "react";
+import {PlanningReadContext} from "./target-planning-context";
+import {TaskQuickScope,TaskQuickSquare,TaskQuickWhen,useTaskQuick} from "./target-task-quick-actions";
+import {quickRowWritable} from "../../lib/target-task-quick-actions";
 import {useTargetSession} from "./target-data-provider";
 import {TargetDataStatus} from "./target-data-status";
 import {CapturePlusIcon} from "./views/project-icon";
@@ -203,6 +206,7 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
   }
   const {page}=content;
   return <article className="targetDetailContent" data-area-kind={page.project.areaKind}>
+    {/* #532: project child rows get the completion square, When trigger and swipe (see ProjectTaskRow). */}
     <p className="eyebrow">{copy.kindProject} · {area(page.project.areaKind)}</p>
     <h2>{page.project.title}</h2>
     {projectEdit&&<TargetProjectTitleEditor project={page.project} language={language}
@@ -216,25 +220,52 @@ function Content({content,route,copy,gates,more,onMore,edit,noteEdit,projectEdit
     {page.tasks.length===0&&!page.hasMore
       ?<p className="targetDetailMuted">{copy.tasksEmpty}</p>
       :<ul className="targetDetailTasks">
-        {page.tasks.map(task=><li key={task.id}>
-          {gates.task&&detailIdOk(task.id)
-            ?<button type="button" className="targetDetailTaskRow"
-                data-detail-row={detailRowKey("task",task.id)}
-                aria-label={copy.taskOpen(task.title)}
-                onClick={event=>openTargetDetail(
-                  {kind:"task",id:task.id,view:"Projects",projectId:page.project.id},event.currentTarget)}>
-                {task.title}</button>
-            :<span className="targetDetailTaskText">{task.title}</span>}
-        </li>)}
+        {page.tasks.map(task=><ProjectTaskRow key={task.id} task={task} projectId={page.project.id}
+          copy={copy} openable={gates.task&&detailIdOk(task.id)}/>)}
       </ul>}
     {page.hasMore&&<button type="button" disabled={more} onClick={onMore}>
       {more?copy.loadingMore:copy.loadMore}</button>}
   </article>;
 }
 
-function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,onPrivateCapture}:{
+type ProjectTask=Extract<TargetDetailContent,{kind:"project"}>["page"]["tasks"][number];
+/** #532: a project child row. With a quick-action scope, an OPEN task the actor may write (own private
+ * Area, or a shared task assigned to them: editor/admin by store invariant) gets the completion square,
+ * the When trigger and the phone swipe; completed tasks show the muted check; the server re-checks
+ * every write. The DTO carries no When/deadline, so they are read (read-only GET) when needed. */
+function ProjectTaskRow({task,projectId,copy,openable}:{task:ProjectTask;projectId:string;copy:DetailCopy;openable:boolean}){
+  const quick=useTaskQuick();
+  const planningRead=useContext(PlanningReadContext);
+  const quickTask={taskId:task.id,title:task.title,areaId:task.areaId};
+  const writable=quick!==null&&quickRowWritable(task);
+  const lingering=writable&&quick.isLingering(task.id);
+  // An unconfirmed command wins over the re-read DTO status: its square stays the exact retry.
+  const held=writable&&(quick.heldComplete(task.id)||quick.heldUndo(task.id));
+  const done=task.status==="completed"&&!lingering&&!held;
+  return <li className={quick?"targetQuickRow":undefined} data-task-status={task.status}
+    data-lingering={lingering?"true":undefined}>
+    {quick&&(done
+      ?<span className="stagingMyPlanSquare stagingMyPlanDone targetQuickDone" role="img"
+        aria-label={quick.copy.completedRow+": "+task.title}>✓</span>
+      // The DTO has no When: completion needs the When read (Undo restores the day), see `complete`.
+      :writable&&quick.statusWrite&&quick.whenWrite
+        ?<TaskQuickSquare quick={quick} task={quickTask} group={"project:"+projectId}/>
+        :<span className="stagingMyPlanSquare targetQuickDone" aria-hidden="true"/>)}
+    {openable
+      ?<button type="button" className="targetDetailTaskRow"
+          data-detail-row={detailRowKey("task",task.id)}
+          aria-label={copy.taskOpen(task.title)}
+          onClick={event=>openTargetDetail(
+            {kind:"task",id:task.id,view:"Projects",projectId},event.currentTarget)}>
+          {task.title}</button>
+      :<span className="targetDetailTaskText">{task.title}</span>}
+    {quick&&writable&&!done&&<TaskQuickWhen quick={quick} task={quickTask} planningRead={planningRead}/>}
+  </li>;
+}
+
+function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,onPrivateCapture,quickActions}:{
   route:TargetDetailRoute;language:DetailLanguage;gates:TargetDetailGates;edits?:TargetUiEdits;noteEdit:boolean;projectEdit:boolean;createTask:boolean;
-  onPrivateCapture?:()=>void;
+  onPrivateCapture?:()=>void;quickActions?:{statusWrite:boolean;whenWrite:boolean};
 }){
   const copy=detailCopy[language];
   const {gate,onRefusal,retry}=useTargetGate();
@@ -418,7 +449,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
       error={gate.kind==="refused"?{kind:"signed_out",action:"verify",message:copy.failures["signed-out"]}:undefined}
       language={language} onAction={retry}/>;
 
-  return <Shell route={route} label={gateView?kindLabel:label} language={language} panelRef={panelRef} onPrivateCapture={onPrivateCapture}>
+  const body=<>
     {gateView}
     {!gateView&&<>
       <p role="status" className="targetDetailStatus">
@@ -440,17 +471,30 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
         !(createTask&&content.kind==="project"&&content.page.project.areaKind==="private")&&
         <p className="targetDetailNote">{copy.readOnlyNote}</p>}
     </>}
+  </>;
+  // #532: project child rows share one quick-action controller that outlives every re-read of this
+  // detail (rows only render); its toast stays inside the panel, so Tab reaches its Undo.
+  const quickOn=route.kind==="project"&&Boolean(quickActions&&(quickActions.statusWrite||quickActions.whenWrite));
+  return <Shell route={route} label={gateView?kindLabel:label} language={language} panelRef={panelRef} onPrivateCapture={onPrivateCapture}>
+    {quickOn&&quickActions
+      ?<TaskQuickScope language={language} statusWrite={quickActions.statusWrite} whenWrite={quickActions.whenWrite}
+        hidden={gateView!==null||state.kind==="error"}
+        onRefusal={()=>onRefusal("session_revoked")}
+        onChanged={id=>{emitTargetChange({kind:"task",id,change:"updated"});revalidate();}}>{body}</TaskQuickScope>
+      :body}
   </Shell>;
 }
 
-export default function TargetDetailPanel({route,language="cs",gates,edits,noteEdit=false,projectEdit=false,createTask=false,onPrivateCapture}:{
+export default function TargetDetailPanel({route,language="cs",gates,edits,noteEdit=false,projectEdit=false,createTask=false,onPrivateCapture,quickActions}:{
   /** null: the address asked for something that cannot be opened. */
   route:TargetDetailRoute|null;language?:DetailLanguage;gates:TargetDetailGates;
   /** R3-FE-4b: which edits exist at all (server-derived flags); absent = read-only as in 4a. */
   edits?:TargetUiEdits;noteEdit?:boolean;projectEdit?:boolean;createTask?:boolean;
   onPrivateCapture?:()=>void;
+  /** #532: My Plan status/When write gates also enable the project task quick actions (no new flag). */
+  quickActions?:{statusWrite:boolean;whenWrite:boolean};
 }){
   if(route===null)return <UnavailablePanel language={language} onPrivateCapture={onPrivateCapture}/>;
   // Keyed by target: another item is a new session, never a reuse of old content.
-  return <DetailBody key={detailRouteKey(route)} route={route} language={language} gates={gates} edits={edits} noteEdit={noteEdit&&gates.note} projectEdit={projectEdit&&gates.project} createTask={createTask&&gates.project&&gates.task} onPrivateCapture={onPrivateCapture}/>;
+  return <DetailBody key={detailRouteKey(route)} route={route} language={language} gates={gates} edits={edits} noteEdit={noteEdit&&gates.note} projectEdit={projectEdit&&gates.project} createTask={createTask&&gates.project&&gates.task} onPrivateCapture={onPrivateCapture} quickActions={quickActions}/>;
 }

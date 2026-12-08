@@ -12,7 +12,7 @@ const status=".stagingProjectTasks [role=status]";
 const project={id:"family",title:"Rodinný projekt",areaId:"private-area",areaKind:"private"};
 const task=(id:string)=>({
   id,title:"Úkol "+id,projectId:"family",areaId:"private-area",
-  effectiveAreaId:"private-area",areaKind:"private",
+  effectiveAreaId:"private-area",areaKind:"private",status:"open",
 });
 const body=(ids:string[],nextCursor:string|null=null)=>({
   project,tasks:ids.map(task),hasMore:nextCursor!==null,nextCursor,

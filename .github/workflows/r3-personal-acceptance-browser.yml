@@ -32,6 +32,10 @@ on:
       - "e2e/target-personal-defer-complete.spec.ts"
       - "e2e/target-when-helpers.ts"
       - "app/ui/target-when-popover.css"
+      - "e2e/target-personal-quick-actions-532.spec.ts"
+      - "app/ui/target-task-quick-actions.css"
+      - "app/ui/target-overview.css"
+      - "app/ui/target-home-attention.css"
       - "e2e/v2-rendered-contrast.ts"
       - "app/lumi-fonts.css"
       - "public/fonts/v2/**"
@@ -68,7 +72,9 @@ jobs:
   chromium:
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole
+    # job took ~38 min, so 40 cancelled a slower runner before the log checks. Tests are unchanged.
+    timeout-minutes: 55
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
@@ -157,6 +163,19 @@ jobs:
             for width in 390 1280; do
               test "$(find test-results/defer-complete -type f -name "when-popover-$theme-$width.png" -size +0c | wc -l)" -eq 1
               test "$(find test-results/defer-complete -type f -name "project-circle-$theme-$width.png" -size +0c | wc -l)" -eq 1
+            done
+          done
+      - name: "#532 quick actions on Home, Upcoming and project detail tasks (390/1280, Night + Light, isolated SQLite)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/target-personal-quick-actions-532.spec.ts --project=desktop --output=test-results/quick-actions-532 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
+          # Pixel witnesses and screenshots of both themes at both widths must exist.
+          for theme in night light; do
+            for width in 390 1280; do
+              for screen in quick-home quick-upcoming quick-project; do
+                test "$(find test-results/quick-actions-532 -type f -name "$screen-$theme-$width.png" -size +0c | wc -l)" -eq 1
+              done
             done
           done
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)

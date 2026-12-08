@@ -24,7 +24,7 @@ import type {AttentionCommandPreview} from "./target-attention-command-read";
 import type {TargetAttentionProfilePage} from "./target-task-staging-reader";
 import type { TemporalScope, TemporalStatus, TemporalTask, TemporalTaskPage, TemporalTaskDetail, TargetTemporalTaskLiveGuard, TemporalDueWindow, TemporalDueWindowPage } from "./target-task-temporal-read-model";
 import type { TargetPrivateProjectPage, TargetReadableProject } from "./target-project-read-model";
-import type { TargetAuthorizedProjectTasksPage } from "./target-project-task-read-model";
+import type { TargetAuthorizedProjectTasksPage, TargetProjectReadableTask } from "./target-project-task-read-model";
 import type { TargetAuthorizedStructuralRelationsResult } from "./target-project-structural-relations";
 import { validBacklinkId, type TargetAuthorizedBacklink, type TargetBacklinkKind } from "./target-parent-backlinks";
 import type { TargetAuthorizedProjectIndexPage, TargetProjectIndexScope } from "./target-authorized-project-index";
@@ -2182,12 +2182,16 @@ export function parseStagingProjectTasks(
       typeof project.title !== "string" || typeof project.areaId !== "string" ||
       !project.areaId ||
       (project.areaKind !== "private" && project.areaKind !== "shared")) return null;
-  const tasks: TargetScopedReadableTask[] = [];
+  const tasks: TargetProjectReadableTask[] = [];
   for (const item of data.tasks) {
-    const task = parseScopedTask(item, project.areaKind === "shared" ? "shared" : "my-plan");
+    // #532: project child rows carry exactly one extra allowlisted field, the open/completed status.
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const { status, ...rest } = item as Record<string, unknown>;
+    if (status !== "open" && status !== "completed") return null;
+    const task = parseScopedTask(rest, project.areaKind === "shared" ? "shared" : "my-plan");
     if (!task || task.projectId !== projectId || task.areaId !== project.areaId ||
         task.areaKind !== project.areaKind) return null;
-    tasks.push(task);
+    tasks.push({ ...task, status });
   }
   const linearization = parseLinearization(data.linearization,
     new Map([[project.areaId as string, project.areaKind]]));

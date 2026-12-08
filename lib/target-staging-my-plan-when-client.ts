@@ -170,6 +170,37 @@ export async function prepareMyPlanWhen(params:{
   }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
 }
 
+export type MyPlanWhenState={whenOn:string|null;someday:boolean;dueOn:string|null};
+/** #532: read-only, actor-authorized current personal When state of ONE task (same preflight GET as
+ * `prepareMyPlanWhen`, no new route): its own When day, Someday and the deadline witness header. Used
+ * where a list DTO carries no When/deadline (project detail tasks) before the When popover opens or a
+ * completion records `previousWhenOn`. Rendering it is never an ACL grant; every write re-checks. */
+export async function readMyPlanWhenState(params:{taskId:string;areaId:string;signal?:AbortSignal},
+  fetchImpl:typeof fetch=targetAppFetch):Promise<{ok:true;state:MyPlanWhenState}|{ok:false;reason:MyPlanWhenFailure}>{
+  if(!validStatusTaskId(params.taskId)||typeof params.areaId!=="string"||!area.test(params.areaId))
+    return {ok:false,reason:"invalid-request"};
+  if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+  let response:Response;
+  try{
+    response=await fetchImpl(url+"?"+new URLSearchParams({taskId:params.taskId}),readOptions(params.signal));
+  }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"offline"};}
+  if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+  if(response.status!==200)return {ok:false,reason:failure(response.status)};
+  if(!safeResponse(response))return {ok:false,reason:"invalid-response"};
+  try{
+    const data:unknown=await response.json();
+    if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+    const observed=response.headers.get("x-lumi-task-due-on");
+    const due=observed==="none"?null:observed;
+    if(!object(data)||!(exact(data,previewFields)||exact(data,[...previewFields,"someday"]))||
+      !validMyPlanWhenDate(data.whenOn)||
+      (data.someday!==undefined&&typeof data.someday!=="boolean")||(data.someday===true&&data.whenOn!==null)||
+      data.writeAreaId!==params.areaId||observed===null||!validMyPlanWhenDate(due))
+      return {ok:false,reason:"invalid-response"};
+    return {ok:true,state:{whenOn:data.whenOn,someday:data.someday===true,dueOn:due}};
+  }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
+}
+
 /** The POST is read-only. The *same original eight-field command* is necessary
  * to check a possibly committed PATCH. 'not_recorded' is NEVER a rollback proof. */
 export async function checkMyPlanWhenReceipt(
