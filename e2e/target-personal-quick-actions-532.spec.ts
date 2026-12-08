@@ -665,8 +665,8 @@ test("Q12 a held uncertain When offers only its exact retry: no popover, no new 
   });
   const list=await upcoming(page,1280);
   const pop=await openWhen(page,rowOf(list,title),title);
-  await clickWhenDay(pop,localDay(3));
-  await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(3)); // committed, the browser cannot know
+  await clickWhenDay(pop,localDay(10));
+  await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(10)); // outside the seven-day list
   const toast=page.getByTestId("target-undo-toast");
   await expect(toast).toContainText("není jistý");
   await toast.getByRole("button",{name:"Zavřít"}).click();
@@ -683,8 +683,8 @@ test("Q12 a held uncertain When offers only its exact retry: no popover, no new 
   const sent=net.bodies(WHEN);
   expect(sent).toHaveLength(2);
   expect(sent[1].commandId).toBe(sent[0].commandId);
-  expect(sent[1].whenOn).toBe(localDay(3));
-  await expect(row.getByRole("button",{name:"Naplánovat: "+title,exact:true})).toBeAttached({timeout:30_000});
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[1].whenOn).toBe(localDay(10));
 });
 
 test(`Q5 uncertain completion and Undo are honest: retries re-send the SAME command, never the opposite`,async({page})=>{
