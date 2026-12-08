@@ -13,7 +13,7 @@ import {TargetUndoToast,TargetWhenAction,type UndoToastState} from "./target-row
 import type {WhenChoice} from "./target-when-popover";
 import {targetAppFetch} from "../../lib/target-app-fetch";
 import {
-  dispatchMyPlanStatus,prepareMyPlanStatus,type MyPlanStatusCommand,type MyPlanStatusFailure,
+  dispatchMyPlanStatus,prepareMyPlanStatus,probeMyPlanStatusAccess,type MyPlanStatusCommand,type MyPlanStatusFailure,
 } from "../../lib/target-staging-my-plan-status-client";
 import {prepareConfirmedMyPlanUndo} from "../../lib/target-staging-my-plan-undo";
 import {
@@ -397,7 +397,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   /** A fresh authorized list no longer contains a task this controller still shows or holds (lingering
    * row, held command, toast). Completion legitimately removes it, but so does a lost membership: keep
    * it only while the actor-bound status preflight (read-only GET, no write) still answers for it.
-   * Anything else, including a transient failure, drops it (fail closed). */
+   * A refusal (401/403/404/400) drops it; a transient failure keeps it until the next read re-checks. */
   const verifyAbsent=useCallback((present:ReadonlySet<string>)=>{
     // Plain lingering rows of a confirmed completion just expire (8 s) and cost no preflight (rate limit);
     // held commands and the task a toast names are verified.
@@ -414,13 +414,13 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
       if(present.has(taskId)||verifying.current.has(taskId))continue;
       verifying.current.add(taskId);
       const started=epoch.current;
-      void prepareMyPlanStatus({taskId,areaId:task.areaId,status:"open"}).then(result=>{
+      void probeMyPlanStatusAccess(taskId).then(access=>{
         verifying.current.delete(taskId);
         if(!live.current||epoch.current!==started)return;
-        if(result.ok===false){
-          dropTask(taskId);
-          if(result.reason==="signed-out")refused.current();
-        }
+        // Only a refusal drops it; a transient answer (429/5xx/offline) keeps the held intent and the next
+        // read re-checks. Hide, offline, sign-out, actor/scope change and read errors conceal elsewhere.
+        if(access==="denied"||access==="signed-out")dropTask(taskId);
+        if(access==="signed-out")refused.current();
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

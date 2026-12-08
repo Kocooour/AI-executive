@@ -574,6 +574,44 @@ test("Q10b a held uncertain completion of a task whose membership is then revoke
   }
 });
 
+test("Q10c a transient failure of the access check keeps a held completion; a refusal drops it",async({page})=>{
+  test.setTimeout(200_000);
+  const t=stamp(),title="Q10c přechodné "+t,raw="q10c:"+t;
+  task(raw,title,null,localDay(2));
+  let lose=true,probe:"pass"|"transient"|"refused"="transient",probes=0;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()!=="PATCH"||!lose)return route.fallback();
+    await route.fetch();await route.fulfill(lost());
+  });
+  await page.route("**/api/target-staging/task-temporal/status/receipt",async route=>{
+    if(!lose)return route.fallback();await route.fulfill(lost());
+  });
+  // the access check is the read-only status preflight GET (the completion's own preflight runs before)
+  await page.route("**/api/target-staging/task-temporal/status?*",async route=>{
+    if(route.request().method()!=="GET"||probe==="pass")return route.fallback();
+    probes++;
+    await route.fulfill(probe==="transient"?lost():{status:404,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"Not found"}'});
+  });
+  probe="pass";
+  const list=await upcoming(page,1280);
+  await square(list,title).click();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("není jistý");
+  probe="transient";
+  await page.evaluate(()=>window.dispatchEvent(new Event("lumi:auth-signed-in")));
+  await expect.poll(()=>probes,{timeout:30_000}).toBeGreaterThan(0);
+  await page.waitForTimeout(1500);
+  // a 503 says nothing about access: the exact retry and its toast stay
+  await expect(list.getByRole("button",{name:"Zopakovat dokončení úkolu: "+title})).toBeVisible();
+  await expect(toast).toContainText("není jistý");
+  probe="refused";
+  const before=probes;
+  // the next read of the list (wake revalidation or, at the latest, the 60 s ACL tick) re-checks it
+  await expect.poll(async()=>{await blurFocus(page);return probes;},{timeout:90_000,intervals:[3000]}).toBeGreaterThan(before);
+  await expect(page.locator("body")).not.toContainText(title,{timeout:30_000});
+  await expect(toast).toHaveCount(0);
+});
+
 test("Q11 a failed list read after an uncertain completion drops the toast, the held command and the lingering title",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),title="Q11 chyba "+t,raw="q11:"+t;

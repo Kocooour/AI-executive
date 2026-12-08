@@ -92,3 +92,23 @@ test("#532 readMyPlanWhenState is one same-origin no-store GET and validates the
   assert.deepEqual(await readMyPlanWhenState({taskId:"t",areaId:"area-1"},async()=>{throw TypeError("net");}),
     {ok:false,reason:"offline"});
 });
+
+test("#532 the access probe drops cached task state only on a refusal, never on a transient answer",async()=>{
+  const {probeMyPlanStatusAccess}=await import("../lib/target-staging-my-plan-status-client.ts");
+  const seen=[];
+  const answer=(status,headers={"cache-control":"no-store","content-type":"application/json"})=>async(url,init)=>{
+    seen.push([url,init.method]);return new Response(status===200?"{}":"{}",{status,headers});
+  };
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(200)),"granted");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(404)),"denied");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(400)),"denied");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(401)),"signed-out");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(403)),"signed-out");
+  for(const status of [429,500,502,503])
+    assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(status)),"transient",String(status));
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,async()=>{throw new TypeError("offline");}),"transient");
+  // an unsafe 200 (cacheable or not JSON) is not proof of access
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(200,{"content-type":"application/json"})),"denied");
+  // read-only: only GETs of the status preflight
+  assert.ok(seen.every(([url,method])=>method==="GET"&&url.startsWith("/api/target-staging/task-temporal/status?taskId=")));
+});
