@@ -72,7 +72,9 @@ jobs:
   chromium:
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole
+    # job took ~38 min, so 40 cancelled a slower runner before the log checks. Tests are unchanged.
+    timeout-minutes: 55
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
