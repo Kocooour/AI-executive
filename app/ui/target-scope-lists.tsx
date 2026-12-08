@@ -52,6 +52,14 @@ type State=
 function useScopeSession(kind:"project"|"note",scope:"all"|"personal"|"shared"){
   return useTargetSession(contextVersion=>createKindIndexReadSession(kind,{scope,contextVersion},readFetch),[kind,scope]);
 }
+/** Re-read from the first page and re-walk to `wanted` rows (the count the user had loaded), so a
+ * refresh keeps the position; the caller replaces the rows only with the complete result. */
+async function walkTo(live:Session,wanted:number){
+  let result=await live.loadFirst();
+  for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
+    result=await live.loadMore();
+  return result;
+}
 
 export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
   /** v28: project circle with one-click completion (separately gated, default off). */
@@ -91,10 +99,18 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       setState({kind:"error",reason:navigator.onLine?"hidden":"offline"});
       return ()=>{epoch.current++;};
     }
-    setState({kind:"loading",session});
+    // #534: a refresh of the SAME view (same session = same actor generation, kind and scope; e.g. a
+    // focus wake) keeps the ready rows on screen while the server re-reads them (owner decision
+    // 2026-12-08: rows may stay visible during this ACL verification read). Any other change (new
+    // session), a privacy hide / offline (already an error state), a title update (idle) or a failed
+    // read below still replaces them at once.
+    const previous=stateRef.current;
+    const kept=previous.kind==="ready"&&previous.session===session&&previous.rowKind===kind?previous:null;
+    const wanted=kept?loadedRowCount(kept.page):0;
+    setState(kept?(kept.more?{...kept,more:false}:kept):{kind:"loading",session});
     const readAt=Date.now();
     // A transient 409 (a write committed during the read) or 503 (busy) is retried, bounded.
-    void readWithTransientRetry(()=>session.loadFirst(),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
+    void readWithTransientRetry(()=>walkTo(session,wanted),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
       if(epoch.current!==id)return;
       if(result.ok===true)setState({kind:"ready",session,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
@@ -115,12 +131,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     const id=++epoch.current;
     const wanted=loadedRowCount(current.page);
     const readAt=Date.now();
-    const walk=async()=>{
-      let result=await live.loadFirst();
-      for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
-        result=await live.loadMore();
-      return result;
-    };
+    const walk=()=>walkTo(live,wanted);
     void (async()=>{
       // #533: a transient failure (409 read_stale_reload while a write commits, 503 busy) of an
       // ALREADY READY list keeps the current rows and retries; only a lasting or a privacy failure
