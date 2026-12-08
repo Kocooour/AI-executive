@@ -27,6 +27,8 @@ type Language="cs"|"en";
 type Kind="home"|"upcoming";
 type Ready={
   status:"ready";key:string;today:C2DayPage|null;future:C2DayPage;summary:C2Summary|null;
+  /** The view without the refresh counter: same actor generation, kind, scope and date. */
+  base?:string;
 };
 type ViewState={status:"loading";key?:string}|{status:"error";key:string;reason:C2Failure}|Ready;
 const local=(language:Language)=>language==="cs"?"cs-CZ":"en-GB";
@@ -84,7 +86,8 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const [privacyHidden,setPrivacyHidden]=useState(false);
   // A scope, actor generation, date or refresh change hides old rows DURING render,
   // before the effect cancels/reissues its bound server request.
-  const viewKey=[generation,kind,filter,today,refresh].join(":");
+  const baseKey=[generation,kind,filter,today].join(":");
+  const viewKey=baseKey+":"+refresh;
   const [state,setState]=useState<ViewState>({status:"loading"});
   const [moreBusy,setMoreBusy]=useState(false);
   const readAbort=useRef<AbortController|null>(null);
@@ -148,7 +151,10 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     const controller=new AbortController();
     readAbort.current?.abort();moreAbort.current?.abort();
     readAbort.current=controller;
-    setState({status:"loading",key:viewKey});
+    // #532: a plain refresh of the SAME view (actor generation, kind, scope, date) keeps the rows on
+    // screen while it re-reads (UX: loading keeps context; D1 lingering rows stay). Any other change,
+    // privacy hide, sign-out or a failed read still replaces them at once.
+    setState(previous=>previous.status==="ready"&&previous.base===baseKey?previous:{status:"loading",key:viewKey});
     setMoreBusy(false);
     const future=fetchC2Day({window:"upcoming",evaluationDate:today,
       throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal});
@@ -174,7 +180,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       }
       setState({status:"ready",key:viewKey,future:upcoming.value as C2DayPage,
         today:current&&current.ok?current.value as C2DayPage:null,
-        summary:totals&&totals.ok?totals.value as C2Summary:null});
+        summary:totals&&totals.ok?totals.value as C2Summary:null,base:baseKey});
     }).catch(()=>{if(!controller.signal.aborted)setState({status:"error",key:viewKey,reason:"unavailable"});});
     return ()=>{controller.abort();moreAbort.current?.abort();};
   },[today,filter,summaryScope,kind,refresh,generation,onRefusal,privacyHidden,markHidden]);
@@ -213,7 +219,8 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     :{loading:"Loading current records…",empty:"Nothing planned for the next seven days.",
       noToday:"No tasks for today or earlier.",error:"Current records could not be loaded safely.",
       retry:"Retry",more:"Load more tasks",moreBusy:"Loading…"});
-  if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey))return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
+  const revalidating=state.status==="ready"&&state.key!==viewKey&&state.base===baseKey;
+  if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey&&!revalidating))return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
   if(privacyHidden||state.status==="error")return <div data-testid="target-overview-error" role="status">
     <p>{message.error}</p><TargetDataStatus failure={state.status==="error"&&state.reason==="signed-out"?"signed-out":"unavailable"}
       language={language} onAction={reload}/>
@@ -324,6 +331,8 @@ export default function TargetOverview({kind,language="cs",taskDetail=false,atte
   // #532: one quick-action controller (and toast slot) for Home attention and the lists, keyed by the
   // verified generation: an actor change drops every pending command, Undo and lingering title.
   if(!statusWrite&&!whenWrite)return content;
-  return <TaskQuickScope key={gate.generation} language={language} statusWrite={statusWrite} whenWrite={whenWrite}
+  // Keyed by actor generation, view kind AND reading scope: a scope switch is a reset boundary, so no
+  // lingering row, held command or toast title of the previous scope reaches the new list.
+  return <TaskQuickScope key={gate.generation+":"+kind+":"+scope} language={language} statusWrite={statusWrite} whenWrite={whenWrite}
     onRefusal={refusal} onChanged={id=>emitTargetChange({kind:"task",id,change:"updated"})}>{content}</TaskQuickScope>;
 }

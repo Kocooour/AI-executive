@@ -239,7 +239,9 @@ function ProjectTaskRow({task,projectId,copy,openable}:{task:ProjectTask;project
   const quickTask={taskId:task.id,title:task.title,areaId:task.areaId};
   const writable=quick!==null&&quickRowWritable(task);
   const lingering=writable&&quick.isLingering(task.id);
-  const done=task.status==="completed"&&!lingering;
+  // An unconfirmed command wins over the re-read DTO status: its square stays the exact retry.
+  const held=writable&&(quick.heldComplete(task.id)||quick.heldUndo(task.id));
+  const done=task.status==="completed"&&!lingering&&!held;
   return <li className={quick?"targetQuickRow":undefined} data-task-status={task.status}
     data-lingering={lingering?"true":undefined}>
     {quick&&(done

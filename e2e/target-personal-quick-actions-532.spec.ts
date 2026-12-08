@@ -127,6 +127,12 @@ for(const width of [390,1280]){
     await expect(lingering).toBeVisible();
     await expect(lingering.getByRole("img",{name:"Dokončeno: "+a})).toBeVisible();
     await expect(square(lists,a)).toHaveCount(0);
+    // the re-read after the write keeps the list (and the lingering row) on screen, never a blank loading
+    for(let i=0;i<16;i++){
+      await expect(page.getByTestId("target-overview-loading")).toHaveCount(0,{timeout:250});
+      await expect(lingering).toBeVisible({timeout:250});
+      await page.waitForTimeout(250);
+    }
     expect(net.count(STATUS)).toBe(1);
     await toast.getByRole("button",{name:"Zpět"}).click();
     await expect.poll(()=>status("q1a:"+t)).toBe("open");
@@ -138,10 +144,13 @@ for(const width of [390,1280]){
     await page.keyboard.press("Enter");
     await expect.poll(()=>status("q1b:"+t)).toBe("completed");
     expect(net.count(STATUS)).toBe(3);
+    // focus stays on the completed row (its check), it is not dropped to the page
+    await expect(lists.getByRole("img",{name:"Dokončeno: "+b})).toBeFocused({timeout:20_000});
     await expect(square(lists,c)).toBeVisible();
     await square(lists,c).focus();
     await page.keyboard.press("Space");
     await expect.poll(()=>status("q1c:"+t)).toBe("completed");
+    await expect(lists.getByRole("img",{name:"Dokončeno: "+c})).toBeFocused({timeout:20_000});
     expect(net.count(STATUS)).toBe(4);
     // the deadline is never touched by completion
     expect(due("q1a:"+t)).toBeNull();
@@ -161,6 +170,8 @@ for(const width of [390,1280]){
     await expect(card).toBeVisible();
     // D4 is unchanged: the card still offers Odložit and Skrýt
     await expect(card.getByRole("button",{name:"Odložit: "+title})).toBeVisible();
+    const homeList=page.getByTestId("target-home");
+    await expect(square(homeList,title)).toBeVisible(); // the same task is also a row of the list below
     const sq=square(card,title);
     await minTarget(sq);
     await sq.click();
@@ -170,7 +181,8 @@ for(const width of [390,1280]){
     await expect(card).toHaveAttribute("data-lingering","true");
     await expect(card.getByRole("button",{name:"Odložit: "+title})).toHaveCount(0);
     // one controller: the same task in the Home list below is not completable twice
-    await expect(square(page.getByTestId("target-home"),title)).toHaveCount(0);
+    await expect(homeList.getByRole("img",{name:"Dokončeno: "+title})).toBeVisible();
+    await expect(square(homeList,title)).toHaveCount(0);
     await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
     await expect.poll(()=>status("q2:"+t)).toBe("open");
     expect(net.count(STATUS)).toBe(2);
@@ -367,6 +379,121 @@ test("Q4b project detail: a failed When read never completes the task (the Undo 
   await expect.poll(()=>plan(raw)).toBe(localDay(1));
 });
 
+test("Q4c project detail: a held uncertain completion keeps its exact retry after the re-read and a closed toast",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),pid="q4cp:"+t,title="Q4c nejisté "+t,raw="q4ct:"+t;
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4c projekt "+t));
+  task(raw,title,null,null,pid);
+  const net=writes(page);
+  let lose=true;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()!=="PATCH"||!lose)return route.fallback();
+    await route.fetch(); // the server commits, the answer is lost
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  await page.route("**/api/target-staging/task-temporal/status/receipt",async route=>{
+    if(!lose)return route.fallback();
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  const detail=await projectDetail(page,1280,pid);
+  await square(detail,title).click();
+  await expect.poll(()=>status(raw)).toBe("completed");
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("není jistý");
+  // the detail re-read now reports the task completed; the held retry still wins over that status
+  await expect(rowOf(detail,title)).toHaveAttribute("data-task-status","completed",{timeout:30_000});
+  await toast.getByRole("button",{name:"Zavřít"}).click();
+  await expect(toast).toHaveCount(0);
+  const retry=detail.getByRole("button",{name:"Zopakovat dokončení úkolu: "+title});
+  await expect(retry).toBeVisible();
+  await expect(detail.getByRole("img",{name:"Dokončeno: "+title})).toHaveCount(0);
+  lose=false;
+  await retry.click();
+  await expect(toast).toContainText("Úkol dokončen: "+title+".",{timeout:30_000});
+  const sent=net.bodies(STATUS);
+  expect(sent).toHaveLength(2);
+  expect(sent[1].commandId).toBe(sent[0].commandId);
+  expect(sent.every(b=>b.status==="completed")).toBe(true);
+});
+
+test("Q8 a scope switch is a reset boundary: no lingering row, held command or toast title of the old scope",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),held="Q8 nejisté "+t,ok="Q8 hotové "+t;
+  task("q8h:"+t,held,null,localDay(2));task("q8o:"+t,ok,null,localDay(3));
+  let lose=true;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()!=="PATCH"||!lose)return route.fallback();
+    await route.fetch();
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  await page.route("**/api/target-staging/task-temporal/status/receipt",async route=>{
+    if(!lose)return route.fallback();
+    await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+  });
+  const list=await upcoming(page,1280);
+  const toast=page.getByTestId("target-undo-toast");
+  const option=(scope:string)=>page.locator('[data-testid="target-scope-switcher"]:visible [data-scope-option="'+scope+'"]').first();
+  // uncertain completion, then switch to Sdílené at once
+  await square(list,held).click();
+  await expect(toast).toContainText("není jistý");
+  await option("shared").click();
+  await expect(page.getByTestId("target-upcoming")).toBeVisible({timeout:30_000});
+  await expect(toast).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(held);
+  // committed completion, then switch at once
+  lose=false;
+  await option("personal").click();
+  const personal=page.getByTestId("target-upcoming");
+  await expect(square(personal,ok)).toBeVisible({timeout:30_000});
+  await square(personal,ok).click();
+  await expect(toast).toContainText("Úkol dokončen: "+ok+".");
+  await option("shared").click();
+  await expect(page.getByTestId("target-upcoming")).toBeVisible({timeout:30_000});
+  await expect(toast).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  await expect(page.locator("main")).not.toContainText(ok);
+  await expect(page.locator("main")).not.toContainText(held);
+});
+
+test("Q9 a privacy hide during a delayed PATCH never restores a title, toast or held command",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),title="Q9 skryté "+t,raw="q9:"+t;
+  task(raw,title,null,localDay(2));
+  let release:()=>void=()=>{};
+  const barrier=new Promise<void>(resolve=>{release=resolve;});
+  let seen=0;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()!=="PATCH")return route.fallback();
+    seen++;
+    await barrier;
+    try{await route.fetch();
+      await route.fulfill({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'});
+    }catch{/* the page aborted the request */}
+  });
+  const list=await upcoming(page,1280);
+  await square(list,title).click();
+  await expect.poll(()=>seen).toBe(1);
+  await page.evaluate(()=>{
+    Object.defineProperty(document,"visibilityState",{configurable:true,get:()=>"hidden"});
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByTestId("target-overview-error")).toBeVisible();
+  release();
+  await page.waitForTimeout(2000);
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(title);
+  await page.evaluate(()=>{
+    Reflect.deleteProperty(document,"visibilityState");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByTestId("target-upcoming")).toBeVisible({timeout:30_000});
+  await page.waitForTimeout(1500);
+  await expect(toast).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Zopakovat dokončení úkolu: "+title})).toHaveCount(0);
+  await expect(page.getByRole("img",{name:"Dokončeno: "+title})).toHaveCount(0);
+});
+
 test(`Q5 uncertain completion and Undo are honest: retries re-send the SAME command, never the opposite`,async({page})=>{
   test.setTimeout(180_000);
   const t=stamp(),title="Q5 nejisté "+t,raw="q5:"+t;
@@ -441,7 +568,12 @@ test.describe("phone gesture (touch device emulation)",()=>{
     await touchSwipe(page,[x,y],[x+6,Math.max(5,y-140)]);
     await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
     [x,y]=await point();
-    await touchSwipe(page,[8,y],[200,y]);
+    // An edge start INSIDE the row (the row begins at 16 px; the guard is 24 px from the screen edge),
+    // so the row's listener does see it and must ignore it.
+    const rowLeft=(await row.boundingBox())!.x;
+    const edge=Math.ceil(rowLeft)+2;
+    expect(edge).toBeLessThan(24);
+    await touchSwipe(page,[edge,y],[edge+190,y]);
     await expect(page).toHaveURL(url);
     await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
     [x,y]=await point();
@@ -508,3 +640,30 @@ for(const width of [390,1280]){
     });
   }
 }
+
+test.describe("phone without hover (mobile emulation)",()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:844}});
+  test("Q6b the When button is visible without hover on Home, Upcoming and project detail rows",async({page})=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="Q6b tlačítko "+t,pid="q6bp:"+t,ptitle="Q6b projektový "+t;
+    task("q6b:"+t,title,null,localDay(0));
+    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q6b projekt "+t));
+    task("q6bp:"+t,ptitle,null,null,pid);
+    expect(await page.evaluate(()=>matchMedia("(hover:none)").matches)).toBe(true);
+    const opacity=(el:Locator)=>el.evaluate(node=>getComputedStyle(node).opacity);
+    const trigger=(scope:Locator,name:string)=>scope.getByRole("button",{name:"Naplánovat: "+name,exact:true});
+    await page.goto("/?view=Home&scope=personal");
+    const lists=page.getByTestId("target-home");
+    await expect(trigger(lists,title)).toBeVisible({timeout:30_000});
+    expect(await opacity(trigger(lists,title))).toBe("1");
+    await page.goto("/?view=Upcoming&scope=personal");
+    await expect(page.getByTestId("target-upcoming")).toBeVisible({timeout:30_000});
+    await page.goto("/?view=Projects&scope=personal");
+    const list=page.getByTestId("target-scope-list");
+    await expect(list).toBeVisible({timeout:30_000});
+    await list.locator('[data-detail-row="project:'+pid+'"]').click();
+    const detail=page.getByTestId("target-detail");
+    await expect(trigger(detail,ptitle)).toBeVisible({timeout:20_000});
+    expect(await opacity(trigger(detail,ptitle))).toBe("1");
+  });
+});

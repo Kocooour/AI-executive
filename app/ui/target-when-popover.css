@@ -33,7 +33,9 @@
 .targetWhenRowActions,.targetWhenFooter{display:flex;flex-wrap:wrap;gap:8px}
 .targetWhenFooter .targetWhenClose{margin-left:auto}
 @media (max-width:700px){
-  .targetWhen{position:fixed;left:0;right:0;bottom:0;width:auto;border-radius:16px 16px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+  /* #532: the open bottom sheet sits above the Undo toast (z 70), which would otherwise cover its lower
+     controls (e.g. the after-deadline confirmation); the toast is visible again once the sheet closes. */
+  .targetWhen{position:fixed;left:0;right:0;bottom:0;width:auto;border-radius:16px 16px 0 0;padding-bottom:calc(12px + env(safe-area-inset-bottom));z-index:75}
 }
 
 /* Row actions: the hover/focus calendar trigger and the always-reachable schedule button. */
