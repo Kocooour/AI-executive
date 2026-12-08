@@ -699,3 +699,21 @@ upgrade was attempted). The flags
 \`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED\` and
 \`AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED\` belong to the reviewed
 \`personal-v1\` profile; they take effect with that deployment and upgrade.
+
+**Operator env change BEFORE the first #529 deploy (owner-approved env change):**
+the previous profile is now partial, and `deploy-safe.sh` stops in pre-flight
+(`target profile: invalid; check names: …`) before backup or service stop. Set
+these three lines exactly once in the root-owned `/etc/ai-executive/ai-executive.env`
+(replace any existing false assignment; do not append duplicate keys):
+
+```dotenv
+AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED=true
+AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED=true
+AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED=true
+```
+
+Check them without printing other settings:
+`sudo grep -n -E 'PROJECT_STATUS_WRITE_ENABLED|DEFER_LOAD_ENABLED|PROJECT_COMPLETE_ENABLED' /etc/ai-executive/ai-executive.env | cat -A`
+must show three lines ending in `=true$`. **Release gates:** run both
+`browser-e2e.yml` and `r3-personal-acceptance-browser.yml` with the exact
+`target_sha` (see the E-3 section) before the pinned-target launcher.
