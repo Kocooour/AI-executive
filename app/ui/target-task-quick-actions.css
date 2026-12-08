@@ -35,3 +35,5 @@ li[data-lingering=true] .targetDetailTaskRow,li[data-lingering=true] .targetDeta
 .targetDetail .targetDetailTasks button.targetWhenTrigger.targetWhenTrigger.targetWhenTrigger{color:var(--muted)}
 .targetDetail .targetDetailTasks button.targetWhenTrigger.targetWhenTrigger.targetWhenTrigger:hover{
   background:var(--hover);color:var(--text);border-color:var(--line-strong)}
+/* An unconfirmed When command: the exact retry is always visible (not a hover-only trigger). */
+.targetRowWhen .targetQuickWhenRetry{opacity:1}

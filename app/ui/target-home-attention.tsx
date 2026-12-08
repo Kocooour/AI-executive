@@ -155,7 +155,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       const active=document.activeElement;
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       pickerRef.current=null;setPicker(null);setCustom("");setExpanded(false);
-      setState({kind:"error"});setUndo(null);
+      {quick?.conceal();setState({kind:"error"});}setUndo(null);
       if(unauthorized)onRefusal();
     };
     void (async()=>{
@@ -235,9 +235,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       const result=await readMoreHomeAttention(state.page,controller.signal);
       if(controller.signal.aborted||!live())return;
       if(result.status==="ok"){setState({kind:"ready",page:result.page});setExpanded(true);}
-      else{setUndo(null);setState({kind:"error"});setExpanded(false);
+      else{setUndo(null);{quick?.conceal();setState({kind:"error"});}setExpanded(false);
         if(result.status==="unauthorized")onRefusal();}
-    }catch{if(!controller.signal.aborted){setState({kind:"error"});setUndo(null);setExpanded(false);}}
+    }catch{if(!controller.signal.aborted){{quick?.conceal();setState({kind:"error"});}setUndo(null);setExpanded(false);}}
     finally{finish(controller);}
   }
   async function hide(item:AttentionItem,action:"snooze"|"dismiss",until:number|null){

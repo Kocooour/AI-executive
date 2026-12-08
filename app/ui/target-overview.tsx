@@ -93,6 +93,11 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const readAbort=useRef<AbortController|null>(null);
   const moreAbort=useRef<AbortController|null>(null);
   const reloadNow=useCallback(()=>setRefresh(n=>n+1),[]);
+  // #532 fail closed: an error state (read failure, hide, sign-out, stale page) also drops every pending
+  // command, lingering row and toast title of the quick controller in the same render.
+  const conceal=quick?.conceal;
+  const fail=useCallback((next:ViewState)=>{conceal?.();setState(next);},[conceal]);
+  const verifyAbsent=quick?.verifyAbsent;
   // #532: a routine re-read waits while a quick write or a When popover is open (it would unmount the
   // rows and drop the popover); it runs once they settle. Privacy hide/sign-out below never waits.
   const deferReload=quick?.deferReload;
@@ -100,7 +105,9 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,today),[calendarFeed,today]);
   // A session poll is also an ACL witness: membership revocation does not
   // necessarily rotate the authenticated actor generation.
-  useTargetTick(reload);
+  // The ACL witness tick is never deferred (not even by an open When popover): rows stay mounted
+  // during the re-read, a revoked task leaves the list (closing its popover) when the read answers.
+  useTargetTick(reloadNow);
   // This overview owns its request controllers instead of a feature session.
   // Cancel them and remove titles on hide/offline/pagehide; wake only after
   // the runtime has freshly verified the authenticated session.
@@ -110,7 +117,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
-      setState({status:"error",key:viewKey,
+      fail({status:"error",key:viewKey,
         reason:reason==="offline"?"offline":"stale"});
     },
     ready(){
@@ -123,7 +130,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
-      setState({status:"error",key:viewKey,reason:"signed-out"});
+      fail({status:"error",key:viewKey,reason:"signed-out"});
     },
   });
   useEffect(()=>{
@@ -142,12 +149,12 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     if(privacyHidden||document.visibilityState==="hidden"||!navigator.onLine){
       if(document.visibilityState==="hidden"||!navigator.onLine)markHidden();
       readAbort.current?.abort();moreAbort.current?.abort();
-      setState({status:"error",key:viewKey,
+      fail({status:"error",key:viewKey,
         reason:!navigator.onLine?"offline":"stale"});
       return;
     }
     const end=c2AddDays(today,7);
-    if(!end){setState({status:"error",key:viewKey,reason:"invalid-response"});return;}
+    if(!end){fail({status:"error",key:viewKey,reason:"invalid-response"});return;}
     const controller=new AbortController();
     readAbort.current?.abort();moreAbort.current?.abort();
     readAbort.current=controller;
@@ -167,23 +174,26 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       if(controller.signal.aborted)return;
       const failure=results.find(result=>!result.ok);
       if(failure&&!failure.ok){
-        setState({status:"error",key:viewKey,reason:failure.reason});
+        fail({status:"error",key:viewKey,reason:failure.reason});
         if(isSignedOut(failure.reason))onRefusal();
         return;
       }
       const upcoming=results[0];
-      if(!upcoming?.ok){setState({status:"error",key:viewKey,reason:"invalid-response"});return;}
+      if(!upcoming?.ok){fail({status:"error",key:viewKey,reason:"invalid-response"});return;}
       const current=kind==="home"?results[1]:null;
       const totals=kind==="home"?results[2]:null;
       if((current&&!current.ok)||(totals&&!totals.ok)){
-        setState({status:"error",key:viewKey,reason:"invalid-response"});return;
+        fail({status:"error",key:viewKey,reason:"invalid-response"});return;
       }
+      // Lingering/held rows the fresh authorized read no longer contains are re-verified (fail closed).
+      verifyAbsent?.(new Set([...(upcoming.value as C2DayPage).tasks,
+        ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)));
       setState({status:"ready",key:viewKey,future:upcoming.value as C2DayPage,
         today:current&&current.ok?current.value as C2DayPage:null,
         summary:totals&&totals.ok?totals.value as C2Summary:null,base:baseKey});
-    }).catch(()=>{if(!controller.signal.aborted)setState({status:"error",key:viewKey,reason:"unavailable"});});
+    }).catch(()=>{if(!controller.signal.aborted)fail({status:"error",key:viewKey,reason:"unavailable"});});
     return ()=>{controller.abort();moreAbort.current?.abort();};
-  },[today,filter,summaryScope,kind,refresh,generation,onRefusal,privacyHidden,markHidden]);
+  },[today,filter,summaryScope,kind,refresh,generation,onRefusal,privacyHidden,markHidden,fail,verifyAbsent]);
   async function loadMore(){
     if(privacyHidden||document.visibilityState==="hidden"||!navigator.onLine||
       state.status!=="ready"||state.key!==viewKey||!state.future.hasMore||!state.future.nextCursor||moreBusy)return;
@@ -198,7 +208,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     if(controller.signal.aborted)return;
     setMoreBusy(false);
     if(result.ok===false){
-      setState({status:"error",key:viewKey,reason:result.reason});
+      fail({status:"error",key:viewKey,reason:result.reason});
       if(isSignedOut(result.reason))onRefusal();
       return;
     }
@@ -207,7 +217,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       (result.value.tasks[0]&&state.future.tasks.length>0&&
         result.value.tasks[0].attentionOn<state.future.tasks[state.future.tasks.length-1].attentionOn)||
       result.value.nextCursor===cursor){
-      setState({status:"error",key:viewKey,reason:"stale"});return;
+      fail({status:"error",key:viewKey,reason:"stale"});return;
     }
     setState({...state,future:{...result.value,tasks:[...state.future.tasks,...result.value.tasks]}});
   }
