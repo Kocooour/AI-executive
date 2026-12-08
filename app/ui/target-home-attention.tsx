@@ -65,6 +65,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const t=labels[language],runtime=useTargetRuntime();
   // #532: one-tap completion square with guarded Undo (shared Home controller); Odložit (D4) stays.
   const quick=useTaskQuick();
+  const quickPopover=quick?.popover;
   const [state,setState]=useState<State>({kind:"loading"});
   const [hidden,setHidden]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -82,6 +83,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const [picker,setPicker]=useState<string|null>(null);
   const [custom,setCustom]=useState("");
   const whenPopoverKey=useRef<string|null>(null);
+  useEffect(()=>()=>{
+    if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
+  },[quickPopover]);
   const pendingSnooze=useRef<string|null>(null);
   const [whenUndo,setWhenUndo]=useState<{original:ConfirmedWhen;title:string}|null>(null);
   const wc=whenCopy(language);
@@ -374,7 +378,8 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
                 deadlineStays={item.ruleId!=="planned_date_passed"}
                 onHide={()=>{closePicker();void hide(item,"dismiss",null);}}
                 onSnooze={()=>{pendingSnooze.current=item.attentionKey;}} snoozeLabel={t.hideForNow}
-                onOpenChange={open=>{if(open){whenPopoverKey.current=item.attentionKey;openPicker(item.attentionKey);}else if(pickerRef.current===item.attentionKey){whenPopoverKey.current=null;closePicker();if(pendingSnooze.current===item.attentionKey){pendingSnooze.current=null;openPicker(item.attentionKey);}}}}
+                onOpenChange={open=>{quickPopover?.("attention:"+item.attentionKey,open);
+                  if(open){whenPopoverKey.current=item.attentionKey;openPicker(item.attentionKey);}else if(pickerRef.current===item.attentionKey){whenPopoverKey.current=null;closePicker();if(pendingSnooze.current===item.attentionKey){pendingSnooze.current=null;openPicker(item.attentionKey);}}}}
                 onChoose={choice=>void reschedule(item,choice)}/>
               :<button type="button" disabled={busy} aria-expanded={picker===item.attentionKey}
                 onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}

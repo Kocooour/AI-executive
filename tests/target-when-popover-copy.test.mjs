@@ -15,6 +15,18 @@ test("deadline note has no double period in cs and en",()=>{
   }
   assert.equal(whenCopy("cs").deadlineStays("pá 4. 12."),"Termín zůstává pá 4. 12. Odložení mění jen Kdy.");
 });
+test("saved When copy has one sentence ending with short dates in both languages",()=>{
+  for(const language of ["cs","en"]){
+    const copy=whenCopy(language);
+    const date=shortDay("2026-12-11",language);
+    for(const text of [copy.saved(date),copy.savedLumi(date),copy.deadlineStays(date)]){
+      assert.doesNotMatch(text,/\.\./,text);
+      assert.match(text,/\.$/,text);
+    }
+  }
+  assert.equal(whenCopy("cs").saved("pá 11. 12."),"Naplánováno na pá 11. 12.");
+  assert.equal(whenCopy("en").saved("Fri 11 Dec"),"Scheduled for Fri 11 Dec.");
+});
 test("project completion message joins sentences properly",()=>{
   assert.equal(whenCopy("cs").projectCompletedMessage("X",1),"Projekt dokončen: X. Dokončen i 1 úkol.");
   assert.equal(whenCopy("cs").projectCompletedMessage("X",3),"Projekt dokončen: X. Dokončeny i 3 úkoly.");

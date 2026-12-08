@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 import path from "node:path";
 import {test} from "node:test";
 import {
-  QUICK_LINGER_MS,mergeLingering,quickSquareIntent,quickRowWritable,quickCopy,
+  QUICK_LINGER_MS,mergeLingering,quickSquareIntent,quickRowWritable,quickCopy,undoAvailable,
 } from "../lib/target-task-quick-actions.ts";
 import {readMyPlanWhenState} from "../lib/target-staging-my-plan-when-client.ts";
 
@@ -55,6 +55,16 @@ test("#532 copy tables have identical keys and name the task in every action lab
   assert.equal(cs.completeTask("X"),"Dokončit úkol: X"); // same accessible name as My Plan
   assert.equal(cs.completed("Hotovo?"),"Úkol dokončen: Hotovo?");
 });
+test("read failure announces lost Undo only when an Undo was still reachable",()=>{
+  for(const copy of [quickCopy("cs"),quickCopy("en")]){
+    assert.equal(undoAvailable(copy,[],false,false),false);
+    assert.equal(undoAvailable(copy,[copy.whenRetry],false,false),false);
+    assert.equal(undoAvailable(copy,[copy.undo],false,false),true);
+    assert.equal(undoAvailable(copy,[copy.undoRetry],false,false),true);
+    assert.equal(undoAvailable(copy,[],true,false),true);
+    assert.equal(undoAvailable(copy,[],false,true),true);
+  }
+});
 
 const okState=(body,due="2026-12-20")=>new Response(JSON.stringify(body),{status:200,headers:{
   "content-type":"application/json","cache-control":"no-store",...(due===null?{}:{"x-lumi-task-due-on":due})}});
@@ -101,14 +111,14 @@ test("#532 the access probe drops cached task state only on a refusal, never on 
   };
   assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(200)),"granted");
   assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(404)),"denied");
-  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(400)),"denied");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(400)),"transient");
   assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(401)),"signed-out");
   assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(403)),"signed-out");
-  for(const status of [429,500,502,503])
+  for(const status of [410,429,500,502,503])
     assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(status)),"transient",String(status));
   assert.equal(await probeMyPlanStatusAccess("t1",undefined,async()=>{throw new TypeError("offline");}),"transient");
   // an unsafe 200 (cacheable or not JSON) is not proof of access
-  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(200,{"content-type":"application/json"})),"denied");
+  assert.equal(await probeMyPlanStatusAccess("t1",undefined,answer(200,{"content-type":"application/json"})),"transient");
   // read-only: only GETs of the status preflight
   assert.ok(seen.every(([url,method])=>method==="GET"&&url.startsWith("/api/target-staging/task-temporal/status?taskId=")));
 });

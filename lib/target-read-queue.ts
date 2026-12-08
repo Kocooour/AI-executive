@@ -12,14 +12,31 @@ const LIMIT=1;
 const NETWORK_LIMIT=2;
 let networkInFlight=0;
 let active=0;
-const waiting:Array<()=>void>=[];
+type Waiter={resume:()=>void;priority:boolean};
+const waiting:Waiter[]=[];
+
+/** Status/When preflights and receipts are read children too. Admit them before routine list
+ * refreshes, preserving FIFO within each class and the single physical read slot. */
+function urgentRead(input:Parameters<typeof fetch>[0],init?:RequestInit):boolean{
+  const method=(init?.method??(input instanceof Request?input.method:"GET")).toUpperCase();
+  if(method!=="GET"&&method!=="POST")return false;
+  try{
+    const raw=input instanceof Request?input.url:String(input);
+    const path=new URL(raw,"https://lumi.invalid").pathname;
+    return path==="/api/target-staging/task-temporal/status"||
+      path==="/api/target-staging/task-temporal/status/receipt"||
+      path==="/api/target-staging/task-temporal/personal-when/command"||
+      path==="/api/target-staging/task-temporal/personal-when/command/receipt";
+  }catch{return false;}
+}
 
 function abortError(signal:AbortSignal|null|undefined):unknown{
   return signal?.reason??new DOMException("Aborted","AbortError");
 }
 function release():void{
-  const next=waiting.shift();
-  if(next)next(); // the slot passes to the next waiter
+  const urgent=waiting.findIndex(waiter=>waiter.priority);
+  const next=waiting.splice(urgent<0?0:urgent,1)[0];
+  if(next)next.resume(); // the slot passes directly to the chosen waiter
   else active--;
 }
 
@@ -29,7 +46,9 @@ export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
     if(signal?.aborted)throw abortError(signal);
     if(active>=LIMIT){
       await new Promise<void>((resolve,reject)=>{
-        const waiter=()=>{signal?.removeEventListener("abort",onAbort);resolve();};
+        const waiter:Waiter={priority:urgentRead(input,init),resume:()=>{
+          signal?.removeEventListener("abort",onAbort);resolve();
+        }};
         const onAbort=()=>{
           const index=waiting.indexOf(waiter);
           if(index>=0)waiting.splice(index,1);

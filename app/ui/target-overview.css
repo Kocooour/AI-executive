@@ -1,5 +1,12 @@
 
 .targetOverview{max-width:900px;width:100%;display:grid;gap:1.4rem}
+.targetOverviewError,.targetOverviewGate{display:grid;gap:.75rem;max-width:900px;color:var(--text);}
+.targetOverviewError p,.targetOverviewGate p{margin:0;line-height:1.5}
+:is(.targetOverviewError,.targetOverviewGate) :is(p,button):focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+:is(.targetOverviewError,.targetOverviewGate) .targetDataStatus{display:grid;gap:.75rem}
+:is(.targetOverviewError,.targetOverviewGate) .targetDataStatus button{justify-self:start;min-height:44px;padding:8px 16px;
+  border:1px solid var(--control-border);border-radius:10px;background:var(--surface-raised);
+  color:var(--text);font:inherit;cursor:pointer}
 .targetOverviewSubtle{color:var(--muted,#6b7280);font-size:.94rem;line-height:1.5}
 .targetOverviewTotals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem}
 .targetOverviewTotals>div{border:1px solid var(--line,#d1d5db);border-radius:13px;padding:1rem;display:flex;flex-direction:column;gap:.35rem}

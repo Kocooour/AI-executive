@@ -259,7 +259,7 @@ function ProjectTaskRow({task,projectId,copy,openable}:{task:ProjectTask;project
             {kind:"task",id:task.id,view:"Projects",projectId},event.currentTarget)}>
           {task.title}</button>
       :<span className="targetDetailTaskText">{task.title}</span>}
-    {quick&&writable&&!done&&<TaskQuickWhen quick={quick} task={quickTask} planningRead={planningRead}/>}
+    {quick&&writable&&!done&&<TaskQuickWhen quick={quick} task={quickTask} group={"project:"+projectId} planningRead={planningRead}/>}
   </li>;
 }
 
@@ -469,6 +469,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
           language={language}/>}
       {content&&!(noteEdit&&content.kind==="note")&&!(projectEdit&&content.kind==="project")&&!(edit&&kindHasEdits(content.kind,edits))&&
         !(createTask&&content.kind==="project"&&content.page.project.areaKind==="private")&&
+        !(content.kind==="project"&&quickActions?.statusWrite)&&
         <p className="targetDetailNote">{copy.readOnlyNote}</p>}
     </>}
   </>;

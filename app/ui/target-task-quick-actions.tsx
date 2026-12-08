@@ -24,7 +24,7 @@ import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
 import type {DeferCalendar} from "../../lib/target-defer-suggestion";
 import {shortDay,whenCopy,type WhenPopoverLanguage} from "../../lib/target-when-popover-copy";
 import {
-  QUICK_LINGER_MS,mergeLingering,quickCopy,quickSquareIntent,type QuickLinger,
+  QUICK_LINGER_MS,mergeLingering,quickCopy,quickSquareIntent,undoAvailable,type QuickLinger,
 } from "../../lib/target-task-quick-actions";
 import "./target-when-popover.css";
 import "./target-task-quick-actions.css";
@@ -34,7 +34,7 @@ import "./target-task-quick-actions.css";
 export type QuickTask={taskId:string;title:string;areaId:string;whenOn?:string|null;dueOn?:string|null;someday?:boolean};
 type HeldComplete={command:MyPlanStatusCommand;task:QuickTask;group:string};
 type HeldUndo={original:MyPlanStatusCommand;task:QuickTask;group:string};
-type HeldWhen={command:MyPlanWhenCommand;task:QuickTask;previousWhenOn:string|null;previousSomeday:boolean;undo:boolean;label:string};
+type HeldWhen={command:MyPlanWhenCommand;task:QuickTask;group:string;previousWhenOn:string|null;previousSomeday:boolean;undo:boolean;label:string};
 
 export type TaskQuickApi=ReturnType<typeof useTaskQuickController>;
 
@@ -48,6 +48,8 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   // Everything lives in refs (read by late async results and toast closures), `render` repaints.
   const op=useRef<AbortController|null>(null);
   const toast=useRef<UndoToastState>(null);
+  const queuedToasts=useRef<{state:NonNullable<UndoToastState>;taskId:string|null;task:QuickTask|null}[]>([]);
+  const queuedActions=useRef(new Map<string,()=>void>());
   const lingering=useRef<QuickLinger<QuickTask>[]>([]);
   const heldComplete=useRef(new Map<string,HeldComplete>());
   const heldUndo=useRef(new Map<string,HeldUndo>());
@@ -88,6 +90,16 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     if(!Number.isFinite(nextExpiry))return;
     const timer=window.setTimeout(()=>{
       const now=Date.now();
+      const active=document.activeElement;
+      if(active instanceof HTMLElement&&active.dataset.quickTask&&active.dataset.quickGroup&&
+        lingering.current.some(l=>l.task.taskId===active.dataset.quickTask&&l.group===active.dataset.quickGroup&&
+          l.until<=now&&!held(l.task.taskId))){
+        const row=active.closest("li"),list=row?.closest("ul");
+        const next=(row?.nextElementSibling??row?.previousElementSibling)?.querySelector<HTMLElement>("button,[tabindex]");
+        const heading=Array.from(list?.parentElement?.querySelectorAll<HTMLElement>("h2,h3")??[]).at(-1);
+        if(next)next.focus({preventScroll:true});
+        else if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});}
+      }
       lingering.current=lingering.current.filter(l=>l.until>now||held(l.task.taskId));
       // (not while a write is in flight: that row is not lingering YET)
       if(refocus.current&&op.current===null&&!lingering.current.some(l=>l.task.taskId===refocus.current?.taskId))refocus.current=null;
@@ -100,14 +112,45 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   const toastTask=useRef<string|null>(null);
   /** The task object named by the toast (areaId for its access verification). */
   const toastTaskRef=useRef<QuickTask|null>(null);
+  const promoteToast=useCallback(()=>{
+    const next=queuedToasts.current.shift();
+    toast.current=next?.state??null;
+    toastTask.current=next?.taskId??null;
+    toastTaskRef.current=next?.task??null;
+    render();
+  },[]);
   const showToast=(owner:string,next:NonNullable<UndoToastState>,mode:"replace"|"ownedOrEmpty",taskId?:string,task?:QuickTask)=>{
     const t=toast.current;
-    if(mode==="replace"||!t||t.owner===owner){toast.current={...next,owner};toastTask.current=taskId??null;toastTaskRef.current=task??null;}
+    const state={...next,owner};
+    if(t&&t.owner!==owner&&t.undoLabel!==copy.close){
+      const index=queuedToasts.current.findIndex(item=>item.state.owner===owner);
+      const queued={state,taskId:taskId??null,task:task??null};
+      if(index<0)queuedToasts.current.push(queued);else queuedToasts.current[index]=queued;
+    }else if(mode==="replace"||!t||t.owner===owner){
+      toast.current=state;toastTask.current=taskId??null;toastTaskRef.current=task??null;
+    }
     render();
   };
-  const clearToast=(owner:string)=>{if(toast.current?.owner===owner){toast.current=null;render();}};
+  const clearToast=(owner:string)=>{
+    queuedToasts.current=queuedToasts.current.filter(item=>item.state.owner!==owner);
+    if(toast.current?.owner===owner)promoteToast();
+  };
   const notice=(message:string)=>showToast("notice",{message,undoLabel:copy.close,onUndo:dismiss},"replace");
-  const dismiss=useCallback(()=>{toast.current=null;render();},[]);
+  const dismiss=promoteToast;
+  const hasUndo=useCallback(()=>undoAvailable(copy,
+    [toast.current?.undoLabel,...queuedToasts.current.map(item=>item.state.undoLabel)].filter((label):label is string=>Boolean(label)),
+    heldUndo.current.size>0,[...heldWhen.current.values()].some(item=>item.undo)||whenUndoCommands.current.size>0),[copy]);
+  const requestToastAction=()=>{
+    const current=toast.current;
+    if(!current||current.busy)return;
+    if(current.undoLabel===copy.close){current.onUndo();return;}
+    if(op.current){
+      queuedActions.current.set(current.owner??"toast",current.onUndo);
+      toast.current={...current,message:copy.waiting,busy:true,persist:true};render();
+      return;
+    }
+    current.onUndo();
+  };
 
   const begin=():AbortController|null=>{
     if(op.current||!live.current)return null;
@@ -118,6 +161,12 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   const end=(controller:AbortController,changedTask?:string)=>{
     if(op.current===controller)op.current=null;
     if(!live.current)return;
+    if(!op.current&&queuedActions.current.size){
+      const [key,action]=queuedActions.current.entries().next().value as [string,()=>void];
+      queuedActions.current.delete(key);
+      if(toast.current?.owner===key&&toast.current.busy){toast.current={...toast.current,busy:false};}
+      action();
+    }
     render();
     if(changedTask)changed.current(changedTask);
     flush();
@@ -286,7 +335,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     if(result.reason==="signed-out")refused.current();
     return result.reason==="stale";
   }
-  async function choose(task:QuickTask,choice:WhenChoice){
+  async function choose(task:QuickTask,choice:WhenChoice,group:string){
     if(!whenWrite)return;
     // A held (unconfirmed) When command is never replaced by a new choice and never re-sent for one: the
     // row offers only its exact retry (TaskQuickWhen). Re-show what is held instead of writing.
@@ -313,7 +362,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
         if(prepared.reason==="stale")touched=task.taskId;
         return;
       }
-      const held:HeldWhen={command:prepared.command,task,previousWhenOn:prepared.previousWhenOn,
+      const held:HeldWhen={command:prepared.command,task,group,previousWhenOn:prepared.previousWhenOn,
         previousSomeday:prepared.previousSomeday,undo:false,
         label:whenMessage(task,prepared.command,choice.kind==="day"&&choice.fromLumi===true)};
       const result=await dispatchMyPlanWhen(prepared.command,targetAppFetch,controller.signal);
@@ -352,7 +401,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
         back=ready.command;whenUndoCommands.current.set(key,back);
       }
       // The reverse command restores the previous state; its toast names that state.
-      const reverse:HeldWhen={command:back,task:original.task,previousWhenOn:original.command.whenOn,
+      const reverse:HeldWhen={command:back,task:original.task,group:original.group,previousWhenOn:original.command.whenOn,
         previousSomeday:original.command.someday===true,undo:true,label:whenMessage(original.task,back,false)};
       clearToast("when:"+key);
       const result=await dispatchMyPlanWhen(back,targetAppFetch,controller.signal);
@@ -379,6 +428,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   const popover=useCallback((taskId:string,open:boolean)=>{
     if(open)popovers.current.add(taskId);else popovers.current.delete(taskId);
     if(!open)flush();
+    render();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   /** Drops every state of ONE task (its row, held commands, retry/undo commands, a toast naming it). */
@@ -390,15 +440,23 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     heldComplete.current.delete(taskId);heldUndo.current.delete(taskId);heldWhen.current.delete(taskId);
     resolved.current.delete(taskId);
     if(refocus.current?.taskId===taskId)refocus.current=null;
-    if(toastTask.current===taskId){toast.current=null;toastTask.current=null;}
+    for(const item of queuedToasts.current)
+      if(item.taskId===taskId&&item.state.owner)queuedActions.current.delete(item.state.owner);
+    queuedToasts.current=queuedToasts.current.filter(item=>item.taskId!==taskId);
+    if(toastTask.current===taskId){
+      if(toast.current?.owner)queuedActions.current.delete(toast.current.owner);
+      promoteToast();
+    }
     render();
   };
   const verifying=useRef(new Set<string>());
+  const presentTasks=useRef(new Set<string>());
   /** A fresh authorized list no longer contains a task this controller still shows or holds (lingering
    * row, held command, toast). Completion legitimately removes it, but so does a lost membership: keep
    * it only while the actor-bound status preflight (read-only GET, no write) still answers for it.
-   * A refusal (401/403/404/400) drops it; a transient failure keeps it until the next read re-checks. */
+   * A refusal (401/403/404) drops it; a transient failure keeps it until the next read re-checks. */
   const verifyAbsent=useCallback((present:ReadonlySet<string>)=>{
+    presentTasks.current=new Set(present);
     // Plain lingering rows of a confirmed completion just expire (8 s) and cost no preflight (rate limit);
     // held commands and the task a toast names are verified.
     const tasks=new Map<string,QuickTask>();
@@ -428,11 +486,11 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   /** Privacy boundary (hide/offline/sign-out/actor change): drop every title-bearing state at once. */
   const conceal=useCallback(()=>{
     epoch.current++;
-    op.current?.abort();op.current=null;toast.current=null;lingering.current=[];
+    op.current?.abort();op.current=null;toast.current=null;queuedToasts.current=[];queuedActions.current.clear();lingering.current=[];
     heldComplete.current.clear();heldUndo.current.clear();heldWhen.current.clear();
     undoCommands.current.clear();whenUndoCommands.current.clear();resolved.current.clear();
     popovers.current.clear();pendingReload.current=null;refocus.current=null;toastTask.current=null;
-    verifying.current.clear();render();
+    verifying.current.clear();presentTasks.current.clear();render();
   },[]);
   /** Focus is restored to the row's square/check only while nothing else took it (body = it was lost). */
   const restoreFocus=useCallback((taskId:string,group:string,el:HTMLElement|null)=>{
@@ -453,17 +511,22 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   function rows<T extends QuickTask>(tasks:readonly T[],group:string):T[]{
     const now=Date.now();
     const keep=lingering.current.map(l=>held(l.task.taskId)?{...l,until:Number.MAX_SAFE_INTEGER}:l);
-    return mergeLingering(tasks,keep as unknown as QuickLinger<T>[],group,now);
+    const merged=mergeLingering(tasks,keep as unknown as QuickLinger<T>[],group,now);
+    const shown=new Set(merged.map(task=>task.taskId));
+    const heldOutside=[...heldWhen.current.values()].filter(h=>h.group===group&&
+      !shown.has(h.task.taskId)&&!presentTasks.current.has(h.task.taskId)).map(h=>h.task as T);
+    return heldOutside.length?[...merged,...heldOutside]:merged;
   }
-  const overlay=<TargetUndoToast toast={toast.current} onDismiss={dismiss}/>;
+  const overlay=<TargetUndoToast toast={toast.current} onAction={requestToastAction}
+    onDismiss={dismiss} paused={popovers.current.size>0}/>;
   return {
-    language,statusWrite,whenWrite,busy,overlay,copy,deferReload,conceal,popover,resolve,rows,isLingering,restoreFocus,
+    language,statusWrite,whenWrite,busy,overlay,copy,deferReload,conceal,hasUndo,popover,resolve,rows,isLingering,restoreFocus,
     verifyAbsent,heldWhen:(taskId:string)=>heldWhen.current.has(taskId),
     retryWhen:(taskId:string)=>void retryWhen(taskId),
     heldComplete:(taskId:string)=>heldComplete.current.has(taskId),
     heldUndo:(taskId:string)=>heldUndo.current.has(taskId),
     complete:(task:QuickTask,group:string)=>void complete(task,group),
-    choose:(task:QuickTask,choice:WhenChoice)=>void choose(task,choice),
+    choose:(task:QuickTask,choice:WhenChoice,group:string)=>void choose(task,choice,group),
   };
 }
 
@@ -488,6 +551,7 @@ export function TaskQuickSquare({quick,task,group,tone}:{quick:TaskQuickApi;task
   tone?:"danger"|"warning"}){
   const {copy,restoreFocus}=quick;
   const heldUndo=quick.heldUndo(task.taskId),heldComplete=quick.heldComplete(task.taskId);
+  const heldWhen=quick.heldWhen(task.taskId);
   const done=quick.isLingering(task.taskId)&&!heldUndo&&!heldComplete;
   // A keyboard completion swaps the button for the check (and a re-read may move the row): keep focus
   // on this row instead of dropping it to <body>.
@@ -496,19 +560,20 @@ export function TaskQuickSquare({quick,task,group,tone}:{quick:TaskQuickApi;task
   if(done)
     return <span ref={el} tabIndex={-1} className="stagingMyPlanSquare stagingMyPlanDone targetQuickDone" role="img"
       data-testid="target-quick-done" data-quick-task={task.taskId} data-quick-group={group} aria-label={copy.completedRow+": "+task.title}>✓</span>;
-  const label=heldComplete?copy.retryComplete(task.title):heldUndo?copy.retryUndo(task.title):copy.completeTask(task.title);
+  const label=heldWhen?copy.whenUncertain(task.title):heldComplete?copy.retryComplete(task.title)
+    :heldUndo?copy.retryUndo(task.title):copy.completeTask(task.title);
   return <button type="button" ref={node=>{el.current=node;}} className="targetQuickSquare" data-testid="target-quick-square"
     data-quick-task={task.taskId} data-quick-group={group}
     data-tone={tone} data-held={heldComplete||heldUndo?"true":undefined} data-done={heldUndo?"true":undefined}
-    aria-label={label} aria-disabled={quick.busy||undefined}
-    onClick={()=>{if(!quick.busy)quick.complete(task,group);}}>
+    aria-label={label} aria-disabled={quick.busy||heldWhen||undefined}
+    onClick={()=>{if(!quick.busy&&!heldWhen)quick.complete(task,group);}}>
     <span className="targetQuickSquareShape" aria-hidden="true">{heldUndo?"✓":""}</span>
   </button>;
 }
 
 /** The row's When trigger (calendar icon on hover and keyboard focus, always visible without hover) and
  * the phone swipe-right (from `TargetWhenAction`). Hidden on a lingering completed row. */
-export function TaskQuickWhen({quick,task,planningRead,calendar}:{quick:TaskQuickApi;task:QuickTask;
+export function TaskQuickWhen({quick,task,group,planningRead,calendar}:{quick:TaskQuickApi;task:QuickTask;group:string;
   planningRead:boolean;calendar?:DeferCalendar}){
   // Per render (cheap): rows outlive re-reads, so a value fixed at mount would go stale after midnight.
   const today=localMyPlanDate();
@@ -530,6 +595,6 @@ export function TaskQuickWhen({quick,task,planningRead,calendar}:{quick:TaskQuic
       planningRead={planningRead} calendar={calendar} busy={quick.busy}
       onOpenChange={open=>quick.popover(task.taskId,open)}
       resolve={unknown?signal=>quick.resolve(task,signal):undefined}
-      onChoose={choice=>quick.choose(task,choice)}/>
+      onChoose={choice=>quick.choose(task,choice,group)}/>
   </div>;
 }

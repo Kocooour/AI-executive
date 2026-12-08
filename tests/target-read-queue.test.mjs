@@ -51,6 +51,28 @@ test("a newcomer cannot jump the queue while the slot is handed over",async()=>{
   assert.deepEqual(f.order,["/a","/b","/c"]);
 });
 
+test("Undo preflights and receipts pass six list refreshes without overtaking each other",async()=>{
+  const f=slowFetch();
+  const q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const routine=Array.from({length:6},(_,index)=>q("/routine-"+(index+1)));
+  const undoPreflight=q("/api/target-staging/task-temporal/status?taskId=t1");
+  const undoReceipt=q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+  await tick();
+  assert.deepEqual(f.order,["/routine-0"]);
+  f.release();await tick();
+  assert.match(f.order[1],/\/status\?/);
+  f.release();await tick();
+  assert.match(f.order[2],/\/status\/receipt$/);
+  f.release();await tick();
+  assert.equal(f.order[3],"/routine-1");
+  for(let index=0;index<6;index++){f.release();await tick();}
+  await Promise.all([first,...routine,undoPreflight,undoReceipt]);
+  assert.deepEqual(f.order.slice(3),Array.from({length:6},(_,index)=>"/routine-"+(index+1)));
+  assert.equal(f.peak(),1,"priority never starts a second child");
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
 test("a request aborted while waiting never reaches the network and frees its place",async()=>{
   const f=slowFetch();
   const q=queuedTargetFetch(f.impl);

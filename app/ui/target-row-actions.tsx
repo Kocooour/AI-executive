@@ -83,7 +83,9 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   const dueNow=resolve?resolved?.dueOn??null:dueOn;
   useRowSwipeOpen(anchor,true,openIt);
   const openRef=useRef(onOpenChange);openRef.current=onOpenChange;
+  const openState=useRef(open);openState.current=open;
   useEffect(()=>{openRef.current?.(open);},[open]);
+  useEffect(()=>()=>{if(openState.current)openRef.current?.(false);},[]);
 
   // Read the load only while the popover is open: nothing is fetched for closed rows.
   useEffect(()=>{
@@ -121,18 +123,19 @@ export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void;pers
   /** A persistent toast gets a close control; closing never drops the retry path the owner keeps elsewhere. */
   dismissLabel?:string}|null;
 /** A short, announced toast with a real Undo button (never auto-focuses, auto-hides when idle). */
-export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;onDismiss:()=>void;ms?:number}){
+export function TargetUndoToast({toast,onDismiss,onAction,ms=9000,paused=false}:{toast:UndoToastState;
+  onDismiss:()=>void;onAction?:()=>void;ms?:number;paused?:boolean}){
   useEffect(()=>{
-    if(!toast||toast.persist)return;
+    if(!toast||toast.persist||paused)return;
     const t=window.setTimeout(onDismiss,ms);
     return()=>window.clearTimeout(t);
-  },[toast,onDismiss,ms]);
+  },[toast,onDismiss,ms,paused]);
   if(!toast)return null;
   return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast" aria-busy={toast.busy||undefined}>
     <span data-testid="target-undo-toast-message">{toast.message}</span>
     <div className="targetUndoToastActions">
       <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
-        onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
+        onClick={()=>{if(!toast.busy)(onAction??toast.onUndo)();}}>{toast.undoLabel}</button>
       {toast.dismissLabel&&<button type="button" data-testid="target-undo-toast-close" onClick={onDismiss}>{toast.dismissLabel}</button>}
     </div>
   </div>;
