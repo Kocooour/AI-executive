@@ -73,6 +73,25 @@ test("Undo preflights and receipts pass six list refreshes without overtaking ea
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
 
+test("status and When reads retain FIFO priority while routine reads make bounded progress",async()=>{
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/first");
+  const routine=q("/routine");
+  const paths=["/api/target-staging/task-temporal/status",
+    "/api/target-staging/task-temporal/status/receipt",
+    "/api/target-staging/task-temporal/personal-when/command",
+    "/api/target-staging/task-temporal/personal-when/command/receipt",
+    "/api/target-staging/task-temporal/status?next=1"];
+  const urgent=paths.map(p=>q(p,{method:p.includes("receipt")?"POST":"GET"}));
+  await tick();
+  for(let i=0;i<7;i++){f.release();await tick();}
+  const responses=await Promise.all([first,routine,...urgent]);
+  assert.ok(responses.every(response=>response.ok));
+  assert.deepEqual(f.order,["/first",...paths.slice(0,4),"/routine",paths[4]]);
+  assert.equal(f.peak(),1);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
 test("a request aborted while waiting never reaches the network and frees its place",async()=>{
   const f=slowFetch();
   const q=queuedTargetFetch(f.impl);

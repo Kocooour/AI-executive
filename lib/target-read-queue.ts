@@ -14,6 +14,8 @@ let networkInFlight=0;
 let active=0;
 type Waiter={resume:()=>void;priority:boolean};
 const waiting:Waiter[]=[];
+const MAX_URGENT_BURST=4;
+let urgentBurst=0;
 
 /** Status/When preflights and receipts are read children too. Admit them before routine list
  * refreshes, preserving FIFO within each class and the single physical read slot. */
@@ -35,7 +37,11 @@ function abortError(signal:AbortSignal|null|undefined):unknown{
 }
 function release():void{
   const urgent=waiting.findIndex(waiter=>waiter.priority);
-  const next=waiting.splice(urgent<0?0:urgent,1)[0];
+  const routine=waiting.findIndex(waiter=>!waiter.priority);
+  const index=urgent>=0&&(routine<0||urgentBurst<MAX_URGENT_BURST)?urgent:routine;
+  const next=index<0?undefined:waiting.splice(index,1)[0];
+  if(next)urgentBurst=next.priority?urgentBurst+1:0;
+  else urgentBurst=0;
   if(next)next.resume(); // the slot passes directly to the chosen waiter
   else active--;
 }
