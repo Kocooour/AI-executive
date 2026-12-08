@@ -521,6 +521,22 @@ test("Q9 a privacy hide during a delayed PATCH never restores a title, toast or 
 
 const lost=(body='{"error":"unavailable"}')=>({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body});
 
+test("#534B Undo toast survives an open When dialog for more than nine seconds",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),first="Pauza toastu "+t,second="Otevřené Kdy "+t;
+  task("pause-a:"+t,first,null,localDay(2));task("pause-b:"+t,second,null,localDay(2));
+  const list=await upcoming(page,390);
+  await square(list,first).click();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText(first);
+  await openWhen(page,rowOf(list,second),second);
+  await page.waitForTimeout(10_000);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText(first);
+});
+
 test("Q10 a revoked shared membership on the ACL tick removes the row even while its When popover is open",async({page})=>{
   test.setTimeout(180_000);
   const t=stamp(),title="Q10 sdílený "+t,raw="q10:"+t;
