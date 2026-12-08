@@ -829,6 +829,15 @@ for(const width of [390,1280]){
       await measure("project task square",dsq.locator(".targetQuickSquareShape"),3,"border");
       await keyboardFocus(page,dsq);
       await measure("project task square focus contour",dsq,3,"focus");
+      await dsq.click();
+      const projectToast=detail.getByTestId("target-undo-toast");
+      await expect(projectToast).toBeVisible();
+      const panelBox=await detail.boundingBox(),toastBox=await projectToast.boundingBox();
+      expect(panelBox).not.toBeNull();expect(toastBox).not.toBeNull();
+      expect(toastBox!.x).toBeGreaterThanOrEqual(panelBox!.x-1);
+      expect(toastBox!.y).toBeGreaterThanOrEqual(panelBox!.y-1);
+      expect(toastBox!.x+toastBox!.width).toBeLessThanOrEqual(panelBox!.x+panelBox!.width+1);
+      expect(toastBox!.y+toastBox!.height).toBeLessThanOrEqual(panelBox!.y+panelBox!.height+1);
       await persistV2Evidence(testInfo,"quick-project-"+theme+"-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
     });
   }
