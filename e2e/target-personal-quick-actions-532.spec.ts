@@ -578,7 +578,7 @@ test("Q10c a transient failure of the access check keeps a held completion; a re
   test.setTimeout(200_000);
   const t=stamp(),title="Q10c přechodné "+t,raw="q10c:"+t;
   task(raw,title,null,localDay(2));
-  let lose=true,probe:"pass"|"transient"|"refused"="transient",probes=0;
+  let lose=true,probe:"transient"|"refused"="transient",probes=0,passFirst=1;
   await page.route("**/api/target-staging/task-temporal/status",async route=>{
     if(route.request().method()!=="PATCH"||!lose)return route.fallback();
     await route.fetch();await route.fulfill(lost());
@@ -588,17 +588,16 @@ test("Q10c a transient failure of the access check keeps a held completion; a re
   });
   // the access check is the read-only status preflight GET (the completion's own preflight runs before)
   await page.route("**/api/target-staging/task-temporal/status?*",async route=>{
-    if(route.request().method()!=="GET"||probe==="pass")return route.fallback();
+    if(route.request().method()!=="GET")return route.fallback();
+    if(passFirst>0){passFirst--;return route.fallback();} // the completion's own preflight
     probes++;
     await route.fulfill(probe==="transient"?lost():{status:404,headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"Not found"}'});
   });
-  probe="pass";
   const list=await upcoming(page,1280);
   await square(list,title).click();
   const toast=page.getByTestId("target-undo-toast");
   await expect(toast).toContainText("není jistý");
-  probe="transient";
-  await page.evaluate(()=>window.dispatchEvent(new Event("lumi:auth-signed-in")));
+  // the post-write re-read no longer lists the (completed) task: its access check answers 503
   await expect.poll(()=>probes,{timeout:30_000}).toBeGreaterThan(0);
   await page.waitForTimeout(1500);
   // a 503 says nothing about access: the exact retry and its toast stay
@@ -628,11 +627,12 @@ test("Q11 a failed list read after an uncertain completion drops the toast, the 
     if(!failRead)return route.fallback();await route.fulfill(lost());
   });
   const list=await upcoming(page,1280);
-  await square(list,title).click();
   const toast=page.getByTestId("target-undo-toast");
-  await expect(toast).toContainText("není jistý");
+  // The uncertain completion itself triggers the list re-read, which now fails (deterministic, no
+  // dependence on an extra wake/tick event).
   failRead=true;
-  await page.evaluate(()=>window.dispatchEvent(new Event("lumi:auth-signed-in")));
+  await square(list,title).click();
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("completed"); // committed, answer lost
   await expect(page.getByTestId("target-overview-error")).toBeVisible({timeout:30_000});
   await expect(toast).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(title);
