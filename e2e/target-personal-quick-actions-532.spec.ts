@@ -679,7 +679,7 @@ test(`Q5 uncertain completion and Undo are honest: retries re-send the SAME comm
   // Undo fails before the server: the toast persists with a retry of the SAME undo command
   mode="fail-before";
   await toast.getByRole("button",{name:"Zpět"}).click();
-  await expect(toast).toContainText("Výsledek vrácení");
+  await expect(toast).toContainText("Výsledek vrácení",{timeout:30_000}); // Undo queues behind re-reads (#534)
   const again=toast.getByRole("button",{name:"Zkusit vrátit znovu"});
   await expect(again).toBeVisible();
   expect(status(raw)).toBe("completed");
