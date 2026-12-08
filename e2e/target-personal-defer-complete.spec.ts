@@ -7,7 +7,8 @@ import type {Locator,Page,TestInfo} from "@playwright/test";
 import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
-import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
+import {clickWhenDay,daysBetween,localDay,mondayOf,openWhen} from "./target-when-helpers";
+import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -15,7 +16,17 @@ test.use({deviceScaleFactor:3});
 
 type Store={directory:string;ownerUserId:string;seed:{areaId:string;areaTitle:string;
   revokeProjects:Record<string,{areaId:string;adminId:string;projectId:string;projectTitle:string}>}};
-const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as Store|null;
+const shared=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as Store|null;
+/** #534: this spec writes into its OWN private Area and closes what it left open at the end, so
+ * target-personal-my-plan (and others) pass in the same process in either order. */
+const SPEC_AREA="area:e2e:spec:defer-complete";
+const store:Store|null=shared&&{...shared,seed:{...shared.seed,areaId:SPEC_AREA,areaTitle:"E2E Odložit a dokončit"}};
+test.beforeAll(()=>{if(store)ensureSpecArea(store,SPEC_AREA,store.seed.areaTitle);});
+test.afterAll(()=>{
+  if(!store)return;
+  closeSpecArea(store,SPEC_AREA);
+  expect(openTasksIn(store,SPEC_AREA)).toBe(0);
+});
 const open=():DatabaseSync=>{
   if(!store)throw Error("real synthetic store required");
   const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
@@ -33,7 +44,7 @@ const plan=(id:string)=>one("SELECT when_on AS d FROM personal_task_plans WHERE 
 const someday=(id:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE task_id=?",early(id))!==undefined;
 const stamp=()=>Math.random().toString(36).slice(2,8);
 const WD=["po","út","st","čt","pá","so","ne"];
-const shortCs=(day:string)=>{const d=new Date(day+"T12:00:00");return WD[(d.getDay()+6)%7]+" "+d.getDate()+". "+(d.getMonth()+1)+".";};
+const shortCs=(day:string)=>{const d=new Date(day+"T12:00:00Z");return WD[(d.getUTCDay()+6)%7]+" "+d.getUTCDate()+". "+(d.getUTCMonth()+1)+".";};
 
 function writes(page:Page){
   const seen:string[]=[];
@@ -185,14 +196,13 @@ for(const width of [390,1280]){
     await expect(pop).toBeVisible();
     await expect(pop.locator(".targetWhenDay")).toHaveCount(35);
     const first=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
-    const monday=(()=>{const d=new Date(localDay(0)+"T12:00:00");d.setDate(d.getDate()-((d.getDay()+6)%7));
-      return localDay(Math.round((d.getTime()-new Date(localDay(0)+"T12:00:00").getTime())/86400000));})();
-    expect(first).toBe(monday);
+    // #534: today, Monday and tomorrow are the BROWSER's (Europe/Prague) calendar days.
+    expect(first).toBe(mondayOf(localDay(0)));
     await expect(pop.locator('[data-day="'+localDay(1)+'"]')).toHaveAttribute("aria-label",/Zítra/);
     await expect(pop.locator('[data-day="'+due+'"]')).toHaveAttribute("aria-label",/Termín/);
     await pop.getByTestId("target-when-next").click();
     const next=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
-    const gap=(new Date(next!+"T12:00:00").getTime()-new Date(first!+"T12:00:00").getTime())/86400000;
+    const gap=daysBetween(first!,next!);
     expect(gap).toBe(35);
     await pop.getByRole("button",{name:"Zpět o 5 týdnů"}).click();
     expect(await pop.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(first);
