@@ -221,6 +221,19 @@ for(const width of [390,1280]){
     expect(status("q2o:"+t)).toBe("open");
   });
 
+  test(`#534B deadline attention dialog screenshot at ${width}px`,async({page},testInfo)=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="Termín pozornost "+t;
+    task("deadline:"+t,title,localDay(-1));
+    await home(page,width);
+    const card=page.getByTestId("target-home-attention-item").filter({hasText:title});
+    await expect(card).toBeVisible();
+    await card.getByRole("button",{name:"Odložit: "+title}).click();
+    const pop=page.getByTestId("target-when-popover");
+    await expect(pop).toBeVisible();
+    await testInfo.attach(`deadline-dialog-${width}.png`,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+  });
+
   test(`Q3 Upcoming: square + Undo, When popover with two actions, Esc, deadline step, Someday and Remove When at ${width}px`,async({page})=>{
     test.setTimeout(180_000);
     const t=stamp()+width,a="Q3 hotovo "+t,b="Q3 kdy "+t,deadline=localDay(5);
