@@ -48,8 +48,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   // Everything lives in refs (read by late async results and toast closures), `render` repaints.
   const op=useRef<AbortController|null>(null);
   const toast=useRef<UndoToastState>(null);
-  const queuedToasts=useRef<{state:NonNullable<UndoToastState>;taskId:string|null;task:QuickTask|null}[]>([]);
-  const queuedActions=useRef(new Map<string,()=>void>());
+  const queuedActions=useRef(new Map<string,{run:()=>void;taskId:string|null;task:QuickTask|null}>());
   const lingering=useRef<QuickLinger<QuickTask>[]>([]);
   const heldComplete=useRef(new Map<string,HeldComplete>());
   const heldUndo=useRef(new Map<string,HeldUndo>());
@@ -112,40 +111,27 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   const toastTask=useRef<string|null>(null);
   /** The task object named by the toast (areaId for its access verification). */
   const toastTaskRef=useRef<QuickTask|null>(null);
-  const promoteToast=useCallback(()=>{
-    const next=queuedToasts.current.shift();
-    toast.current=next?.state??null;
-    toastTask.current=next?.taskId??null;
-    toastTaskRef.current=next?.task??null;
-    render();
-  },[]);
+  const dismiss=useCallback(()=>{toast.current=null;toastTask.current=null;toastTaskRef.current=null;render();},[]);
   const showToast=(owner:string,next:NonNullable<UndoToastState>,mode:"replace"|"ownedOrEmpty",taskId?:string,task?:QuickTask)=>{
     const t=toast.current;
-    const state={...next,owner};
-    if(t&&t.owner!==owner&&t.undoLabel!==copy.close){
-      const index=queuedToasts.current.findIndex(item=>item.state.owner===owner);
-      const queued={state,taskId:taskId??null,task:task??null};
-      if(index<0)queuedToasts.current.push(queued);else queuedToasts.current[index]=queued;
-    }else if(mode==="replace"||!t||t.owner===owner){
-      toast.current=state;toastTask.current=taskId??null;toastTaskRef.current=task??null;
+    if(mode==="replace"||!t||t.owner===owner){
+      toast.current={...next,owner};toastTask.current=taskId??null;toastTaskRef.current=task??null;
     }
     render();
   };
   const clearToast=(owner:string)=>{
-    queuedToasts.current=queuedToasts.current.filter(item=>item.state.owner!==owner);
-    if(toast.current?.owner===owner)promoteToast();
+    if(toast.current?.owner===owner)dismiss();
   };
   const notice=(message:string)=>showToast("notice",{message,undoLabel:copy.close,onUndo:dismiss},"replace");
-  const dismiss=promoteToast;
   const hasUndo=useCallback(()=>undoAvailable(copy,
-    [toast.current?.undoLabel,...queuedToasts.current.map(item=>item.state.undoLabel)].filter((label):label is string=>Boolean(label)),
+    [toast.current?.undoLabel].filter((label):label is string=>Boolean(label)),
     heldUndo.current.size>0,[...heldWhen.current.values()].some(item=>item.undo)||whenUndoCommands.current.size>0),[copy]);
   const requestToastAction=()=>{
     const current=toast.current;
     if(!current||current.busy)return;
     if(current.undoLabel===copy.close){current.onUndo();return;}
     if(op.current){
-      queuedActions.current.set(current.owner??"toast",current.onUndo);
+      queuedActions.current.set(current.owner??"toast",{run:current.onUndo,taskId:toastTask.current,task:toastTaskRef.current});
       toast.current={...current,message:copy.waiting,busy:true,persist:true};render();
       return;
     }
@@ -162,10 +148,10 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     if(op.current===controller)op.current=null;
     if(!live.current)return;
     if(!op.current&&queuedActions.current.size){
-      const [key,action]=queuedActions.current.entries().next().value as [string,()=>void];
+      const [key,action]=queuedActions.current.entries().next().value as [string,{run:()=>void;taskId:string|null;task:QuickTask|null}];
       queuedActions.current.delete(key);
       if(toast.current?.owner===key&&toast.current.busy){toast.current={...toast.current,busy:false};}
-      action();
+      action.run();
     }
     render();
     if(changedTask)changed.current(changedTask);
@@ -269,7 +255,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
       heldUndo.current.set(taskId,{original,task,group});
       if(!lingering.current.some(l=>l.task.taskId===taskId))addLinger(task,group);
       showToast(owner,{message,undoLabel:copy.undoRetry,persist:true,dismissLabel:copy.close,
-        onUndo:()=>void undo(taskId,group,task,original)},"ownedOrEmpty",taskId,task);
+        onUndo:()=>void undo(taskId,group,task,original)},"replace",taskId,task);
     };
     if(toast.current?.owner===owner){toast.current={...toast.current,persist:true,busy:true};render();}
     try{
@@ -395,7 +381,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
         if(ready.kind!=="ready"){
           if(ready.reason==="stale"){clearToast("when:"+key);notice(copy.stale);touched=original.task.taskId;}
           else showToast("when:"+key,{message:wc.projectUndoFailed,undoLabel:copy.undoRetry,persist:true,dismissLabel:copy.close,
-            onUndo:()=>void undoWhen(original)},"ownedOrEmpty",original.task.taskId,original.task);
+            onUndo:()=>void undoWhen(original)},"replace",original.task.taskId,original.task);
           return;
         }
         back=ready.command;whenUndoCommands.current.set(key,back);
@@ -426,9 +412,13 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   const popover=useCallback((taskId:string,open:boolean)=>{
+    const wasOpen=popovers.current.has(taskId);
+    if(wasOpen===open)return;
     if(open)popovers.current.add(taskId);else popovers.current.delete(taskId);
     if(!open)flush();
-    render();
+    // A row may report closure from an unmount cleanup; never render its parent during cleanup.
+    const started=epoch.current;
+    queueMicrotask(()=>{if(live.current&&epoch.current===started)render();});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
   /** Drops every state of ONE task (its row, held commands, retry/undo commands, a toast naming it). */
@@ -440,12 +430,10 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     heldComplete.current.delete(taskId);heldUndo.current.delete(taskId);heldWhen.current.delete(taskId);
     resolved.current.delete(taskId);
     if(refocus.current?.taskId===taskId)refocus.current=null;
-    for(const item of queuedToasts.current)
-      if(item.taskId===taskId&&item.state.owner)queuedActions.current.delete(item.state.owner);
-    queuedToasts.current=queuedToasts.current.filter(item=>item.taskId!==taskId);
+    for(const [key,action] of queuedActions.current)if(action.taskId===taskId)queuedActions.current.delete(key);
     if(toastTask.current===taskId){
       if(toast.current?.owner)queuedActions.current.delete(toast.current.owner);
-      promoteToast();
+      dismiss();
     }
     render();
   };
@@ -468,6 +456,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     for(const h of heldComplete.current.values())tasks.set(h.task.taskId,h.task);
     for(const h of heldUndo.current.values())tasks.set(h.task.taskId,h.task);
     for(const h of heldWhen.current.values())tasks.set(h.task.taskId,h.task);
+    for(const action of queuedActions.current.values())if(action.task)tasks.set(action.task.taskId,action.task);
     for(const [taskId,task] of tasks){
       if(present.has(taskId)||verifying.current.has(taskId))continue;
       verifying.current.add(taskId);
@@ -486,7 +475,7 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
   /** Privacy boundary (hide/offline/sign-out/actor change): drop every title-bearing state at once. */
   const conceal=useCallback(()=>{
     epoch.current++;
-    op.current?.abort();op.current=null;toast.current=null;queuedToasts.current=[];queuedActions.current.clear();lingering.current=[];
+    op.current?.abort();op.current=null;toast.current=null;queuedActions.current.clear();lingering.current=[];
     heldComplete.current.clear();heldUndo.current.clear();heldWhen.current.clear();
     undoCommands.current.clear();whenUndoCommands.current.clear();resolved.current.clear();
     popovers.current.clear();pendingReload.current=null;refocus.current=null;toastTask.current=null;
