@@ -22,8 +22,8 @@ const withDb=<T>(fn:(db:DatabaseSync)=>T):T=>{
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
   try{return fn(db);}finally{db.close();}
 };
-const PREFIX="0-q-"; // sorts before the pre-seeded paginated rows
-const id=(raw:string)=>PREFIX+raw;
+let testPrefix="";
+const id=(raw:string)=>testPrefix+raw;
 const task=(raw:string,title:string,due:string|null=null,plan:string|null=null,projectId:string|null=null)=>withDb(db=>{
   if(projectId)db.prepare("INSERT INTO tasks(id,project_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),projectId,title,due);
   else db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),store!.seed.areaId,title,due);
@@ -36,10 +36,15 @@ const someday=(raw:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE 
 const due=(raw:string)=>one("SELECT due_on AS d FROM tasks WHERE id=?",id(raw))?.d??null;
 const stamp=()=>Math.random().toString(36).slice(2,8);
 
-// Home shows at most five rows per window: earlier scenarios of this file must not crowd it.
-test.beforeEach(()=>{
-  if(!store)return;
-  withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id LIKE ? AND status='open'").run(PREFIX+"%"));
+// Every test owns only its own rows; cleanup never mutates a previous spec's data.
+test.beforeEach(({},info)=>{
+  const name=info.title.match(/^Q\d+[a-z]?/i)?.[0].toLowerCase()??"case";
+  testPrefix=`0-q-${name}-${stamp()}-`;
+});
+test.afterEach(()=>{
+  if(!store||!testPrefix)return;
+  withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=COALESCE(completed_at_ms,1),assignee_user_id=NULL WHERE substr(id,1,?)=?")
+    .run(testPrefix.length,testPrefix));
 });
 
 function writes(page:Page){
@@ -500,12 +505,12 @@ test("Q10 a revoked shared membership on the ACL tick removes the row even while
   test.setTimeout(180_000);
   const t=stamp(),title="Q10 sdílený "+t,raw="q10:"+t;
   const shared=store!.seed.revokeProjects["1280"];
+  try{
   withDb(db=>{
     db.prepare("UPDATE area_members SET role='editor' WHERE area_id=? AND user_id=?").run(shared.areaId,store!.ownerUserId);
     db.prepare("INSERT INTO tasks(id,area_id,title,assignee_user_id) VALUES (?,?,?,?)").run(id(raw),shared.areaId,title,store!.ownerUserId);
     db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id(raw),localDay(2));
   });
-  try{
     await page.setViewportSize({width:1280,height:844});
     await page.goto("/?view=Upcoming&scope=shared");
     const list=page.getByTestId("target-upcoming");
@@ -534,6 +539,7 @@ test("Q10b a held uncertain completion of a task whose membership is then revoke
   test.setTimeout(180_000);
   const t=stamp(),title="Q10b držený "+t,raw="q10b:"+t;
   const shared=store!.seed.revokeProjects["1280"];
+  try{
   withDb(db=>{
     db.prepare("UPDATE area_members SET role='editor' WHERE area_id=? AND user_id=?").run(shared.areaId,store!.ownerUserId);
     db.prepare("INSERT INTO tasks(id,area_id,title,assignee_user_id) VALUES (?,?,?,?)").run(id(raw),shared.areaId,title,store!.ownerUserId);
@@ -547,7 +553,6 @@ test("Q10b a held uncertain completion of a task whose membership is then revoke
   await page.route("**/api/target-staging/task-temporal/status/receipt",async route=>{
     if(!lose)return route.fallback();await route.fulfill(lost());
   });
-  try{
     await page.setViewportSize({width:1280,height:844});
     await page.goto("/?view=Upcoming&scope=shared");
     const list=page.getByTestId("target-upcoming");
