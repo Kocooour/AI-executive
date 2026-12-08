@@ -80,7 +80,13 @@ test("#534 a same-view refresh (wake) keeps ready rows; a new session, hide, off
   const lists=read("app/ui/target-scope-lists.tsx");
   // Kept only for the SAME session (actor generation, kind, scope) and the same row kind.
   assert.match(lists,/const kept=previous\.kind==="ready"&&previous\.session===session&&previous\.rowKind===kind\?previous:null;/);
-  assert.match(lists,/setState\(kept\?\(kept\.more\?\{\.\.\.kept,more:false\}:kept\):\{kind:"loading",session\}\);/);
+  assert.match(lists,/setState\(kept\?\{\.\.\.kept,more:false,refreshing:true\}:\{kind:"loading",session\}\);/);
+  // While kept rows re-read, "load more" waits (a click would cancel the re-read and fail).
+  assert.match(lists,/state\.more\|\|state\.refreshing\|\|!state\.page\.hasMore/);
+  assert.match(lists,/disabled=\{state\.more\|\|state\.refreshing===true\}/);
+  // An ordinary wake re-walks a ready list at most every WAKE_REWALK_MIN_MS; hide/offline is an error state.
+  assert.match(lists,/export const WAKE_REWALK_MIN_MS=10_000;/);
+  assert.match(lists,/if\(!force&&current\.kind==="ready"&&current\.readAt!==undefined&&Date\.now\(\)-current\.readAt<WAKE_REWALK_MIN_MS\)return;/);
   // Rows render only for the current session and scope.
   assert.match(lists,/state\.session===session&&state\.rowKind===kind&&state\.page\.scope===scope/);
   // Hidden/offline before the read, the privacy hide, a title update and every failure still replace rows.
