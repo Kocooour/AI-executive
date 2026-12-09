@@ -7,6 +7,7 @@ import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import type {Page} from "@playwright/test";
 import {settingsSections} from "./helpers";
+import {localDay} from "./target-when-helpers";
 
 test.skip(process.env.LUMI_TARGET_INBOX_C3B_E2E!=="true",
   "C-3b acceptance requires explicit isolated test opt-in");
@@ -218,12 +219,8 @@ for(const width of [390,1280]){
     const accepted=readTask(seeded.taskId);
     expect(accepted.task?.projectId).toBe(seeded.projectId);
     expect(accepted.task?.areaId).toBeNull();
-    const parts=new Intl.DateTimeFormat("en-GB",{
-      timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
-    }).formatToParts(new Date());
-    const field=(name:string)=>parts.find(p=>p.type===name)?.value;
-    const date=field("year")+"-"+field("month")+"-"+field("day");
-    expect(accepted.whenOn).toBe(date);
+    // #534: the browser's (Europe/Prague) day, shared with the When helpers.
+    expect(accepted.whenOn).toBe(localDay(0));
     await expect.poll(async()=>Number((await count(page).textContent())?.trim()))
       .toBe(before-1);
 

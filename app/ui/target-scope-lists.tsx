@@ -39,11 +39,16 @@ import "./target-scopes.css";
 import "./target-details.css";
 
 const visibleOnline=()=>document.visibilityState!=="hidden"&&navigator.onLine;
+/** #534: minimum age of a ready list before an ordinary (non-forced) wake re-reads it again. */
+export const WAKE_REWALK_MIN_MS=10_000;
 type Session=NonNullable<ReturnType<typeof useScopeSession>>;
 type State=
   |{kind:"idle"}
   |{kind:"loading";session:Session}
   |{kind:"ready";session:Session;rowKind:"project"|"note";page:GlobalIndexPage;more:boolean;
+    /** #534: the kept rows are being re-read (wake/tick): "load more" waits until the re-read answers
+     * (the session is busy; a click would cancel the re-read and fail). */
+    refreshing?:boolean;
     /** When the read behind these rows started (a local status override older than it is settled). */
     readAt?:number}
   |{kind:"error";reason:GlobalIndexFailure|"hidden"};
@@ -51,6 +56,14 @@ type State=
 // Typing helper only: the hook is called through useTargetSession below.
 function useScopeSession(kind:"project"|"note",scope:"all"|"personal"|"shared"){
   return useTargetSession(contextVersion=>createKindIndexReadSession(kind,{scope,contextVersion},readFetch),[kind,scope]);
+}
+/** Re-read from the first page and re-walk to `wanted` rows (the count the user had loaded), so a
+ * refresh keeps the position; the caller replaces the rows only with the complete result. */
+async function walkTo(live:Session,wanted:number){
+  let result=await live.loadFirst();
+  for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
+    result=await live.loadMore();
+  return result;
 }
 
 export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
@@ -91,10 +104,18 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       setState({kind:"error",reason:navigator.onLine?"hidden":"offline"});
       return ()=>{epoch.current++;};
     }
-    setState({kind:"loading",session});
+    // #534: a refresh of the SAME view (same session = same actor generation, kind and scope; e.g. a
+    // focus wake) keeps the ready rows on screen while the server re-reads them (owner decision
+    // 2026-12-08: rows may stay visible during this ACL verification read). Any other change (new
+    // session), a privacy hide / offline (already an error state), a title update (idle) or a failed
+    // read below still replaces them at once.
+    const previous=stateRef.current;
+    const kept=previous.kind==="ready"&&previous.session===session&&previous.rowKind===kind?previous:null;
+    const wanted=kept?loadedRowCount(kept.page):0;
+    setState(kept?{...kept,more:false,refreshing:true}:{kind:"loading",session});
     const readAt=Date.now();
     // A transient 409 (a write committed during the read) or 503 (busy) is retried, bounded.
-    void readWithTransientRetry(()=>session.loadFirst(),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
+    void readWithTransientRetry(()=>walkTo(session,wanted),{alive:()=>epoch.current===id&&visibleOnline()}).then(result=>{
       if(epoch.current!==id)return;
       if(result.ok===true)setState({kind:"ready",session,rowKind:kind,page:result.page,more:false,readAt});
       else if(result.reason==="superseded")return;
@@ -115,12 +136,8 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     const id=++epoch.current;
     const wanted=loadedRowCount(current.page);
     const readAt=Date.now();
-    const walk=async()=>{
-      let result=await live.loadFirst();
-      for(let guard=0;guard<20&&result.ok===true&&result.page.hasMore&&loadedRowCount(result.page)<wanted;guard++)
-        result=await live.loadMore();
-      return result;
-    };
+    const walk=()=>walkTo(live,wanted);
+    setState({...current,refreshing:true});
     void (async()=>{
       // #533: a transient failure (409 read_stale_reload while a write commits, 503 busy) of an
       // ALREADY READY list keeps the current rows and retries; only a lasting or a privacy failure
@@ -173,6 +190,11 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       const choice=consumeGlobalIndexWake(wakeGate.current,Date.now(),force);
       wakeGate.current=choice.gate;
       if(!choice.reload)return;
+      // #534: a same-view wake re-walks every loaded page (rate-limited bucket shared with the sidebar
+      // and the tick). A ready list read less than WAKE_REWALK_MIN_MS ago is still fresh: the 60 s ACL
+      // tick keeps re-verifying it. After a hide/offline the list is an error state, never skipped.
+      const current=stateRef.current;
+      if(!force&&current.kind==="ready"&&current.readAt!==undefined&&Date.now()-current.readAt<WAKE_REWALK_MIN_MS)return;
       sessionRef.current?.resume();
       setNonce(value=>value+1);
     };
@@ -204,7 +226,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
     setNonce(value=>value+1);
   },[]);
   async function more(){
-    if(state.kind!=="ready"||state.more||!state.page.hasMore||state.session!==session||
+    if(state.kind!=="ready"||state.more||state.refreshing||!state.page.hasMore||state.session!==session||
       document.visibilityState==="hidden"||!navigator.onLine)return;
     const current=state;
     const id=++epoch.current;
@@ -282,7 +304,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
           {circle&&<ProjectCompleteFeedback {...circle}/>}
         </li>;})}
       </ul>))}
-    {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more}
+    {page&&page.hasMore&&state.kind==="ready"&&<button type="button" disabled={state.more||state.refreshing===true}
       onClick={()=>{statusRef.current?.focus();void more();}}>
       {state.more?copy.loadingMore:copy.loadMore}</button>}
     {projectComplete&&kind==="project"&&completion.overlay}

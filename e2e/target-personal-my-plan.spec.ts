@@ -4,12 +4,22 @@
 import {test,expect} from "./fixtures";
 import type {Page} from "@playwright/test";
 import {pickWhenDay,localDay} from "./target-when-helpers";
+import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
 
 const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as
-  {seed:{areaTitle:string}}|null;
+  {directory:string;ownerUserId:string;seed:{areaTitle:string}}|null;
+/** #534: this spec captures into its OWN private Area and closes what it left open at the end, so
+ * target-personal-defer-complete (and others) pass in the same process in either order. */
+const SPEC_AREA="area:e2e:spec:my-plan",SPEC_AREA_TITLE="E2E Můj plán";
+test.beforeAll(()=>{if(store)ensureSpecArea(store,SPEC_AREA,SPEC_AREA_TITLE);});
+test.afterAll(()=>{
+  if(!store)return;
+  closeSpecArea(store,SPEC_AREA);
+  expect(openTasksIn(store,SPEC_AREA)).toBe(0);
+});
 const privateTaskId=(response:{request():{postDataJSON():unknown}}):string=>{
   const payload=response.request().postDataJSON() as Record<string,unknown>;
   if(typeof payload.taskId!=="string"||
@@ -40,7 +50,7 @@ for(const width of [390,1280]){
     await expect(undated).toBeVisible();
     await fab.click();
     await page.getByTestId("target-capture-task-kind").click();
-    await page.getByTestId("target-private-task-area").selectOption({label:store.seed.areaTitle});
+    await page.getByTestId("target-private-task-area").selectOption({label:SPEC_AREA_TITLE});
     await page.getByTestId("target-private-task-form").getByRole("textbox",{name:"Název úkolu"}).fill(title);
     const create=page.waitForResponse(response=>
       response.request().method()==="POST"&&

@@ -21,9 +21,10 @@ import {subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {useTargetSearch} from "./target-detail-state";
 import "./target-details.css";
 
+type Session=NonNullable<ReturnType<typeof createKindIndexReadSession>>;
 type State=
   |{kind:"idle"}
-  |{kind:"ready";page:GlobalIndexPage}
+  |{kind:"ready";page:GlobalIndexPage;session:Session}
   |{kind:"error";reason:"hidden"|"failed"};
 
 // Shared one-at-a-time read queue: the server answers 503 beyond two concurrent reads.
@@ -62,10 +63,12 @@ export default function TargetSidebarProjects({language="cs",openable,onOpen,onS
       setState({kind:"error",reason:"hidden"});
       return ()=>{epoch.current++;};
     }
-    setState({kind:"idle"});
+    // #534: a refresh of the SAME session (same actor generation and scope) keeps the ready titles while
+    // the server re-reads them; a new session, a privacy hide (error) or a title update (idle) does not.
+    setState(previous=>previous.kind==="ready"&&previous.session===session?previous:{kind:"idle"});
     void session.loadFirst().then(result=>{
       if(epoch.current!==id)return;
-      if(result.ok===true)setState({kind:"ready",page:result.page});
+      if(result.ok===true)setState({kind:"ready",page:result.page,session});
       else if(result.reason==="superseded")return;
       else{
         if(result.reason==="signed-out")refusalRef.current();
@@ -95,7 +98,7 @@ export default function TargetSidebarProjects({language="cs",openable,onOpen,onS
     const id=++epoch.current;
     void live.loadFirst().then(result=>{
       if(epoch.current!==id)return;
-      if(result.ok===true)setState({kind:"ready",page:result.page});
+      if(result.ok===true)setState({kind:"ready",page:result.page,session:live});
       else if(result.reason==="superseded")return;
       else{
         if(result.reason==="signed-out")refusalRef.current();
@@ -120,7 +123,7 @@ export default function TargetSidebarProjects({language="cs",openable,onOpen,onS
   },[]);
 
   // Titles are shown only for the CURRENT session and scope.
-  const page=state.kind==="ready"&&state.page.scope===scope?state.page:null;
+  const page=state.kind==="ready"&&state.session===session&&state.page.scope===scope?state.page:null;
   const projects=page?page.items.filter(entry=>entry.kind==="project"):[];
   const openId=open?.kind==="project"?open.id:null;
   return <section className="sidebarProjects targetSidebarProjects" aria-label={copy.sidebarProjects}
