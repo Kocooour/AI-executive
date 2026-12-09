@@ -319,7 +319,7 @@ for(const width of [390,1280]){
     expect(net.count("/personal-when/command")).toBe(1);
   });
 
-  test(`D4 Home attention: Odložit moves When; a deadline alert says it stays and offers Skrýt at ${width}px`,async({page})=>{
+  test(`D4 Home attention: Odložit moves When; deadline stays and Skrýt remains on the card at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),passed="D4 propadlé Kdy "+t+" "+width,overdue="D4 po termínu "+t+" "+width;
     task("d4p:"+t+width,passed,null,localDay(-4));
@@ -339,13 +339,16 @@ for(const width of [390,1280]){
     await expect.poll(()=>plan("d4p:"+t+width)).toBe(localDay(2));
     expect(net.count("/personal-when/command")).toBe(1);
     await expect(section.getByTestId("target-home-attention-item").filter({hasText:passed})).toHaveCount(0);
-    // deadline alert: the popover says the deadline stays and offers "Skrýt"
+    // Deadline alert: no hiding inside the popover; retain the card's explicit hide action.
     const dItem=section.getByTestId("target-home-attention-item").filter({hasText:overdue});
     await expect(dItem).toBeVisible();
     await dItem.getByRole("button",{name:"Odložit: "+overdue}).click();
     const pop2=page.getByTestId("target-when-popover");
     await expect(pop2.getByTestId("target-when-deadline-stays")).toContainText("Termín zůstává");
-    await pop2.getByTestId("target-when-hide").click();
+    await expect(pop2.getByRole("button",{name:/Skrýt/i})).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(pop2).toHaveCount(0);
+    await dItem.getByRole("button",{name:"Skrýt",exact:true}).click();
     await expect(section.getByTestId("target-home-attention-item").filter({hasText:overdue})).toHaveCount(0);
     expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early("d4d:"+t+width))?.d).toBe(localDay(-6));
   });
@@ -447,7 +450,7 @@ test(`P2-1 the whole When popover fits the 1280x844 viewport (middle row and Hom
   await item.getByRole("button",{name:"Odložit: P21 po termínu "+t}).click();
   const pop2=page.getByTestId("target-when-popover");
   await inside(pop2.getByTestId("target-when-deadline-stays"),"Termín zůstává");
-  await inside(pop2.getByTestId("target-when-hide"),"Jen skrýt");
+  await expect(pop2.getByRole("button",{name:/Skrýt/i})).toHaveCount(0);
   await inside(pop2.getByRole("button",{name:"Zavřít"}),"Zavřít (Home)");
   expect(await pop2.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
   await expect(pop2.getByTestId("target-when-deadline-stays")).not.toContainText("..");

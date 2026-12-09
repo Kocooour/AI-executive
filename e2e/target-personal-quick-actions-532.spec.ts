@@ -216,14 +216,21 @@ for(const width of [390,1280]){
   test(`#534B deadline attention dialog screenshot at ${width}px`,async({page},testInfo)=>{
     test.setTimeout(120_000);
     const t=stamp(),title="Termín pozornost "+t;
-    task("deadline:"+t,title,localDay(-1));
+    const raw="deadline:"+t;
+    task(raw,title,localDay(-1));
     await home(page,width);
     const card=page.getByTestId("target-home-attention-item").filter({hasText:title});
     await expect(card).toBeVisible();
     await card.getByRole("button",{name:"Odložit: "+title}).click();
     const pop=page.getByTestId("target-when-popover");
     await expect(pop).toBeVisible();
+    await expect(pop.getByRole("button",{name:/Skrýt/i})).toHaveCount(0);
     await testInfo.attach(`deadline-dialog-${width}.png`,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+    await clickWhenDay(pop,localDay(1));
+    await page.getByTestId("target-when-overdue-confirm").click();
+    await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(1));
+    await expect(pop).toHaveCount(0);
+    await expect(card.getByRole("button",{name:"Skrýt",exact:true})).toBeVisible();
   });
 
   test(`Q3 Upcoming: square + Undo, When popover with two actions, Esc, deadline step, Someday and Remove When at ${width}px`,async({page})=>{
