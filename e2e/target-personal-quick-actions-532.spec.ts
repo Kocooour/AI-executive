@@ -9,6 +9,7 @@ import {realpathSync} from "node:fs";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
 import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
+import {ensureSpecArea,closeSpecArea} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -41,35 +42,14 @@ const due=(raw:string)=>one("SELECT due_on AS d FROM tasks WHERE id=?",id(raw))?
 const stamp=()=>Math.random().toString(36).slice(2,8);
 
 test.beforeAll(()=>{
-  withDb(db=>{
-    const workspace=db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(store!.ownerUserId) as {id:string}|undefined;
-    if(!workspace)throw Error("missing synthetic owner workspace");
-    const existing=db.prepare("SELECT kind,workspace_id,owner_user_id FROM areas WHERE id=?").get(specArea) as
-      {kind:string;workspace_id:string;owner_user_id:string}|undefined;
-    if(existing){
-      if(existing.kind!=="private"||existing.workspace_id!==workspace.id||existing.owner_user_id!==store!.ownerUserId)
-        throw Error("unexpected spec Area ownership");
-    }else{
-      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'private',?,?)")
-        .run(specArea,"Spec #532",workspace.id,store!.ownerUserId);
-    }
-  });
+  withDb(()=>ensureSpecArea(store!,specArea,"Spec #532"));
 });
+test.afterAll(()=>{if(store)withDb(()=>closeSpecArea(store,specArea));});
 
 // Every test owns only its own rows.
 test.beforeEach(({},info)=>{
   const name=info.title.match(/^Q\d+[a-z]?/i)?.[0].toLowerCase()??"case";
   testPrefix=`0-q-${name}-${stamp()}-`;
-  withDb(db=>{
-    // Home is scoped to all personal Areas, not a single Area. Clear only earlier synthetic
-    // owner's due/planned items from this isolated run so its five-row limit is deterministic.
-    db.prepare(`UPDATE tasks SET status='completed',completed_at_ms=1 WHERE status='open' AND id IN (
-      SELECT t.id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
-      JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
-      LEFT JOIN personal_task_plans plan ON plan.task_id=t.id AND plan.user_id=?
-      WHERE a.kind='private' AND a.owner_user_id=? AND a.id<>? AND
-      (t.due_on<=? OR plan.when_on<=?))`).run(store!.ownerUserId,store!.ownerUserId,specArea,localDay(0),localDay(0));
-  });
 });
 test.afterEach(()=>{
   if(!store||!testPrefix)return;
@@ -545,6 +525,35 @@ test("Q9 a privacy hide during a delayed PATCH never restores a title, toast or 
 });
 
 const lost=(body='{"error":"unavailable"}')=>({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body});
+
+test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;
+  const a="busy-a:"+t,b="busy-b:"+t;
+  task(a,first,null,localDay(2));task(b,second,null,localDay(2));
+  let release!:()=>void,started!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  const arrived=new Promise<void>(resolve=>{started=resolve;});
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()==="PATCH"&&route.request().postDataJSON().taskId===id(b)){
+      started();await blocked;
+    }
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    await square(list,first).click();
+    const toast=page.getByTestId("target-undo-toast");
+    await expect(toast).toContainText(first);
+    await square(list,second).click();
+    await arrived;
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect(toast).toContainText("čeká");
+    release();
+    await expect.poll(()=>status(a),{timeout:30_000}).toBe("open");
+    await expect.poll(()=>status(b),{timeout:30_000}).toBe("completed");
+  }finally{release();}
+});
 
 test("#534B Undo toast survives an open When dialog for more than nine seconds",async({page})=>{
   test.setTimeout(120_000);
