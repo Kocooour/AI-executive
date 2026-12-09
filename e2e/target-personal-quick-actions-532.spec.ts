@@ -40,15 +40,27 @@ const someday=(raw:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE 
 const due=(raw:string)=>one("SELECT due_on AS d FROM tasks WHERE id=?",id(raw))?.d??null;
 const stamp=()=>Math.random().toString(36).slice(2,8);
 
-// Every test owns only its own rows; cleanup never mutates a previous spec's data.
+test.beforeAll(()=>{
+  withDb(db=>{
+    const workspace=db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(store!.ownerUserId) as {id:string}|undefined;
+    if(!workspace)throw Error("missing synthetic owner workspace");
+    const existing=db.prepare("SELECT kind,workspace_id,owner_user_id FROM areas WHERE id=?").get(specArea) as
+      {kind:string;workspace_id:string;owner_user_id:string}|undefined;
+    if(existing){
+      if(existing.kind!=="private"||existing.workspace_id!==workspace.id||existing.owner_user_id!==store!.ownerUserId)
+        throw Error("unexpected spec Area ownership");
+    }else{
+      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'private',?,?)")
+        .run(specArea,"Spec #532",workspace.id,store!.ownerUserId);
+    }
+  });
+});
+
+// Every test owns only its own rows.
 test.beforeEach(({},info)=>{
   const name=info.title.match(/^Q\d+[a-z]?/i)?.[0].toLowerCase()??"case";
   testPrefix=`0-q-${name}-${stamp()}-`;
   withDb(db=>{
-    const workspace=db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(store!.ownerUserId) as {id:string}|undefined;
-    if(!workspace)throw Error("missing synthetic owner workspace");
-    db.prepare("INSERT OR IGNORE INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'private',?,?)")
-      .run(specArea,"Spec #532",workspace.id,store!.ownerUserId);
     // Home is scoped to all personal Areas, not a single Area. Clear only earlier synthetic
     // owner's due/planned items from this isolated run so its five-row limit is deterministic.
     db.prepare(`UPDATE tasks SET status='completed',completed_at_ms=1 WHERE status='open' AND id IN (
