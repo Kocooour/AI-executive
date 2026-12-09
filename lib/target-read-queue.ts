@@ -16,6 +16,11 @@ type Waiter={resume:()=>void;priority:boolean};
 const waiting:Waiter[]=[];
 const MAX_URGENT_BURST=4;
 let urgentBurst=0;
+/** #534B: open Undo preparations (receipt, then a fresh preflight). Between their two reads the client
+ * parses the first answer; without a hold the single slot went to a queued list refresh in that gap and
+ * the Undo waited behind it. While a chain is open a free slot is not handed to a ROUTINE read (urgent
+ * reads still go first); it never starts a second read child and always ends in `finally`. */
+let urgentChains=0;
 
 /** Status/When preflights and receipts are read children too. Admit them before routine list
  * refreshes, preserving FIFO within each class and the single physical read slot. */
@@ -37,7 +42,7 @@ function abortError(signal:AbortSignal|null|undefined):unknown{
 }
 function release():void{
   const urgent=waiting.findIndex(waiter=>waiter.priority);
-  const routine=waiting.findIndex(waiter=>!waiter.priority);
+  const routine=urgentChains>0&&urgentBurst<MAX_URGENT_BURST?-1:waiting.findIndex(waiter=>!waiter.priority);
   const index=urgent>=0&&(routine<0||urgentBurst<MAX_URGENT_BURST)?urgent:routine;
   const next=index<0?undefined:waiting.splice(index,1)[0];
   if(next)urgentBurst=next.priority?urgentBurst+1:0;
@@ -46,11 +51,22 @@ function release():void{
   else active--;
 }
 
+/** Runs an Undo preparation as one urgent chain (see `urgentChains`). */
+export async function withUrgentReadChain<T>(run:()=>Promise<T>):Promise<T>{
+  urgentChains++;
+  try{return await run();}
+  finally{
+    urgentChains--;
+    // The slot may have been left free for the chain: hand it to the next waiter now.
+    if(urgentChains===0&&active<LIMIT&&waiting.length){active++;release();}
+  }
+}
+
 export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
   return (async(input:Parameters<typeof fetch>[0],init?:RequestInit)=>{
     const signal=init?.signal;
     if(signal?.aborted)throw abortError(signal);
-    if(active>=LIMIT){
+    if(active>=LIMIT||(urgentChains>0&&!urgentRead(input,init))){
       await new Promise<void>((resolve,reject)=>{
         const waiter:Waiter={priority:urgentRead(input,init),resume:()=>{
           signal?.removeEventListener("abort",onAbort);resolve();
@@ -123,4 +139,10 @@ export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
 /** Test/inspection only. */
 export function targetReadQueueState():{active:number;waiting:number}{
   return {active,waiting:waiting.length};
+}
+// Test-build-only, passive: the browser acceptance test reads how many reads are admitted or waiting
+// (two counts, never a URL, ID, payload or a way to change admission).
+if(process.env.NEXT_PUBLIC_LUMI_E2E_QUEUE_WITNESS==="1"&&typeof window!=="undefined"){
+  try{Object.defineProperty(window,"__lumiE2EReadQueue",{configurable:true,get:targetReadQueueState});}
+  catch{/* instrumentation must never affect the queue */}
 }

@@ -642,6 +642,60 @@ test("#534B a re-read that answers while a When window is open never closes it (
   }finally{hold=false;release();}
 });
 
+test("#534B Undo overtakes several pending post-write list refreshes and waits at most for the one read in flight",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Rychlé Zpět "+t,raw="fast-undo:"+t;
+  task(raw,title,null,localDay(0));task("fast-undo-2:"+t,"Rychlé Zpět soused "+t,null,localDay(1));
+  // Slow list refreshes (1.5 s each, as on a loaded server); status reads and writes are untouched.
+  const lists=/\/api\/target-staging\/(task-temporal\/my-plan-day|home\/summary|attention)\?/;
+  let armed=false,tapAt=0,patchAnsweredAt=0,queuedAtTap=0;
+  await page.route(lists,async route=>{
+    if(!armed)return route.fallback();
+    // a refresh that reaches the network after the tap but before the Undo PATCH answered was already
+    // queued at the tap (the Undo's own refresh starts only after its PATCH answered)
+    if(tapAt&&!patchAnsweredAt)queuedAtTap++;
+    await new Promise(resolve=>setTimeout(resolve,1_500));
+    await route.fallback();
+  });
+  // the three requests the Undo needs (receipt, fresh preflight, PATCH): their own server time
+  const own=new Map<import("@playwright/test").Request,number>();let serverMs=0;
+  const undoPath=(r:import("@playwright/test").Request)=>/\/task-temporal\/status(\/receipt)?$/.test(new URL(r.url()).pathname);
+  page.on("request",r=>{if(tapAt&&!patchAnsweredAt&&undoPath(r))own.set(r,Date.now());});
+  page.on("response",r=>{if(own.has(r.request())&&r.request().method()==="PATCH"&&!patchAnsweredAt)patchAnsweredAt=Date.now();});
+  page.on("requestfinished",r=>{const s=own.get(r);if(s!==undefined)serverMs+=Date.now()-s;});
+  const home1280=await home(page,1280);
+  armed=true;
+  await square(home1280,title).click();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("Úkol dokončen: "+title+".");
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("completed");
+  // the post-write refreshes wait in the single read slot queue (test-build witness: two counts only)
+  const queue=()=>page.evaluate(()=>(window as unknown as {__lumiE2EReadQueue:{active:number;waiting:number}}).__lumiE2EReadQueue);
+  await expect.poll(async()=>{const q=await queue();return q.active+q.waiting;},{timeout:10_000}).toBeGreaterThanOrEqual(4);
+  const pending=await queue();
+  const undoResponse=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/target-staging/task-temporal/status"&&
+    r.request().method()==="PATCH"&&r.request().postDataJSON()?.status==="open");
+  tapAt=Date.now();
+  await toast.getByRole("button",{name:"Zpět"}).click();
+  const response=await undoResponse;
+  const elapsed=Date.now()-tapAt;
+  expect(response.status()).toBe(200);
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("open");
+  const waited=elapsed-serverMs; // time the Undo spent queued behind other reads or in the client
+  test.info().annotations.push({type:"undo-ms",description:`tap->PATCH ${elapsed} ms; own server time ${serverMs} ms; waited ${waited} ms; queue at tap ${JSON.stringify(pending)}; list refreshes still queued at tap ${queuedAtTap}`});
+  console.log("#534B undo tap -> PATCH response ms:",elapsed,"own server ms:",serverMs,"waited ms:",waited,
+    "queue at tap:",JSON.stringify(pending),"list refreshes queued at tap:",queuedAtTap);
+  // several refreshes were really pending at the tap: in the read queue, and list reads that only reached
+  // the network after the tap (none was dropped to make room)
+  expect(pending.active+pending.waiting).toBeGreaterThanOrEqual(4);
+  expect(queuedAtTap).toBeGreaterThanOrEqual(1);
+  // Undo's receipt and preflight overtake every queued refresh and keep the single read slot together:
+  // the Undo waits at most for the ONE read already running at the tap (1.5 s delay + its server time).
+  // tap -> PATCH response is that remainder plus the Undo's own three sequential requests (annotated);
+  // the 2 s target holds only while those stay below it, see docs/ROADMAP.md #534B.
+  expect(waited).toBeLessThanOrEqual(2_300);
+});
+
 test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;

@@ -255,3 +255,49 @@ test("C-3a: aborted Inbox transport and cancelled chooser wake cannot starve a r
   assert.equal(later.status,200);
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
+
+test("an Undo chain keeps the slot between its receipt and preflight; queued list refreshes wait, one child at a time",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const routine=Array.from({length:4},(_,index)=>q("/routine-"+(index+1)));
+  let preflight;
+  const chain=withUrgentReadChain(async()=>{
+    const receipt=await q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+    // the client parses the receipt before it asks for the preflight: the slot must not go to a list
+    await new Promise(resolve=>setTimeout(resolve,5));
+    preflight=q("/api/target-staging/task-temporal/status?taskId=t1");
+    return [receipt,await preflight];
+  });
+  await tick();
+  f.release();await tick(); // /routine-0 done: the receipt goes first
+  assert.match(f.order[1],/\/status\/receipt$/);
+  f.release();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(f.order.length,3,"exactly one read admitted after the receipt");
+  assert.match(f.order[2],/\/status\?taskId=t1$/,"the preflight, not a queued list refresh");
+  assert.deepEqual(targetReadQueueState(),{active:1,waiting:4});
+  f.release();
+  await chain;
+  await tick();
+  assert.equal(f.order[3],"/routine-1","the chain ended: routine reads continue in FIFO order");
+  for(let index=0;index<4;index++){f.release();await tick();}
+  await Promise.all([first,...routine]);
+  assert.deepEqual(f.order.slice(3),["/routine-1","/routine-2","/routine-3","/routine-4"]);
+  assert.equal(f.peak(),1,"the chain never starts a second child");
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
+test("a failing Undo chain releases its hold and routine reads continue",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const failed=withUrgentReadChain(async()=>{throw new Error("offline");});
+  const later=q("/routine-1");
+  await assert.rejects(failed);
+  f.release();await tick();
+  assert.deepEqual(f.order,["/routine-0","/routine-1"]);
+  f.release();
+  await Promise.all([first,later]);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});

@@ -16,6 +16,7 @@ import {
   dispatchMyPlanStatus,prepareMyPlanStatus,probeMyPlanStatusAccess,type MyPlanStatusCommand,type MyPlanStatusFailure,
 } from "../../lib/target-staging-my-plan-status-client";
 import {prepareConfirmedMyPlanUndo} from "../../lib/target-staging-my-plan-undo";
+import {withUrgentReadChain} from "../../lib/target-read-queue";
 import {
   dispatchMyPlanWhen,prepareMyPlanWhen,readMyPlanWhenState,type MyPlanWhenCommand,type MyPlanWhenState,
 } from "../../lib/target-staging-my-plan-when-client";
@@ -287,7 +288,8 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
       let back=undoCommands.current.get(key);
       const sentBefore=back!==undefined;
       if(!back){
-        const ready=await prepareConfirmedMyPlanUndo(original,targetAppFetch,controller.signal);
+        // receipt + fresh preflight keep the read slot together (queued list refreshes wait)
+        const ready=await withUrgentReadChain(()=>prepareConfirmedMyPlanUndo(original,targetAppFetch,controller.signal));
         if(controller.signal.aborted||!live.current)return;
         if(ready.kind==="signed-out"){heldUndo.current.delete(taskId);clearToast(owner);notice(copy.signedOut);refused.current();return;}
         if(ready.kind!=="ready"){
@@ -400,8 +402,8 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
     try{
       let back=whenUndoCommands.current.get(key);
       if(!back){
-        const ready=await prepareConfirmedWhenUndo({command:original.command,previousWhenOn:original.previousWhenOn,
-          previousSomeday:original.previousSomeday},targetAppFetch,controller.signal);
+        const ready=await withUrgentReadChain(()=>prepareConfirmedWhenUndo({command:original.command,
+          previousWhenOn:original.previousWhenOn,previousSomeday:original.previousSomeday},targetAppFetch,controller.signal));
         if(controller.signal.aborted||!live.current)return;
         if(ready.kind==="signed-out"){clearToast("when:"+key);notice(copy.signedOut);refused.current();return;}
         if(ready.kind!=="ready"){
