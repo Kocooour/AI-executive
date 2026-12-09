@@ -14,6 +14,7 @@ import {readHomeAttention,readMoreHomeAttention,changeHomeAttention,undoHomeAtte
 import type {AttentionPage,AttentionItem} from "../../lib/target-staging-attention-client";
 import {TargetWhenAction} from "./target-row-actions";
 import {TaskQuickSquare,useTaskQuick} from "./target-task-quick-actions";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import {prepareMyPlanWhen,dispatchMyPlanWhen} from "../../lib/target-staging-my-plan-when-client";
 import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
 import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-staging-my-plan-when-undo";
@@ -162,7 +163,16 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       if(unauthorized)onRefusal();
     };
     void (async()=>{
-      let result=await readHomeAttention(controller.signal,targetAppFetch,language);
+      // #534B: a re-read of the SAME ready view (the cards stay on screen) gets the bounded transient
+      // retry of the lists (one short retry for a 409 "stale", a back-off for 503): a stale answer that
+      // merely raced the user's own write must not conceal the shared quick-action state (the list
+      // completion's lingering check, focus and Undo). A refusal or a repeated failure still fails closed.
+      let result=before.state.kind==="ready"
+        ?(await readWithTransientRetry(async()=>{
+          const read=await readHomeAttention(controller.signal,targetAppFetch,language);
+          return read.status==="ok"?{ok:true as const,read}:{ok:false as const,reason:read.status,read};
+        },{alive:()=>!controller.signal.aborted&&live()})).read
+        :await readHomeAttention(controller.signal,targetAppFetch,language);
       // A fresh mount or a concealed wake can briefly encounter a busy
       // read child. Keep content concealed and re-verify the session before
       // each bounded retry. Never retry a refusal or a mutation.

@@ -696,6 +696,34 @@ test("#534B Undo overtakes several pending post-write list refreshes and waits a
   expect(waited).toBeLessThanOrEqual(2_300);
 });
 
+test("#534B a stale attention re-read after a list completion is retried: the check, its focus and Undo stay",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Pozornost 409 "+t,raw="att-stale:"+t;
+  task(raw,title,null,localDay(-1)); // a passed When: the task is also an attention card
+  let armed=false,stale=0,after=0;
+  await page.route(/\/api\/target-staging\/attention\?/,async route=>{
+    if(armed&&stale===0){stale++; // the re-read raced the write (read_stale_reload)
+      return route.fulfill({status:409,headers:{"content-type":"application/json","cache-control":"no-store"},
+        body:'{"error":"read_stale_reload"}'});}
+    if(stale)after++;
+    return route.fallback();
+  });
+  const lists=await home(page,390);
+  await expect(page.getByTestId("target-home-attention-item").filter({hasText:title})).toBeVisible();
+  armed=true;
+  await square(lists,title).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("completed");
+  await expect.poll(()=>stale,{timeout:20_000}).toBe(1);
+  await expect.poll(()=>after,{timeout:20_000}).toBeGreaterThanOrEqual(1); // one bounded retry
+  await expect(page.getByText("Upozornění nelze bezpečně načíst.")).toHaveCount(0);
+  await expect(lists.getByRole("img",{name:"Dokončeno: "+title})).toBeFocused();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("Úkol dokončen: "+title+".");
+  await toast.getByRole("button",{name:"Zpět"}).click();
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("open");
+});
+
 test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;

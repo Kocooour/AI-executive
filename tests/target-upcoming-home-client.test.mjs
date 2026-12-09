@@ -300,3 +300,12 @@ test("C-2 overview JSX unmounts cached rows on bad outcome and remounts only a f
   assert.equal(targetOverviewGate(known,generation,"feature_off").kind,"feature_off");
   assert.equal(targetOverviewGate(known,generation,"signed_out").kind,"signed_out");
 });
+
+test("#534B a ready Home attention re-read retries a transient 409/503 before it conceals the shared quick state",()=>{
+  const ui=readFileSync(new URL("../app/ui/target-home-attention.tsx",import.meta.url),"utf8");
+  assert.match(ui,/let result=before\.state\.kind==="ready"\s*\?\(await readWithTransientRetry\(/);
+  assert.match(ui,/\{alive:\(\)=>!controller\.signal\.aborted&&live\(\)\}/);
+  // a refusal or a failure after the bounded retry still fails closed (conceals the shared controller)
+  assert.match(ui,/if\(result\.status!=="ok"\)\{fail\(result\.status==="unauthorized"\);return;\}/);
+  assert.match(ui,/\{quick\?\.conceal\(\);setState\(\{kind:"error"\}\);\}/);
+});
