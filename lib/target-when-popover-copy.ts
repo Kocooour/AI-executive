@@ -37,7 +37,7 @@ export type WhenCopy={
   lumi:string;lumiLoading:string;lumiNone:string;lumiApply:string;
   lumiReason:(s:DeferSuggestion)=>string;lumiNoCalendar:string;
   overdueTitle:(due:string)=>string;overdueConfirm:string;overdueCancel:string;
-  deadlineStays:(due:string)=>string;hideInstead:string;
+  deadlineStays:(due:string)=>string;
   saved:(day:string)=>string;savedSomeday:string;savedNone:string;savedLumi:(day:string)=>string;
   undo:string;failed:string;stale:string;
   /** project write whose outcome is unknown (503/429/offline after the request left) */
@@ -70,7 +70,7 @@ const cs:WhenCopy={
   },
   lumiNoCalendar:"bez kalendáře",
   overdueTitle:d=>`Po termínu (${d})`,overdueConfirm:"Přesto naplánovat",overdueCancel:"Zrušit",
-  deadlineStays:d=>`Termín zůstává ${sentence(d)} Odložení mění jen Kdy.`,hideInstead:"Jen skrýt upozornění",
+  deadlineStays:d=>`Termín zůstává ${sentence(d)} Odložení mění jen Kdy.`,
   saved:d=>sentence(`Naplánováno na ${d}`),savedSomeday:"Přesunuto do Někdy.",savedNone:"Kdy odebráno.",savedLumi:d=>`Naplánováno na ${d} podle návrhu Lumi.`,
   undo:"Zpět",failed:"Změnu se nepodařilo uložit.",stale:"Údaje se mezitím změnily, zkuste to znovu.",
   projectUncertain:"Výsledek ukládání není jistý. Zopakujte přesně stejný příkaz.",projectRetry:"Ověřit uložením znovu",
@@ -102,7 +102,7 @@ const en:WhenCopy={
   },
   lumiNoCalendar:"no calendar",
   overdueTitle:d=>`After the deadline (${d})`,overdueConfirm:"Schedule anyway",overdueCancel:"Cancel",
-  deadlineStays:d=>`The deadline stays ${sentence(d)} Postponing only changes When.`,hideInstead:"Just hide the alert",
+  deadlineStays:d=>`The deadline stays ${sentence(d)} Postponing only changes When.`,
   saved:d=>sentence(`Scheduled for ${d}`),savedSomeday:"Moved to Someday.",savedNone:"When removed.",savedLumi:d=>`Scheduled for ${d} as suggested by Lumi.`,
   undo:"Undo",failed:"The change could not be saved.",stale:"The data changed meanwhile, try again.",
   projectUncertain:"The save outcome is uncertain. Retry the exact same command.",projectRetry:"Retry the same command",

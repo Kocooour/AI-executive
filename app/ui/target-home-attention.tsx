@@ -35,7 +35,7 @@ function tomorrowMorning():number{
   const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();
 }
 const labels={
-  cs:{heading:"Vyžaduje pozornost",why:"Proč?",snooze:"Odložit",hideForNow:"Skrýt na čas",dismiss:"Skrýt",
+  cs:{heading:"Vyžaduje pozornost",why:"Proč?",snooze:"Odložit",dismiss:"Skrýt",
     undo:"Zpět",more:"Další upozornění",less:"Méně upozornění",retry:"Zkusit znovu",
     error:"Upozornění nelze bezpečně načíst.",conflict:"Změnu se nepodařilo bezpečně potvrdit. Zkontrolujte aktuální stav.",
     uncertain:"Výsledek změny není potvrzen. Zkontrolujte aktuální stav.",
@@ -45,7 +45,7 @@ const labels={
     cancel:"Zrušit",invalid:"Zvolte budoucí čas, nejvýše 30 dní od nynějška.",
     overdue:"Po termínu",soon:"Blíží se termín",passed:"Propadlé Kdy",sourceDue:"Zdroj: termín úkolu",
     sourceWhen:"Zdroj: osobní plán (Kdy)",evaluated:"Vyhodnoceno",loading:"Načítám upozornění…",open:"Otevřít úkol"},
-  en:{heading:"Needs attention",why:"Why?",snooze:"Snooze",hideForNow:"Hide for a while",dismiss:"Dismiss",undo:"Undo",
+  en:{heading:"Needs attention",why:"Why?",snooze:"Snooze",dismiss:"Dismiss",undo:"Undo",
     more:"More attention items",less:"Fewer attention items",retry:"Retry",
     error:"Attention items could not be loaded safely.",conflict:"The change could not be confirmed safely. Check the current state.",
     uncertain:"The outcome is unconfirmed. Check the current state.",
@@ -86,7 +86,6 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   useEffect(()=>()=>{
     if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
   },[quickPopover]);
-  const pendingSnooze=useRef<string|null>(null);
   const [whenUndo,setWhenUndo]=useState<{original:ConfirmedWhen;title:string}|null>(null);
   const wc=whenCopy(language);
   // Stable identity: the open When popover refetches its load whenever this object changes.
@@ -376,10 +375,8 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
                 whenOn={item.whenOn} someday={false} dueOn={item.dueOn} planningRead={planningRead} calendar={calendar}
                 busy={busy} label={t.snooze} testId="target-home-attention-snooze"
                 deadlineStays={item.ruleId!=="planned_date_passed"}
-                onHide={()=>{closePicker();void hide(item,"dismiss",null);}}
-                onSnooze={()=>{pendingSnooze.current=item.attentionKey;}} snoozeLabel={t.hideForNow}
                 onOpenChange={open=>{quickPopover?.("attention:"+item.attentionKey,open);
-                  if(open){whenPopoverKey.current=item.attentionKey;openPicker(item.attentionKey);}else if(pickerRef.current===item.attentionKey){whenPopoverKey.current=null;closePicker();if(pendingSnooze.current===item.attentionKey){pendingSnooze.current=null;openPicker(item.attentionKey);}}}}
+                  if(open){whenPopoverKey.current=item.attentionKey;openPicker(item.attentionKey);}else if(pickerRef.current===item.attentionKey){whenPopoverKey.current=null;closePicker();}}}
                 onChoose={choice=>void reschedule(item,choice)}/>
               :<button type="button" disabled={busy} aria-expanded={picker===item.attentionKey}
                 onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}

@@ -44,14 +44,14 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
 }
 
 export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
-  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,onSnooze,snoozeLabel,resolve}:{
+  onChoose,deadlineStays=false,testId,label,onOpenChange,resolve}:{
   language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
   dueOn:string|null;
   /** The ✦ read is gated separately (default off). */
   planningRead:boolean;calendar?:DeferCalendar;busy?:boolean;
-  onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
+  onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;testId?:string;
   /** Visible text instead of the calendar icon (Home attention "Odložit"). */
-  label?:string;onOpenChange?:(open:boolean)=>void;onSnooze?:()=>void;snoozeLabel?:string;
+  label?:string;onOpenChange?:(open:boolean)=>void;
   /** #532: rows whose DTO carries no When/deadline read the actor's current state (read-only GET) before
    * the popover opens; null keeps it closed (the caller reports why). Without it the props are used. */
   resolve?:(signal:AbortSignal)=>Promise<{whenOn:string|null;someday:boolean;dueOn:string|null}|null>;
@@ -109,8 +109,7 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
     <TargetWhenPopover open={open} anchor={anchor} onClose={()=>setOpen(false)} language={language}
       title={title} today={today} whenOn={whenNow} someday={somedayNow} dueOn={dueNow}
       suggestion={suggestion} suggestionState={state} busy={busy}
-      deadlineStays={deadlineStays} onHide={onHide} somedayEnabled={planningRead}
-      onSnooze={onSnooze?()=>{setOpen(false);onSnooze();}:undefined} snoozeLabel={snoozeLabel}
+      deadlineStays={deadlineStays} somedayEnabled={planningRead}
       onChoose={choice=>{setOpen(false);onChoose(choice);}}/>
   </>;
 }
