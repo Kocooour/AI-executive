@@ -565,6 +565,50 @@ test("#534B a stale Upcoming refresh after Undo keeps rows and retries once",asy
   await expect(page.getByTestId("target-overview-error")).toHaveCount(0);
 });
 
+test("#534B a slow post-write re-read keeps the completed check focused past the linger; Undo restores the row at once",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),done="Pomalá obnova "+t,next="Zůstává "+t,back="Vrácený "+t;
+  task("slow-a:"+t,done,null,localDay(2));task("slow-b:"+t,next,null,localDay(2));task("slow-c:"+t,back,null,localDay(2));
+  const day="/api/target-staging/task-temporal/my-plan-day";
+  let hold=false,held=0,release=()=>{};
+  await page.route("**"+day+"?*",async route=>{
+    if(hold){held++;await new Promise<void>(resolve=>{const previous=release;release=()=>{previous();resolve();};});}
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    // Every re-read after the commit stays pending longer than the 8 s linger (a slow, loaded server).
+    hold=true;
+    await square(list,done).focus();
+    await page.keyboard.press("Space");
+    await expect.poll(()=>status("slow-a:"+t),{timeout:30_000}).toBe("completed");
+    const check=list.getByRole("img",{name:"Dokončeno: "+done});
+    await expect(check).toBeFocused({timeout:20_000});
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0);
+    await page.waitForTimeout(9_500);
+    // no fresh read yet: still the completed check (never an open square again), focus kept
+    await expect(check).toBeFocused();
+    await expect(square(list,done)).toHaveCount(0);
+    hold=false;release();
+    await expect(rowOf(list,done)).toHaveCount(0,{timeout:20_000});
+    // the row left after the fresh read: focus moved to a remaining row of the list, not to <body>
+    expect(await list.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    // Undo after the re-read already dropped the row: the open row is back before the next read lands
+    const dropped=page.waitForResponse(r=>new URL(r.url()).pathname===day&&r.status()===200);
+    await square(list,back).click();
+    await expect.poll(()=>status("slow-c:"+t),{timeout:30_000}).toBe("completed");
+    await dropped;
+    await expect(list.getByRole("img",{name:"Dokončeno: "+back})).toBeVisible();
+    hold=true;held=0;
+    await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status("slow-c:"+t),{timeout:30_000}).toBe("open");
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0);
+    await expect(square(list,back)).toBeVisible({timeout:2_000});
+    hold=false;release();
+    await expect(square(list,back)).toBeVisible({timeout:20_000});
+  }finally{hold=false;release();}
+});
+
 test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;

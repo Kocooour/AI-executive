@@ -167,6 +167,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     const controller=new AbortController();
     readAbort.current?.abort();moreAbort.current?.abort();
     readAbort.current=controller;
+    const startedAt=Date.now();
     // #532: a plain refresh of the SAME view (actor generation, kind, scope, date) keeps the rows on
     // screen while it re-reads (UX: loading keeps context; D1 lingering rows stay). Any other change,
     // privacy hide, sign-out or a failed read still replaces them at once.
@@ -200,7 +201,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       }
       // Lingering/held rows the fresh authorized read no longer contains are re-verified (fail closed).
       verifyAbsent?.(new Set([...(upcoming.value as C2DayPage).tasks,
-        ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)));
+        ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)),startedAt);
       setUndoDiscarded(false);
       setState({status:"ready",key:viewKey,future:upcoming.value as C2DayPage,
         today:current&&current.ok?current.value as C2DayPage:null,
