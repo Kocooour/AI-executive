@@ -33,6 +33,8 @@ on:
       - "e2e/target-when-helpers.ts"
       - "app/ui/target-when-popover.css"
       - "e2e/target-personal-quick-actions-532.spec.ts"
+      - "e2e/target-personal-lists-534.spec.ts"
+      - "e2e/target-spec-isolation.ts"
       - "app/ui/target-task-quick-actions.css"
       - "app/ui/target-overview.css"
       - "app/ui/target-home-attention.css"
@@ -178,6 +180,11 @@ jobs:
               done
             done
           done
+      - name: "#534 lists keep rows on wake, hide/ACL removal/sign-out remove them, Prague dates at 23:30 UTC (isolated SQLite)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/target-personal-lists-534.spec.ts --project=desktop --output=test-results/lists-534 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         env:

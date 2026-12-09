@@ -19,6 +19,7 @@ on:
       - "e2e/helpers.ts"
       - "scripts/target-staging-inbox-c3b-child.mjs"
       - "e2e/target-inbox-c3b-acceptance.spec.ts"
+      - "e2e/target-when-helpers.ts"
       - "e2e/target-personal-store-setup.mjs"
       - "playwright.config.ts"
   workflow_dispatch:

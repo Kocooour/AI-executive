@@ -3,8 +3,8 @@ import {expect} from "@playwright/test";
 import type {Locator,Page} from "@playwright/test";
 
 /** Date text the My Plan row prints for a personal day ("Naplánováno: 7. prosince 2026"). */
-export const plannedDayText=(day:string)=>new Intl.DateTimeFormat("cs-CZ",{
-  day:"numeric",month:"long",year:"numeric"}).format(new Date(day+"T12:00:00"));
+export const plannedDayText=(day:string)=>new Intl.DateTimeFormat("cs-CZ",{timeZone:"UTC",
+  day:"numeric",month:"long",year:"numeric"}).format(new Date(day+"T12:00:00Z"));
 
 export async function openWhen(page:Page,scope:Locator,title:string){
   await scope.getByRole("button",{name:"Naplánovat: "+title,exact:true}).click();
@@ -32,8 +32,38 @@ export async function removeWhen(page:Page,scope:Locator,title:string){
   await popover.getByTestId("target-when-remove").click();
 }
 
-/** The browser's local calendar day (same machine and zone as the test process), offset in days. */
+/** #534: the browser runs in Europe/Prague (playwright.config.ts timezoneId), while the test process
+ * may run in UTC (CI). Every expected calendar day is therefore computed in Europe/Prague, never in the
+ * process zone: between 22:00/23:00 and 24:00 UTC the two days differ. */
+export const BROWSER_TIME_ZONE="Europe/Prague";
+let referenceNow=():number=>Date.now();
+/** The Europe/Prague calendar day of the instant `ms`, moved by `offset` calendar days (DST-safe). */
+export function browserDay(ms:number,offset=0):string{
+  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:BROWSER_TIME_ZONE,
+    year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date(ms));
+  const field=(name:string)=>Number(parts.find(part=>part.type===name)?.value);
+  return new Date(Date.UTC(field("year"),field("month")-1,field("day")+offset)).toISOString().slice(0,10);
+}
+/** The browser's calendar day (Europe/Prague) of now - or of the frozen browser clock - offset in days. */
 export function localDay(offset=0):string{
-  const d=new Date();d.setDate(d.getDate()+offset);
-  return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  return browserDay(referenceNow(),offset);
+}
+/** Freeze the browser's Date at `iso` (timers keep running) and make localDay() follow that clock.
+ * Call resetBrowserClock() when the test ends. */
+export async function freezeBrowserClock(page:Page,iso:string):Promise<number>{
+  const ms=Date.parse(iso);
+  if(!Number.isFinite(ms))throw Error("invalid frozen time "+iso);
+  await page.clock.setFixedTime(ms);
+  referenceNow=()=>ms;
+  return ms;
+}
+export function resetBrowserClock():void{referenceNow=()=>Date.now();}
+/** Calendar arithmetic on YYYY-MM-DD days, independent of the process zone. */
+const utcNoon=(day:string)=>Date.parse(day+"T12:00:00Z");
+export const daysBetween=(from:string,to:string)=>Math.round((utcNoon(to)-utcNoon(from))/86_400_000);
+/** The Monday that starts the week of `day` (the When grid starts on a Monday). */
+export function mondayOf(day:string):string{
+  const d=new Date(utcNoon(day));
+  d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));
+  return d.toISOString().slice(0,10);
 }
