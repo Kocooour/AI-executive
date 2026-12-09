@@ -161,7 +161,9 @@ test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecyc
   assert.doesNotMatch(ui,/useTargetTick\(reload\)/);
   // #532 fail closed: every error state also invalidates the quick-action controller.
   assert.doesNotMatch(ui,/setState\(\{status:"error"/);
-  assert.match(ui,/const fail=useCallback\(\(next:ViewState\)=>\{conceal\?\.\(\);setState\(next\);\}/);
+  assert.match(ui,/const fail=useCallback\(\(next:ViewState\)=>\{\s*setUndoDiscarded\(previous=>previous\|\|Boolean\(hasUndo\?\.\(\)\)\);\s*conceal\?\.\(\);setState\(next\);\s*\}/);
+  assert.match(ui,/const sameView=stateRef\.current\.status==="ready"&&stateRef\.current\.base===baseKey/);
+  assert.match(ui,/sameView\s*\?readWithTransientRetry\(request,\{alive:\(\)=>!controller\.signal\.aborted&&document\.visibilityState!=="hidden"&&navigator\.onLine\}\)\s*:request\(\)/);
   assert.match(ui,/useTargetWake\(\{/);
   assert.match(ui,/hide\(reason\)\{/);
   assert.match(ui,/readAbort\.current\?\.abort\(\);moreAbort\.current\?\.abort\(\)/);

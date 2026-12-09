@@ -16,6 +16,7 @@ import {refusalBudgetFor} from "../../lib/target-refusal-budget";
 import {subscribePrivateTaskCreate} from "../../lib/target-private-task-create-coordinator";
 import {emitTargetChange,subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {localMyPlanDate,type MyPlanSliceFilter} from "../../lib/target-staging-my-plan-client";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import {
   c2AddDays,c2SevenDayGroups,fetchC2Day,fetchC2HomeSummary,
   type C2DayPage,type C2Summary,type C2Task,type C2Failure,
@@ -89,6 +90,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const baseKey=[generation,kind,filter,today].join(":");
   const viewKey=baseKey+":"+refresh;
   const [state,setState]=useState<ViewState>({status:"loading"});
+  const stateRef=useRef(state);stateRef.current=state;
   const [undoDiscarded,setUndoDiscarded]=useState(false);
   const [moreBusy,setMoreBusy]=useState(false);
   const errorMessage=useRef<HTMLParagraphElement|null>(null);
@@ -168,14 +170,18 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     // #532: a plain refresh of the SAME view (actor generation, kind, scope, date) keeps the rows on
     // screen while it re-reads (UX: loading keeps context; D1 lingering rows stay). Any other change,
     // privacy hide, sign-out or a failed read still replaces them at once.
+    const sameView=stateRef.current.status==="ready"&&stateRef.current.base===baseKey;
     setState(previous=>previous.status==="ready"&&previous.base===baseKey?previous:{status:"loading",key:viewKey});
     setMoreBusy(false);
-    const future=fetchC2Day({window:"upcoming",evaluationDate:today,
-      throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal});
+    const read=<T extends {ok:true}|{ok:false;reason:string}>(request:()=>Promise<T>)=>sameView
+      ?readWithTransientRetry(request,{alive:()=>!controller.signal.aborted&&document.visibilityState!=="hidden"&&navigator.onLine})
+      :request();
+    const future=read(()=>fetchC2Day({window:"upcoming",evaluationDate:today,
+      throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal}));
     const all=kind==="home"
-      ?Promise.all([future,fetchC2Day({window:"today",evaluationDate:today,
-        throughDate:null,areaFilter:filter,limit:5,signal:controller.signal}),
-        fetchC2HomeSummary(summaryScope,controller.signal)])
+      ?Promise.all([future,read(()=>fetchC2Day({window:"today",evaluationDate:today,
+        throughDate:null,areaFilter:filter,limit:5,signal:controller.signal})),
+        read(()=>fetchC2HomeSummary(summaryScope,controller.signal))])
       :Promise.all([future]);
     void all.then(results=>{
       if(controller.signal.aborted)return;

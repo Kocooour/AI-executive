@@ -526,6 +526,35 @@ test("Q9 a privacy hide during a delayed PATCH never restores a title, toast or 
 
 const lost=(body='{"error":"unavailable"}')=>({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body});
 
+test("#534B a stale Upcoming refresh after Undo keeps rows and retries once",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),first="Obnova po Zpět "+t,second="Kdy po obnově "+t;
+  const a="stale-a:"+t,b="stale-b:"+t;
+  task(a,first,null,localDay(2));task(b,second,null,localDay(2));
+  let armed=false,staleCount=0,retryCount=0;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()==="PATCH"&&route.request().postDataJSON().status==="open"){
+      const response=await route.fetch();armed=true;return route.fulfill({response});
+    }
+    return route.fallback();
+  });
+  await page.route("**/api/target-staging/task-temporal/my-plan-day?*",async route=>{
+    if(armed&&staleCount===0){staleCount++;return route.fulfill({status:409,
+      headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"read_stale_reload"}'});}
+    if(staleCount)retryCount++;
+    return route.fallback();
+  });
+  const list=await upcoming(page,1280);
+  await square(list,first).click();
+  await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+  await expect.poll(()=>staleCount,{timeout:30_000}).toBe(1);
+  await expect(list).toBeVisible();
+  await expect(rowOf(list,second)).toBeVisible();
+  await expect.poll(()=>retryCount,{timeout:30_000}).toBeGreaterThanOrEqual(1);
+  await expect(rowOf(list,second).getByRole("button",{name:"Naplánovat: "+second,exact:true})).toBeAttached();
+  await expect(page.getByTestId("target-overview-error")).toHaveCount(0);
+});
+
 test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;
