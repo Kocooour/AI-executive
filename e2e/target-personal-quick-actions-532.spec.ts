@@ -286,6 +286,8 @@ for(const width of [390,1280]){
     await clickWhenDay(p,localDay(7));
     await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
     await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit"}).click();
+    await expect(page.getByTestId("target-when-overdue")).toHaveCount(0);
+    await expect(p).toBeVisible(); // cancel closes only the confirmation, not the When dialog
     expect(net.count(WHEN)).toBe(2);
     await clickWhenDay(p,localDay(7));
     await page.getByTestId("target-when-overdue-confirm").click();
@@ -295,6 +297,7 @@ for(const width of [390,1280]){
     // Remove When (offered because a day exists); the row stays by its deadline
     p=await openWhen(page,rowOf(list,b),b);
     await p.getByTestId("target-when-remove").click();
+    await expect(p).toHaveCount(0); // selecting Remove closes the old dialog
     await expect.poll(()=>plan("q3b:"+t)).toBeNull();
     expect(net.count(WHEN)).toBe(4);
     await expect(rowOf(list,b)).toBeVisible({timeout:20_000});
