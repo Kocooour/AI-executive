@@ -118,7 +118,9 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   // necessarily rotate the authenticated actor generation.
   // The ACL witness tick is never deferred (not even by an open When popover): rows stay mounted
   // during the re-read, a revoked task leaves the list (closing its popover) when the read answers.
-  useTargetTick(reloadNow);
+  // Sticky until a read lands: a routine reload that restarts the tick's read inherits it.
+  const aclRead=useRef(false);
+  useTargetTick(useCallback(()=>{aclRead.current=true;reloadNow();},[reloadNow]));
   // This overview owns its request controllers instead of a feature session.
   // Cancel them and remove titles on hide/offline/pagehide; wake only after
   // the runtime has freshly verified the authenticated session.
@@ -168,6 +170,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     readAbort.current?.abort();moreAbort.current?.abort();
     readAbort.current=controller;
     const startedAt=Date.now();
+    const acl=aclRead.current;
     // #532: a plain refresh of the SAME view (actor generation, kind, scope, date) keeps the rows on
     // screen while it re-reads (UX: loading keeps context; D1 lingering rows stay). Any other change,
     // privacy hide, sign-out or a failed read still replaces them at once.
@@ -199,6 +202,11 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       if((current&&!current.ok)||(totals&&!totals.ok)){
         fail({status:"error",key:viewKey,reason:"invalid-response"});return;
       }
+      // #534B: a ROUTINE same-view re-read that answers while a When popover is open (or a quick write
+      // runs) is not applied: it could move the row into another group and unmount its open popover.
+      // It is read again once they settle. The ACL witness tick is never held back (owner decision).
+      if(sameView&&!acl&&!aclRead.current&&deferReload?.(reloadNow))return;
+      if(acl)aclRead.current=false;
       // Lingering/held rows the fresh authorized read no longer contains are re-verified (fail closed).
       verifyAbsent?.(new Set([...(upcoming.value as C2DayPage).tasks,
         ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)),startedAt);

@@ -157,7 +157,11 @@ test("C-2 abort settles even if the fetch adapter ignores its signal",async()=>{
 test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecycle",()=>{
   const ui=readFileSync(new URL("../app/ui/target-overview.tsx",import.meta.url),"utf8");
   const dayReader=readFileSync(new URL("../lib/target-my-plan-day-task-read-model.ts",import.meta.url),"utf8");
-  assert.match(ui,/useTargetTick\(reloadNow\)/,"membership can change while the generation remains valid; the witness tick is never deferred");
+  assert.match(ui,/useTargetTick\(useCallback\(\(\)=>\{aclRead\.current=true;reloadNow\(\);\},\[reloadNow\]\)\)/,"membership can change while the generation remains valid; the witness tick is never deferred");
+  // #534B: only a ROUTINE same-view re-read that answers under an open When window is held back;
+  // the ACL witness read (sticky until it lands) and every failure always apply at once.
+  assert.match(ui,/if\(sameView&&!acl&&!aclRead\.current&&deferReload\?\.\(reloadNow\)\)return;/);
+  assert.match(ui,/const acl=aclRead\.current;/);
   assert.doesNotMatch(ui,/useTargetTick\(reload\)/);
   // #532 fail closed: every error state also invalidates the quick-action controller.
   assert.doesNotMatch(ui,/setState\(\{status:"error"/);

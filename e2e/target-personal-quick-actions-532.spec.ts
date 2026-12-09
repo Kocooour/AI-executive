@@ -8,7 +8,7 @@ import {DatabaseSync} from "node:sqlite";
 import {realpathSync} from "node:fs";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
-import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
+import {clickWhenDay,localDay,openWhen,removeWhen as removeWhenOf} from "./target-when-helpers";
 import {ensureSpecArea,closeSpecArea} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
@@ -300,7 +300,9 @@ for(const width of [390,1280]){
     await expect(p).toHaveCount(0); // selecting Remove closes the old dialog
     await expect.poll(()=>plan("q3b:"+t)).toBeNull();
     expect(net.count(WHEN)).toBe(4);
-    await expect(rowOf(list,b)).toBeVisible({timeout:20_000});
+    // the re-read moves the row to its deadline day; only then is its When window reopened (a window opened on
+    // the old row stays open while that re-read is held back, see the #534B regression test below)
+    await expect(list.locator('[data-target-day="'+deadline+'"]').locator("li").filter({hasText:b})).toBeVisible({timeout:20_000});
     // Someday is independent of the deadline and leaves Upcoming; Undo brings the task back
     p=await openWhen(page,rowOf(list,b),b);
     await expect(p.getByTestId("target-when-remove")).toHaveCount(0); // neither When nor Someday now
@@ -606,6 +608,37 @@ test("#534B a slow post-write re-read keeps the completed check focused past the
     await expect(square(list,back)).toBeVisible({timeout:2_000});
     hold=false;release();
     await expect(square(list,back)).toBeVisible({timeout:20_000});
+  }finally{hold=false;release();}
+});
+
+test("#534B a re-read that answers while a When window is open never closes it (the row would move groups)",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Okno zůstává "+t,raw="keep-open:"+t,deadline=localDay(5);
+  task(raw,title,deadline,localDay(7));
+  const day="/api/target-staging/task-temporal/my-plan-day";
+  let hold=false,held=0,release=()=>{};
+  await page.route("**"+day+"?*",async route=>{
+    if(hold){held++;await new Promise<void>(resolve=>{const previous=release;release=()=>{previous();resolve();};});}
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    hold=true;
+    await removeWhenOf(page,list,title);
+    await expect.poll(()=>plan(raw),{timeout:30_000}).toBeNull();
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0); // the post-write re-read is pending
+    // the window is opened on the row as still shown (day +7); then the re-read answers
+    const p=await openWhen(page,rowOf(list,title),title);
+    const answered=page.waitForResponse(r=>new URL(r.url()).pathname===day&&r.status()===200);
+    hold=false;release();
+    await answered;
+    await page.waitForTimeout(1_000);
+    await expect(p).toBeVisible();
+    await p.getByTestId("target-when-someday").click();
+    await expect.poll(()=>someday(raw),{timeout:30_000}).toBe(true);
+    await expect(p).toHaveCount(0);
+    // the held-back read runs once the window closed: the Someday task leaves Upcoming
+    await expect(rowOf(list,title)).toHaveCount(0,{timeout:20_000});
   }finally{hold=false;release();}
 });
 
