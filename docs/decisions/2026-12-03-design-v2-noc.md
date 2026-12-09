@@ -78,7 +78,7 @@ Rozhodnutí vlastníka 4. 12. 2026: dokončení jedním klepnutím na čtverec (
 1. Someday přežije dokončení úkolu (řádek Někdy se při dokončení nemaže), takže Undo jej obnoví bez dalšího stavu; maže se jen při ztrátě práva plánovat úkol. Dny se řídí dosavadním pravidlem.
 2. Smazání či Undo úkolu přidaného do dokončeného projektu projekt znovu neuzavře; automatické znovuotevření se eviduje jen jako receipt `auto_reopen`.
 3. V detailu úkolu zůstává dosavadní Dnes/Zítra a pole data; přibylo tlačítko „Naplánovat“ s oknem Kdy (nenahrazuje je).
-4. (Neakceptováno, opraveno.) Pozornost na Domů má jediné ovládání odložení „Odložit“ (okno Kdy); starý výběr „Skrýt na čas“ je sekundární akce uvnitř okna, ne druhé tlačítko v řádku.
+4. (Neakceptováno, opraveno.) Pozornost na Domů má jediné ovládání odložení „Odložit“ (okno Kdy); starý výběr „Skrýt na čas“ je sekundární akce uvnitř okna, ne druhé tlačítko v řádku. **Nahrazeno rozhodnutím vlastníka 2026-12-09 ([#534](https://github.com/Kocooour/AI-executive/issues/534)):** okno Kdy nemá žádná skrývací ani odkládací tlačítka (jako Things); trvalé skrytí je jen „Skrýt“ na kartě.
 5. Release guard HTTP zápisu stavu projektu znovu ověřuje identitu, ale nepoužívá linearizační guard oblasti jako úkolové zápisy; ochranu zajišťují CAS, receipt a ACL uvnitř transakce.
 6. Stav projektu nemá samostatnou receipt route; nejistý zápis klient bere jako nejistý, Undo používá serverový receipt.
 7. Kapacita při čerstvém kalendáři (`load+calendar`) je ověřena jen jednotkově; žádný prohlížečový test nepoužívá čerstvý zdroj kalendáře.
