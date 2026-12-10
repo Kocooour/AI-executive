@@ -17,7 +17,9 @@ export function TargetDataStatus({failure,error,onAction,language="cs",focusErro
   const mapped=error??(failure===undefined?null:mapTargetClientFailure(failure,language));
   const alertRef=useRef<HTMLDivElement|null>(null);
   useEffect(()=>{
-    if(focusError&&mapped&&mapped.kind!=="uncertain")alertRef.current?.focus({preventScroll:true});
+    const active=document.activeElement;
+    if(focusError&&mapped&&mapped.kind!=="uncertain"&&(!active||active===document.body))
+      alertRef.current?.focus({preventScroll:true});
   },[focusError,mapped?.kind,mapped?.message]);
   if(!mapped)return null;
   const label=mapped.action==="none"?null:targetClientActionLabelsFor(language)[mapped.action];

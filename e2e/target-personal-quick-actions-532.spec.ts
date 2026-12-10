@@ -783,6 +783,24 @@ test("#534B the project panel toast keeps its whole box and a reachable Undo in 
   }
 });
 
+test("#534B a passive overview read failure never pulls focus out of an unrelated control",async({page})=>{
+  test.setTimeout(180_000);
+  const t=stamp(),title="Fokus jinde "+t;
+  task("focus-away:"+t,title,null,localDay(2));
+  const list=await upcoming(page,1280);
+  await expect(list).toContainText(title);
+  // an unrelated control outside the overview (focusing the search field would switch the view)
+  const search=page.getByRole("button",{name:"Nadcházející"}).first();
+  await search.focus();
+  await expect(search).toBeFocused();
+  await page.route("**/api/target-staging/task-temporal/my-plan-day?*",route=>route.fulfill({status:503,
+    headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'}));
+  // the next passive re-read (the 60 s ACL tick, no user action) fails for good
+  await expect(page.getByTestId("target-overview-error")).toHaveCount(1,{timeout:100_000});
+  await expect(search,"focus stays where the user was").toBeFocused();
+  await page.unroute("**/api/target-staging/task-temporal/my-plan-day?*");
+});
+
 test("#534B Undo toast survives an open When dialog for more than nine seconds",async({page})=>{
   test.setTimeout(120_000);
   const t=stamp(),first="Pauza toastu "+t,second="Otevřené Kdy "+t;

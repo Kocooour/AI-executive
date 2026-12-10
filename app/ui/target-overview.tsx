@@ -111,7 +111,11 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const deferReload=quick?.deferReload;
   const reload=useCallback(()=>{if(deferReload?.(reloadNow))return;reloadNow();},[deferReload,reloadNow]);
   useEffect(()=>{
-    if(privacyHidden||state.status==="error")errorMessage.current?.focus({preventScroll:true});
+    // Only when focus was lost with the rows (body): a passive failure (tick, wake, hide) must never
+    // pull focus out of an unrelated control such as an editor or the capture field.
+    const active=document.activeElement;
+    if((privacyHidden||state.status==="error")&&(!active||active===document.body))
+      errorMessage.current?.focus({preventScroll:true});
   },[privacyHidden,state.status]);
   const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,today),[calendarFeed,today]);
   // A session poll is also an ACL witness: membership revocation does not
