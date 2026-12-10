@@ -254,7 +254,7 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       retry:"Retry",more:"Load more tasks",moreBusy:"Loading…"});
   const revalidating=state.status==="ready"&&state.key!==viewKey&&state.base===baseKey;
   if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey&&!revalidating))return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
-  if(privacyHidden||state.status==="error")return <div className="targetOverviewError" data-testid="target-overview-error" role="status">
+  if(privacyHidden||state.status==="error")return <div className="targetOverviewError" data-testid="target-overview-error">
     <p ref={errorMessage} tabIndex={-1}>{message.error} {undoDiscarded&&(language==="cs"
       ?"Zpět už není k dispozici; po obnovení zkontrolujte stav úkolu."
       :"Undo is no longer available; check the task after reloading.")}</p>

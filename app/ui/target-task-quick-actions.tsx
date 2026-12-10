@@ -305,7 +305,11 @@ function useTaskQuickController({language,statusWrite,whenWrite,onChanged,onRefu
         undoCommands.current.delete(key);heldUndo.current.delete(taskId);dropLinger(taskId);
         if(!presentTasks.current.has(taskId))reopened.current.set(taskId,{task,group,until:Date.now()+QUICK_LINGER_MS});
         clearToast(owner);
-        showToast("reopened:"+key,{message:copy.reopened(task.title),undoLabel:copy.close,onUndo:dismiss},"replace",taskId,task);
+        // A queued Undo may finish after another action showed its own toast with an Undo: never take
+        // that (newer) Undo away; the reopened row itself is the confirmation then.
+        const other=toast.current;
+        if(!other||other.undoLabel===copy.close)
+          showToast("reopened:"+key,{message:copy.reopened(task.title),undoLabel:copy.close,onUndo:dismiss},"replace",taskId,task);
         touched=taskId;
       }else if(result.kind==="uncertain"||(result.reason==="signed-out"&&sentBefore)){
         hold(copy.undoUncertain(task.title));touched=taskId;

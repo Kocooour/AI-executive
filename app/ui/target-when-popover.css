@@ -64,7 +64,10 @@ li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigge
 /* A project's toast is a child of its inspector. Keep its entire box inside that panel at desktop
  * widths, while its sticky position remains reachable when the panel itself scrolls. */
 .targetDetail .targetUndoToast{position:sticky;left:auto;bottom:0;transform:none;width:100%;max-width:100%;
-  justify-self:stretch;max-height:min(40vh,320px);overflow:auto}
+  justify-self:stretch;max-height:min(40vh,320px);overflow:auto;
+  /* A grid item with overflow:auto would otherwise shrink to 0 in a full panel (many tasks): never
+   * smaller than its own content, so its message and Undo stay whole and reachable. */
+  min-height:min-content;flex-shrink:0}
 @media (max-width:700px){
   .targetDetail .targetUndoToast{max-height:min(32vh,200px)}
   .targetDetail .targetUndoToast>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;

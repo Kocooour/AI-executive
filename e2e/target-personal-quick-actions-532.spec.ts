@@ -750,7 +750,37 @@ test("#534B Undo requested during another write is queued and restores the corre
     release();
     await expect.poll(()=>status(a),{timeout:30_000}).toBe("open");
     await expect.poll(()=>status(b),{timeout:30_000}).toBe("completed");
+    // B's confirmed completion keeps its own Undo: the late reopen of A never replaces it.
+    await page.waitForTimeout(1500);
+    await expect(toast).toContainText(second);
+    await expect(toast.getByRole("button",{name:"Zpět"})).toBeVisible();
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status(b),{timeout:30_000}).toBe("open");
   }finally{release();}
+});
+
+test("#534B the project panel toast keeps its whole box and a reachable Undo in a full project",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),pid="fullp:"+t;
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Plný projekt "+t));
+  const titles=Array.from({length:14},(_,i)=>"Plný úkol "+t+" "+String(i).padStart(2,"0"));
+  titles.forEach((title,i)=>task("full:"+t+":"+String(i).padStart(2,"0"),title,null,null,pid));
+  for(const width of [1280,390]){
+    const detail=await projectDetail(page,width,pid);
+    const title=titles[width===1280?0:1];
+    await square(detail,title).click();
+    const toast=detail.getByTestId("target-undo-toast");
+    await expect(toast).toContainText(title,{timeout:30_000});
+    const box=await toast.evaluate(el=>({h:el.getBoundingClientRect().height,need:el.scrollHeight}));
+    expect(box.h,"the toast is not squeezed below its content").toBeGreaterThanOrEqual(box.need-1);
+    const undo=toast.getByRole("button",{name:"Zpět"});
+    const hit=await undo.evaluate(el=>{const r=el.getBoundingClientRect();
+      const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return Boolean(top&&el.contains(top));});
+    expect(hit,"Undo is hit-testable without scrolling").toBe(true);
+    await undo.click();
+    await expect(toast).toContainText("znovu otevřen",{timeout:30_000});
+    await page.keyboard.press("Escape");
+  }
 });
 
 test("#534B Undo toast survives an open When dialog for more than nine seconds",async({page})=>{
