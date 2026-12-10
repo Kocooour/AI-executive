@@ -51,6 +51,47 @@ test("a newcomer cannot jump the queue while the slot is handed over",async()=>{
   assert.deepEqual(f.order,["/a","/b","/c"]);
 });
 
+test("Undo preflights and receipts pass six list refreshes without overtaking each other",async()=>{
+  const f=slowFetch();
+  const q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const routine=Array.from({length:6},(_,index)=>q("/routine-"+(index+1)));
+  const undoPreflight=q("/api/target-staging/task-temporal/status?taskId=t1");
+  const undoReceipt=q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+  await tick();
+  assert.deepEqual(f.order,["/routine-0"]);
+  f.release();await tick();
+  assert.match(f.order[1],/\/status\?/);
+  f.release();await tick();
+  assert.match(f.order[2],/\/status\/receipt$/);
+  f.release();await tick();
+  assert.equal(f.order[3],"/routine-1");
+  for(let index=0;index<6;index++){f.release();await tick();}
+  await Promise.all([first,...routine,undoPreflight,undoReceipt]);
+  assert.deepEqual(f.order.slice(3),Array.from({length:6},(_,index)=>"/routine-"+(index+1)));
+  assert.equal(f.peak(),1,"priority never starts a second child");
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
+test("status and When reads retain FIFO priority while routine reads make bounded progress",async()=>{
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/first");
+  const routine=q("/routine");
+  const paths=["/api/target-staging/task-temporal/status",
+    "/api/target-staging/task-temporal/status/receipt",
+    "/api/target-staging/task-temporal/personal-when/command",
+    "/api/target-staging/task-temporal/personal-when/command/receipt",
+    "/api/target-staging/task-temporal/status?next=1"];
+  const urgent=paths.map(p=>q(p,{method:p.includes("receipt")?"POST":"GET"}));
+  await tick();
+  for(let i=0;i<7;i++){f.release();await tick();}
+  const responses=await Promise.all([first,routine,...urgent]);
+  assert.ok(responses.every(response=>response.ok));
+  assert.deepEqual(f.order,["/first",...paths.slice(0,4),"/routine",paths[4]]);
+  assert.equal(f.peak(),1);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
 test("a request aborted while waiting never reaches the network and frees its place",async()=>{
   const f=slowFetch();
   const q=queuedTargetFetch(f.impl);
@@ -212,5 +253,51 @@ test("C-3a: aborted Inbox transport and cancelled chooser wake cannot starve a r
   assert.equal(cancelledBody,true,"late, aborted Inbox content cannot be observed");
   const later=await q("/api/target-staging/notes/create-targets");
   assert.equal(later.status,200);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
+test("an Undo chain keeps the slot between its receipt and preflight; queued list refreshes wait, one child at a time",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const routine=Array.from({length:4},(_,index)=>q("/routine-"+(index+1)));
+  let preflight;
+  const chain=withUrgentReadChain(async()=>{
+    const receipt=await q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+    // the client parses the receipt before it asks for the preflight: the slot must not go to a list
+    await new Promise(resolve=>setTimeout(resolve,5));
+    preflight=q("/api/target-staging/task-temporal/status?taskId=t1");
+    return [receipt,await preflight];
+  });
+  await tick();
+  f.release();await tick(); // /routine-0 done: the receipt goes first
+  assert.match(f.order[1],/\/status\/receipt$/);
+  f.release();
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal(f.order.length,3,"exactly one read admitted after the receipt");
+  assert.match(f.order[2],/\/status\?taskId=t1$/,"the preflight, not a queued list refresh");
+  assert.deepEqual(targetReadQueueState(),{active:1,waiting:4});
+  f.release();
+  await chain;
+  await tick();
+  assert.equal(f.order[3],"/routine-1","the chain ended: routine reads continue in FIFO order");
+  for(let index=0;index<4;index++){f.release();await tick();}
+  await Promise.all([first,...routine]);
+  assert.deepEqual(f.order.slice(3),["/routine-1","/routine-2","/routine-3","/routine-4"]);
+  assert.equal(f.peak(),1,"the chain never starts a second child");
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
+test("a failing Undo chain releases its hold and routine reads continue",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const f=slowFetch(),q=queuedTargetFetch(f.impl);
+  const first=q("/routine-0");
+  const failed=withUrgentReadChain(async()=>{throw new Error("offline");});
+  const later=q("/routine-1");
+  await assert.rejects(failed);
+  f.release();await tick();
+  assert.deepEqual(f.order,["/routine-0","/routine-1"]);
+  f.release();
+  await Promise.all([first,later]);
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });

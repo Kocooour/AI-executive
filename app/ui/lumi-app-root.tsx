@@ -1,5 +1,5 @@
 "use client";
-import {PlanningReadContext,ProjectCompleteContext} from "./target-planning-context";
+import {PlanningReadContext} from "./target-planning-context";
 import dynamic from "next/dynamic";
 import { useEffect, useRef, useState } from "react";
 import { TargetSidebarContext } from "./target-sidebar-context";
@@ -403,7 +403,7 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
           :<TargetPrivateNoteAreaChooser language={language} createEnabled={targetPrivateNoteCreate}
             onClose={closeAreaChooser} onCreated={createdPrivateNote}/>)}
       {!(scopesOn && targetView) && <DetailPanel app={app} />}
-      {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><ProjectCompleteContext.Provider value={Boolean(targetPlanning?.projectComplete)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} quickActions={{statusWrite:Boolean(targetMyPlan?.statusWrite),whenWrite:Boolean(targetMyPlan?.whenWrite)}} /></ProjectCompleteContext.Provider></PlanningReadContext.Provider>}
+      {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} quickActions={{statusWrite:Boolean(targetMyPlan?.statusWrite),whenWrite:Boolean(targetMyPlan?.whenWrite)}} /></PlanningReadContext.Provider>}
       <AssistantPanel app={app} />
       <DeferPopover app={app} />
       <ConfirmDialog app={app} />

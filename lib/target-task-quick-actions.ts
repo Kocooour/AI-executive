@@ -41,6 +41,7 @@ export type QuickCopy={
   completeTask:(title:string)=>string;retryComplete:(title:string)=>string;retryUndo:(title:string)=>string;
   completedRow:string;completed:(title:string)=>string;reopened:(title:string)=>string;undo:string;undoRetry:string;
   close:string;uncertain:(title:string)=>string;undoUncertain:(title:string)=>string;
+  waiting:string;
   whenUncertain:(title:string)=>string;whenRetry:string;stale:string;failed:string;signedOut:string;
   whenSaved:(title:string,what:string)=>string;
 };
@@ -52,6 +53,7 @@ const cs:QuickCopy={
   completed:t=>sentence("Úkol dokončen: "+t),
   reopened:t=>sentence("Úkol znovu otevřen: "+t),
   undo:"Zpět",undoRetry:"Zkusit vrátit znovu",close:"Zavřít",
+  waiting:"Akce čeká na dokončení právě probíhající změny.",
   uncertain:t=>sentence("Výsledek dokončení úkolu „"+t+"“ není jistý")+" Zopakujte přesně stejný příkaz.",
   undoUncertain:t=>sentence("Výsledek vrácení úkolu „"+t+"“ není jistý")+" Zopakujte stejné vrácení.",
   whenUncertain:t=>sentence("Výsledek plánování úkolu „"+t+"“ není jistý")+" Zopakujte přesně stejný příkaz.",
@@ -69,6 +71,7 @@ const en:QuickCopy={
   completed:t=>sentence("Task completed: "+t),
   reopened:t=>sentence("Task reopened: "+t),
   undo:"Undo",undoRetry:"Retry Undo",close:"Close",
+  waiting:"This action is queued until the current change finishes.",
   uncertain:t=>sentence("Completing “"+t+"” has an uncertain outcome")+" Retry the exact same command.",
   undoUncertain:t=>sentence("Undoing “"+t+"” has an uncertain outcome")+" Retry the same Undo.",
   whenUncertain:t=>sentence("Scheduling “"+t+"” has an uncertain outcome")+" Retry the exact same command.",
@@ -79,3 +82,8 @@ const en:QuickCopy={
   whenSaved:(t,what)=>sentence(t)+" "+what,
 };
 export const quickCopy=(language:WhenPopoverLanguage):QuickCopy=>language==="cs"?cs:en;
+/** Whether a read/privacy failure actually removed a still-reachable Undo. An uncertain original
+ * command is a retry, not an Undo; an unconfirmed reverse command is still an Undo. */
+export function undoAvailable(copy:QuickCopy,toastLabels:readonly string[],heldStatusUndo:boolean,heldWhenUndo:boolean):boolean{
+  return heldStatusUndo||heldWhenUndo||toastLabels.some(label=>label===copy.undo||label===copy.undoRetry);
+}

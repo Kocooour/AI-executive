@@ -8,21 +8,44 @@ import {readFileSync,writeFileSync,renameSync,realpathSync} from "node:fs";
 import path from "node:path";
 import type {Page,Route} from "@playwright/test";
 
-/** "Odložit" opens the When popover; the temporary snooze lives in its secondary actions (#529). */
-async function openSnooze(page:import("@playwright/test").Page,rowLocator:Locator){
+/** "Odložit" opens the When window. Owner decision 2026-12-09 ("like Things"): it has no hide or snooze
+ * buttons; a day click saves When and closes it. Permanent hide stays only as the card's "Skrýt". */
+async function openWhenWindow(page:Page,rowLocator:Locator){
   await rowLocator.getByRole("button",{name:/^Odložit/}).click();
-  await page.getByTestId("target-when-snooze").click();
+  const pop=page.getByTestId("target-when-popover");
+  await expect(pop).toBeVisible();
+  await expect(pop.getByTestId("target-when-snooze")).toHaveCount(0);
+  await expect(pop.getByTestId("target-when-hide")).toHaveCount(0);
+  await expect(pop.getByRole("button",{name:/Skrýt|Odložit|Zítra 8:00/})).toHaveCount(0);
+  await expect(pop.locator('input[type="datetime-local"]')).toHaveCount(0);
+  return pop;
+}
+/** The server's timed snooze is unchanged and still guaranteed, now at the API level (no UI path):
+ * a fresh actor-bound preview, then the exact eleven-field PATCH the client would send. */
+async function apiSnooze(page:Page,title:string,until:number){
+  return page.evaluate(async({title,until})=>{
+    const json={accept:"application/json"};
+    const list=await fetch("/api/target-staging/attention?areaFilter=personal&view=active&limit=50",{headers:json,cache:"no-store"});
+    const items=(await list.json() as {items:Array<{title:string;taskId:string;ruleId:string;relevantOn:string;sourceRevision:number}>}).items;
+    const item=items.find(x=>x.title===title);
+    if(!item)return {list:list.status,preview:0,patch:0};
+    const target={taskId:item.taskId,ruleId:item.ruleId,occurrenceOn:item.relevantOn};
+    const preview=await fetch("/api/target-staging/attention/command?"+new URLSearchParams({...target,
+      sourceRevision:String(item.sourceRevision)}),{headers:json,cache:"no-store"});
+    if(preview.status!==200)return {list:list.status,preview:preview.status,patch:0};
+    const p=await preview.json() as Record<string,unknown>;
+    const patch=await fetch("/api/target-staging/attention/command",{method:"PATCH",cache:"no-store",
+      headers:{...json,"content-type":"application/json","x-lumi-target-protocol":"1"},
+      body:JSON.stringify({commandId:crypto.randomUUID(),...target,action:"snooze",snoozedUntilMs:until,
+        expectedRevision:p.expectedRevision,expectedAttentionEpoch:p.expectedAttentionEpoch,
+        expectedStateRevision:p.expectedStateRevision,writeAreaId:p.writeAreaId,restoreGeneration:p.restoreGeneration})});
+    return {list:list.status,preview:preview.status,patch:patch.status};
+  },{title,until});
 }
 const mode=process.env.LUMI_TARGET_ATTENTION_E2E;
 test.skip(mode!=="true"&&mode!=="off","Dedicated isolated E-1 browser run only");
 const zone="Europe/Prague",DAY=86_400_000;
 const day=(ms:number)=>new Intl.DateTimeFormat("sv-SE",{timeZone:zone,dateStyle:"short"}).format(ms);
-const localInput=(ms:number)=>{
-  const parts=new Intl.DateTimeFormat("sv-SE",{timeZone:zone,year:"numeric",month:"2-digit",day:"2-digit",
-    hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(ms);
-  const p=(type:string)=>parts.find(x=>x.type===type)!.value;
-  return p("year")+"-"+p("month")+"-"+p("day")+"T"+p("hour")+":"+p("minute");
-};
 function fixture(width:number){
   const run=realpathSync(process.env.LUMI_E2E_RUN_DIR!);
   const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE!);
@@ -166,16 +189,15 @@ for(const width of [390,1280]){
     }finally{releaseRead();await page.unroute(readPattern,holdRead);}
     await panel(page).getByRole("button",{name:"Méně upozornění"}).click();
     await expect(items(page)).toHaveCount(5);
-    // The picker is a local draft. No attention GET may begin until it
+    // The When window keeps the card list as is: no attention GET may begin until it
     // closes; the actual session poll and overview revalidation still run.
     const firstRow=row(page,titles[0]);
-    await openSnooze(page,firstRow);
-    const draft=firstRow.locator('input[type="datetime-local"]');
-    const drafted=localInput(Math.ceil((now+20*60_000)/60_000)*60_000);
-    await draft.fill(drafted);await draft.focus();
-    await expect(firstRow.getByRole("button",{name:"Zítra 8:00",exact:true})).toBeVisible();
-    expect(await draft.getAttribute("min")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-    expect(await draft.getAttribute("max")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+    let attentionPatches=0;
+    const countWindowPatch=(request:import("@playwright/test").Request)=>{
+      if(request.method()==="PATCH"&&isPath(request.url(),"/api/target-staging/attention/command"))attentionPatches++;
+    };
+    page.on("request",countWindowPatch);
+    let pop=await openWhenWindow(page,firstRow);
     let pickerReads=0;
     const countRead=(request:import("@playwright/test").Request)=>{
       if(request.method()==="GET"&&isPath(request.url(),attentionPath))pickerReads++;
@@ -183,43 +205,40 @@ for(const width of [390,1280]){
     page.on("request",countRead);
     try{
       await poll(page);
-      await expect(draft).toHaveValue(drafted);
-      await expect(draft).toBeFocused();
+      await expect(pop).toBeVisible();
       await expect(items(page)).toHaveCount(5);
       expect(pickerReads).toBe(0);
       const refreshed=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.status()===200);
-      await firstRow.getByRole("button",{name:"Zrušit",exact:true}).click();
+      await page.keyboard.press("Escape");
       await refreshed;
-      await expect(draft).toHaveCount(0);
+      await expect(pop).toHaveCount(0);
       await expect(firstRow.getByRole("button",{name:/^Odložit/})).toBeFocused();
     }finally{page.off("request",countRead);}
-    // The morning preset is device-local, not a fixed 24-hour offset.
-    await openSnooze(page,firstRow);
-    const morning=await page.evaluate(()=>{
-      const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();
-    });
-    const morningWrite=page.waitForResponse(r=>isPath(r.url(),"/api/target-staging/attention/command")&&
-      r.request().method()==="PATCH"&&r.status()===200);
-    // Hold the post-commit re-read: the committed row must leave at once, so
-    // its actions cannot be reused on a stale epoch while the read is pending.
-    let releaseReRead=()=>{};const readGate=new Promise<void>(r=>{releaseReRead=r;});
-    let heldReads=0;
-    const holdReRead=async(route:Route)=>{
-      if(route.request().method()==="GET"&&isPath(route.request().url(),attentionPath)){
-        heldReads++;await readGate;
-      }
-      await route.continue().catch(()=>{});
-    };
-    await page.route(readPattern,holdReRead);
-    try{
-      await firstRow.getByRole("button",{name:"Zítra 8:00",exact:true}).click();
-      expect((await morningWrite).request().postDataJSON().snoozedUntilMs).toBe(morning);
-      await expect(firstRow).toHaveCount(0);
-      await expect.poll(()=>heldReads).toBeGreaterThan(0);
-      await expect(firstRow).toHaveCount(0);
-    }finally{releaseReRead();await page.unroute(readPattern,holdReRead);}
-    await expect(firstRow).toHaveCount(0,{timeout:25_000});
-    await panel(page).getByRole("button",{name:"Zpět: odložení úkolu "+titles[0],exact:true}).click();
+    // A day click saves When and closes the window. A day after the deadline keeps its confirmation
+    // step: Zrušit closes only that step, the window stays open.
+    pop=await openWhenWindow(page,firstRow);
+    const tomorrow=day(now+DAY);
+    await pop.locator('[data-day="'+tomorrow+'"]').click();
+    await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
+    await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit",exact:true}).click();
+    await expect(page.getByTestId("target-when-overdue")).toHaveCount(0);
+    await expect(pop).toBeVisible();
+    const whenPath="/api/target-staging/task-temporal/personal-when/command";
+    const whenWrite=page.waitForResponse(r=>isPath(r.url(),whenPath)&&r.request().method()==="PATCH"&&r.status()===200);
+    await pop.locator('[data-day="'+tomorrow+'"]').click();
+    await page.getByTestId("target-when-overdue-confirm").click();
+    expect((await whenWrite).request().postDataJSON().whenOn).toBe(tomorrow);
+    await expect(pop).toHaveCount(0);
+    // Moving When never hides a deadline alert: the card stays with its permanent "Skrýt".
+    await expect(firstRow).toBeVisible();
+    await expect(firstRow.getByRole("button",{name:"Skrýt",exact:true})).toBeVisible();
+    expect(attentionPatches).toBe(0); // nothing was hidden or snoozed from the window
+    // Its Undo restores the previous When (none).
+    const whenUndo=page.waitForResponse(r=>isPath(r.url(),whenPath)&&r.request().method()==="PATCH"&&r.status()===200);
+    await panel(page).getByTestId("target-home-attention-when-undo").click();
+    expect((await whenUndo).request().postDataJSON().whenOn).toBeNull();
+    await expect(panel(page).getByTestId("target-home-attention-when-undo")).toHaveCount(0,{timeout:25_000});
+    page.off("request",countWindowPatch);
     await expect(firstRow).toBeVisible({timeout:25_000});
     // Hold the acknowledged real commit across a routine session poll and
     // the bounded PATCH deadline. Only the original receipt may establish Undo.
@@ -280,14 +299,16 @@ for(const width of [390,1280]){
     await expect(page.locator(".targetHomeAttentionFeedback")).toHaveText("Upozornění bylo obnoveno.");
     await page.clock.fastForward(8_001);
     await expect(page.locator(".targetHomeAttentionFeedback")).toHaveText("");
-    // Real snooze through the UI; shift the isolated server clock, then
+    // The server's timed snooze (no UI path any more): shift the isolated server clock, then
     // re-read without altering the actual stored snooze row.
     const until=Math.ceil((now+10*60_000)/60_000)*60_000;
-    await openSnooze(page,row(page,titles[0]));
-    await row(page,titles[0]).locator('input[type="datetime-local"]').fill(localInput(until));
-    await row(page,titles[0]).getByRole("button",{name:"Potvrdit",exact:true}).click();
+    const tooLong=await apiSnooze(page,titles[0],now+31*DAY); // more than 30 days is refused
+    expect(tooLong).toMatchObject({list:200,preview:200});
+    expect(tooLong.patch).not.toBe(200);
+    expect(await apiSnooze(page,titles[0],until)).toEqual({list:200,preview:200,patch:200});
+    await page.reload();
+    await expect(panel(page)).toBeVisible();
     await expect(row(page,titles[0])).toHaveCount(0);
-    await expect(page.locator(".targetHomeAttentionFeedback")).toHaveText("Upozornění bylo upraveno.");
     setClock(until-1);
     await page.reload();
     await expect(panel(page)).toBeVisible();
@@ -302,13 +323,19 @@ for(const width of [390,1280]){
     await page.reload();
     await expect(panel(page)).toBeVisible();
     await expect(row(page,titles[0])).toHaveCount(0);
-    // A real detail mutation emits targetChange while another snooze draft
-    // is open. Its removal is deferred until the editor is explicitly closed.
+    // Another device completes a task while a When window is open: a verified poll does not
+    // re-read the cards under the window; the removal follows once the window is closed.
     const otherRow=row(page,titles[2]);
-    await openSnooze(page,otherRow);
-    const otherDraft=otherRow.locator('input[type="datetime-local"]');
-    const otherValue=localInput(Math.ceil((now+25*60_000)/60_000)*60_000);
-    await otherDraft.fill(otherValue);
+    const otherPop=await openWhenWindow(page,otherRow);
+    completeConcurrent(5);
+    await poll(page);
+    await expect(otherPop).toBeVisible();
+    await expect(row(page,titles[5])).toBeVisible();
+    const afterClose=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.status()===200);
+    await page.keyboard.press("Escape");
+    await afterClose;
+    await expect(row(page,titles[5])).toHaveCount(0,{timeout:25_000});
+    // A real detail mutation emits targetChange and removes the completed candidate without a reload.
     await row(page,titles[1]).getByRole("button",{name:"Otevřít úkol "+titles[1]}).click();
     const detail=page.getByTestId("target-detail");
     await expect(detail).toBeVisible();
@@ -327,10 +354,6 @@ for(const width of [390,1280]){
     // Match the actual responsive control, not the desktop-only label.
     await detail.locator("button.inspectorClose").click({timeout:10_000});
     await expect(detail).toHaveCount(0);
-    await expect(otherDraft).toHaveValue(otherValue);
-    const afterInvalidation=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.status()===200);
-    await otherRow.getByRole("button",{name:"Zrušit",exact:true}).click();
-    await afterInvalidation;
     await expect(row(page,titles[1])).toHaveCount(0,{timeout:25_000});
     await expect(row(page,titles[4])).toBeVisible();
     // Hold a preview with no HTTP response. A concurrently completed task
@@ -361,7 +384,7 @@ for(const width of [390,1280]){
     // The final candidate disappears without losing the action's focus.
     // The same live region was mounted before the write and stays mounted
     // after the rows are removed. The contextual Undo remains actionable.
-    completeConcurrent(2);completeConcurrent(5);
+    completeConcurrent(2);
     await poll(page);
     await expect(items(page)).toHaveCount(1,{timeout:25_000});
     const feedback=page.locator(".targetHomeAttentionFeedback");

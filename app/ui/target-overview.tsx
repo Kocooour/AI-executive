@@ -16,6 +16,7 @@ import {refusalBudgetFor} from "../../lib/target-refusal-budget";
 import {subscribePrivateTaskCreate} from "../../lib/target-private-task-create-coordinator";
 import {emitTargetChange,subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {localMyPlanDate,type MyPlanSliceFilter} from "../../lib/target-staging-my-plan-client";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
 import {
   c2AddDays,c2SevenDayGroups,fetchC2Day,fetchC2HomeSummary,
   type C2DayPage,type C2Summary,type C2Task,type C2Failure,
@@ -70,7 +71,7 @@ function Row({task,language,view,openable,quick,group,planningRead,calendar}:{ta
         :<strong>{task.title}</strong>}
       <Why task={task} language={language}/>
     </div>
-    {quick&&<TaskQuickWhen quick={quick} task={task} planningRead={planningRead} calendar={calendar}/>}
+    {quick&&<TaskQuickWhen quick={quick} task={task} group={group} planningRead={planningRead} calendar={calendar}/>}
   </li>;
 }
 function TargetOverviewRead({kind,language,generation,onRefusal,openable,planningRead=false,calendarFeed}:{
@@ -89,32 +90,47 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
   const baseKey=[generation,kind,filter,today].join(":");
   const viewKey=baseKey+":"+refresh;
   const [state,setState]=useState<ViewState>({status:"loading"});
+  const stateRef=useRef(state);stateRef.current=state;
+  const [undoDiscarded,setUndoDiscarded]=useState(false);
   const [moreBusy,setMoreBusy]=useState(false);
+  const errorMessage=useRef<HTMLParagraphElement|null>(null);
   const readAbort=useRef<AbortController|null>(null);
   const moreAbort=useRef<AbortController|null>(null);
   const reloadNow=useCallback(()=>setRefresh(n=>n+1),[]);
   // #532 fail closed: an error state (read failure, hide, sign-out, stale page) also drops every pending
   // command, lingering row and toast title of the quick controller in the same render.
   const conceal=quick?.conceal;
-  const fail=useCallback((next:ViewState)=>{conceal?.();setState(next);},[conceal]);
+  const hasUndo=quick?.hasUndo;
+  const fail=useCallback((next:ViewState)=>{
+    setUndoDiscarded(previous=>previous||Boolean(hasUndo?.()));
+    conceal?.();setState(next);
+  },[conceal,hasUndo]);
   const verifyAbsent=quick?.verifyAbsent;
   // #532: a routine re-read waits while a quick write or a When popover is open (it would unmount the
   // rows and drop the popover); it runs once they settle. Privacy hide/sign-out below never waits.
   const deferReload=quick?.deferReload;
   const reload=useCallback(()=>{if(deferReload?.(reloadNow))return;reloadNow();},[deferReload,reloadNow]);
+  useEffect(()=>{
+    // Only when focus was lost with the rows (body): a passive failure (tick, wake, hide) must never
+    // pull focus out of an unrelated control such as an editor or the capture field.
+    const active=document.activeElement;
+    if((privacyHidden||state.status==="error")&&(!active||active===document.body))
+      errorMessage.current?.focus({preventScroll:true});
+  },[privacyHidden,state.status]);
   const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,today),[calendarFeed,today]);
   // A session poll is also an ACL witness: membership revocation does not
   // necessarily rotate the authenticated actor generation.
   // The ACL witness tick is never deferred (not even by an open When popover): rows stay mounted
   // during the re-read, a revoked task leaves the list (closing its popover) when the read answers.
-  useTargetTick(reloadNow);
+  // Sticky until a read lands: a routine reload that restarts the tick's read inherits it.
+  const aclRead=useRef(false);
+  useTargetTick(useCallback(()=>{aclRead.current=true;reloadNow();},[reloadNow]));
   // This overview owns its request controllers instead of a feature session.
   // Cancel them and remove titles on hide/offline/pagehide; wake only after
   // the runtime has freshly verified the authenticated session.
   const {markHidden}=useTargetWake({
     hide(reason){
       readAbort.current?.abort();moreAbort.current?.abort();
-      quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
       fail({status:"error",key:viewKey,
@@ -127,7 +143,6 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     },
     signedOut(){
       readAbort.current?.abort();moreAbort.current?.abort();
-      quick?.conceal();
       setPrivacyHidden(true);
       setMoreBusy(false);
       fail({status:"error",key:viewKey,reason:"signed-out"});
@@ -158,17 +173,23 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     const controller=new AbortController();
     readAbort.current?.abort();moreAbort.current?.abort();
     readAbort.current=controller;
+    const startedAt=Date.now();
+    const acl=aclRead.current;
     // #532: a plain refresh of the SAME view (actor generation, kind, scope, date) keeps the rows on
     // screen while it re-reads (UX: loading keeps context; D1 lingering rows stay). Any other change,
     // privacy hide, sign-out or a failed read still replaces them at once.
+    const sameView=stateRef.current.status==="ready"&&stateRef.current.base===baseKey;
     setState(previous=>previous.status==="ready"&&previous.base===baseKey?previous:{status:"loading",key:viewKey});
     setMoreBusy(false);
-    const future=fetchC2Day({window:"upcoming",evaluationDate:today,
-      throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal});
+    const read=<T extends {ok:true}|{ok:false;reason:string}>(request:()=>Promise<T>)=>sameView
+      ?readWithTransientRetry(request,{alive:()=>!controller.signal.aborted&&document.visibilityState!=="hidden"&&navigator.onLine})
+      :request();
+    const future=read(()=>fetchC2Day({window:"upcoming",evaluationDate:today,
+      throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal}));
     const all=kind==="home"
-      ?Promise.all([future,fetchC2Day({window:"today",evaluationDate:today,
-        throughDate:null,areaFilter:filter,limit:5,signal:controller.signal}),
-        fetchC2HomeSummary(summaryScope,controller.signal)])
+      ?Promise.all([future,read(()=>fetchC2Day({window:"today",evaluationDate:today,
+        throughDate:null,areaFilter:filter,limit:5,signal:controller.signal})),
+        read(()=>fetchC2HomeSummary(summaryScope,controller.signal))])
       :Promise.all([future]);
     void all.then(results=>{
       if(controller.signal.aborted)return;
@@ -185,9 +206,15 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       if((current&&!current.ok)||(totals&&!totals.ok)){
         fail({status:"error",key:viewKey,reason:"invalid-response"});return;
       }
+      // #534B: a ROUTINE same-view re-read that answers while a When popover is open (or a quick write
+      // runs) is not applied: it could move the row into another group and unmount its open popover.
+      // It is read again once they settle. The ACL witness tick is never held back (owner decision).
+      if(sameView&&!acl&&!aclRead.current&&deferReload?.(reloadNow))return;
+      if(acl)aclRead.current=false;
       // Lingering/held rows the fresh authorized read no longer contains are re-verified (fail closed).
       verifyAbsent?.(new Set([...(upcoming.value as C2DayPage).tasks,
-        ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)));
+        ...(current&&current.ok?(current.value as C2DayPage).tasks:[])].map(task=>task.taskId)),startedAt);
+      setUndoDiscarded(false);
       setState({status:"ready",key:viewKey,future:upcoming.value as C2DayPage,
         today:current&&current.ok?current.value as C2DayPage:null,
         summary:totals&&totals.ok?totals.value as C2Summary:null,base:baseKey});
@@ -231,10 +258,12 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       retry:"Retry",more:"Load more tasks",moreBusy:"Loading…"});
   const revalidating=state.status==="ready"&&state.key!==viewKey&&state.base===baseKey;
   if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey&&!revalidating))return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
-  if(privacyHidden||state.status==="error")return <div data-testid="target-overview-error" role="status">
-    <p>{message.error}</p><TargetDataStatus failure={state.status==="error"&&state.reason==="signed-out"?"signed-out":"unavailable"}
+  if(privacyHidden||state.status==="error")return <div className="targetOverviewError" data-testid="target-overview-error">
+    <p ref={errorMessage} tabIndex={-1}>{message.error} {undoDiscarded&&(language==="cs"
+      ?"Zpět už není k dispozici; po obnovení zkontrolujte stav úkolu."
+      :"Undo is no longer available; check the task after reloading.")}</p>
+    <TargetDataStatus failure={state.status==="error"&&state.reason==="signed-out"?"signed-out":"unavailable"}
       language={language} onAction={reload}/>
-    <button type="button" onClick={reload}>{message.retry}</button>
   </div>;
   // Lingering completed rows (D1) are merged per group, so a group that just lost its last task stays.
   const groups=c2SevenDayGroups(state.future.tasks,today)
@@ -319,10 +348,10 @@ export default function TargetOverview({kind,language="cs",taskDetail=false,atte
   // A failed same-generation poll must unmount the reader, abort pending
   // reads and erase cached titles until a successful verification remounts it.
   const gate=targetOverviewGate(runtime,generation,outcome,blocked);
-  if(gate.kind!=="ready")return <div data-testid="target-overview-gate">
+  if(gate.kind!=="ready")return <div className="targetOverviewGate" data-testid="target-overview-gate">
     {gate.kind==="checking"
       ?<p role="status">{language==="cs"?"Ověřuji přístup…":"Checking access…"}</p>
-      :<TargetDataStatus language={language}
+      :<TargetDataStatus language={language} focusError
         failure={gate.kind==="signed_out"||gate.kind==="refused"?"signed-out":"unavailable"}
         onAction={retry}/>}
   </div>;

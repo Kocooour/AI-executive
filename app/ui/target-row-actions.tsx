@@ -44,14 +44,14 @@ export function useRowSwipeOpen(anchor:HTMLElement|null,enabled:boolean,open:()=
 }
 
 export function TargetWhenAction({language,taskId,title,today,whenOn,someday,dueOn,planningRead,calendar,busy=false,
-  onChoose,deadlineStays=false,onHide,testId,label,onOpenChange,onSnooze,snoozeLabel,resolve}:{
+  onChoose,deadlineStays=false,testId,label,onOpenChange,resolve}:{
   language:WhenPopoverLanguage;taskId:string;title:string;today:string;whenOn:string|null;someday:boolean;
   dueOn:string|null;
   /** The ✦ read is gated separately (default off). */
   planningRead:boolean;calendar?:DeferCalendar;busy?:boolean;
-  onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;onHide?:()=>void;testId?:string;
+  onChoose:(choice:WhenChoice)=>void;deadlineStays?:boolean;testId?:string;
   /** Visible text instead of the calendar icon (Home attention "Odložit"). */
-  label?:string;onOpenChange?:(open:boolean)=>void;onSnooze?:()=>void;snoozeLabel?:string;
+  label?:string;onOpenChange?:(open:boolean)=>void;
   /** #532: rows whose DTO carries no When/deadline read the actor's current state (read-only GET) before
    * the popover opens; null keeps it closed (the caller reports why). Without it the props are used. */
   resolve?:(signal:AbortSignal)=>Promise<{whenOn:string|null;someday:boolean;dueOn:string|null}|null>;
@@ -83,7 +83,9 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
   const dueNow=resolve?resolved?.dueOn??null:dueOn;
   useRowSwipeOpen(anchor,true,openIt);
   const openRef=useRef(onOpenChange);openRef.current=onOpenChange;
+  const openState=useRef(open);openState.current=open;
   useEffect(()=>{openRef.current?.(open);},[open]);
+  useEffect(()=>()=>{if(openState.current)openRef.current?.(false);},[]);
 
   // Read the load only while the popover is open: nothing is fetched for closed rows.
   useEffect(()=>{
@@ -107,8 +109,7 @@ export function TargetWhenAction({language,taskId,title,today,whenOn,someday,due
     <TargetWhenPopover open={open} anchor={anchor} onClose={()=>setOpen(false)} language={language}
       title={title} today={today} whenOn={whenNow} someday={somedayNow} dueOn={dueNow}
       suggestion={suggestion} suggestionState={state} busy={busy}
-      deadlineStays={deadlineStays} onHide={onHide} somedayEnabled={planningRead}
-      onSnooze={onSnooze?()=>{setOpen(false);onSnooze();}:undefined} snoozeLabel={snoozeLabel}
+      deadlineStays={deadlineStays} somedayEnabled={planningRead}
       onChoose={choice=>{setOpen(false);onChoose(choice);}}/>
   </>;
 }
@@ -121,18 +122,19 @@ export type UndoToastState={message:string;undoLabel:string;onUndo:()=>void;pers
   /** A persistent toast gets a close control; closing never drops the retry path the owner keeps elsewhere. */
   dismissLabel?:string}|null;
 /** A short, announced toast with a real Undo button (never auto-focuses, auto-hides when idle). */
-export function TargetUndoToast({toast,onDismiss,ms=9000}:{toast:UndoToastState;onDismiss:()=>void;ms?:number}){
+export function TargetUndoToast({toast,onDismiss,onAction,ms=9000,paused=false}:{toast:UndoToastState;
+  onDismiss:()=>void;onAction?:()=>void;ms?:number;paused?:boolean}){
   useEffect(()=>{
-    if(!toast||toast.persist)return;
+    if(!toast||toast.persist||paused)return;
     const t=window.setTimeout(onDismiss,ms);
     return()=>window.clearTimeout(t);
-  },[toast,onDismiss,ms]);
+  },[toast,onDismiss,ms,paused]);
   if(!toast)return null;
   return <div className="targetUndoToast" role="status" aria-live="polite" data-testid="target-undo-toast" aria-busy={toast.busy||undefined}>
     <span data-testid="target-undo-toast-message">{toast.message}</span>
     <div className="targetUndoToastActions">
       <button type="button" data-testid="target-undo-toast-undo" aria-disabled={toast.busy||undefined}
-        onClick={()=>{if(!toast.busy)toast.onUndo();}}>{toast.undoLabel}</button>
+        onClick={()=>{if(!toast.busy)(onAction??toast.onUndo)();}}>{toast.undoLabel}</button>
       {toast.dismissLabel&&<button type="button" data-testid="target-undo-toast-close" onClick={onDismiss}>{toast.dismissLabel}</button>}
     </div>
   </div>;

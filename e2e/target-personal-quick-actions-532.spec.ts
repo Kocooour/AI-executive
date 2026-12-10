@@ -5,9 +5,11 @@
 import {test,expect} from "./fixtures";
 import type {Locator,Page,TestInfo} from "@playwright/test";
 import {DatabaseSync} from "node:sqlite";
+import {realpathSync} from "node:fs";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
-import {clickWhenDay,localDay,openWhen} from "./target-when-helpers";
+import {clickWhenDay,localDay,openWhen,removeWhen as removeWhenOf} from "./target-when-helpers";
+import {ensureSpecArea,closeSpecArea} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -16,17 +18,20 @@ test.use({deviceScaleFactor:3});
 type Store={directory:string;ownerUserId:string;restoreGeneration:string;seed:{areaId:string;
   revokeProjects:Record<string,{areaId:string;adminId:string;projectId:string;projectTitle:string}>}};
 const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as Store|null;
+const specArea="area:e2e:spec:quick-actions-532";
 const withDb=<T>(fn:(db:DatabaseSync)=>T):T=>{
-  if(!store)throw Error("real synthetic store required");
+  if(!store||!process.env.LUMI_E2E_RUN_DIR||store.ownerUserId!=="e2e-owner"||
+    realpathSync(store.directory)!==path.join(realpathSync(process.env.LUMI_E2E_RUN_DIR),"target-store"))
+    throw Error("isolated synthetic store required");
   const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
   try{return fn(db);}finally{db.close();}
 };
-const PREFIX="0-q-"; // sorts before the pre-seeded paginated rows
-const id=(raw:string)=>PREFIX+raw;
+let testPrefix="";
+const id=(raw:string)=>testPrefix+raw;
 const task=(raw:string,title:string,due:string|null=null,plan:string|null=null,projectId:string|null=null)=>withDb(db=>{
   if(projectId)db.prepare("INSERT INTO tasks(id,project_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),projectId,title,due);
-  else db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),store!.seed.areaId,title,due);
+  else db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES (?,?,?,?)").run(id(raw),specArea,title,due);
   if(plan)db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id(raw),plan);
 });
 const one=(sql:string,...a:string[])=>withDb(db=>db.prepare(sql).get(...a) as Record<string,unknown>|undefined);
@@ -36,10 +41,20 @@ const someday=(raw:string)=>one("SELECT 1 AS x FROM personal_task_someday WHERE 
 const due=(raw:string)=>one("SELECT due_on AS d FROM tasks WHERE id=?",id(raw))?.d??null;
 const stamp=()=>Math.random().toString(36).slice(2,8);
 
-// Home shows at most five rows per window: earlier scenarios of this file must not crowd it.
-test.beforeEach(()=>{
-  if(!store)return;
-  withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id LIKE ? AND status='open'").run(PREFIX+"%"));
+test.beforeAll(()=>{
+  withDb(()=>ensureSpecArea(store!,specArea,"Spec #532"));
+});
+test.afterAll(()=>{if(store)withDb(()=>closeSpecArea(store,specArea));});
+
+// Every test owns only its own rows.
+test.beforeEach(({},info)=>{
+  const name=info.title.match(/^Q\d+[a-z]?/i)?.[0].toLowerCase()??"case";
+  testPrefix=`0-q-${name}-${stamp()}-`;
+});
+test.afterEach(()=>{
+  if(!store||!testPrefix)return;
+  withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=COALESCE(completed_at_ms,1),assignee_user_id=NULL WHERE substr(id,1,?)=?")
+    .run(testPrefix.length,testPrefix));
 });
 
 function writes(page:Page){
@@ -156,6 +171,8 @@ for(const width of [390,1280]){
     expect(due("q1a:"+t)).toBeNull();
     // after the linger the completed rows leave the list
     await expect(rowOf(lists,b)).toHaveCount(0,{timeout:20_000});
+    expect(await lists.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
   });
 
   test(`Q2 Home attention card: one-tap square with Undo; Odložit stays at ${width}px`,async({page})=>{
@@ -194,6 +211,26 @@ for(const width of [390,1280]){
     await expect.poll(()=>plan("q2o:"+t),{timeout:30_000}).toBe(localDay(2));
     expect(net.count(STATUS)).toBe(2);
     expect(status("q2o:"+t)).toBe("open");
+  });
+
+  test(`#534B deadline attention dialog screenshot at ${width}px`,async({page},testInfo)=>{
+    test.setTimeout(120_000);
+    const t=stamp(),title="Termín pozornost "+t;
+    const raw="deadline:"+t;
+    task(raw,title,localDay(-1));
+    await home(page,width);
+    const card=page.getByTestId("target-home-attention-item").filter({hasText:title});
+    await expect(card).toBeVisible();
+    await card.getByRole("button",{name:"Odložit: "+title}).click();
+    const pop=page.getByTestId("target-when-popover");
+    await expect(pop).toBeVisible();
+    await expect(pop.getByRole("button",{name:/Skrýt/i})).toHaveCount(0);
+    await testInfo.attach(`deadline-dialog-${width}.png`,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
+    await clickWhenDay(pop,localDay(1));
+    await page.getByTestId("target-when-overdue-confirm").click();
+    await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(1));
+    await expect(pop).toHaveCount(0);
+    await expect(card.getByRole("button",{name:"Skrýt",exact:true})).toBeVisible();
   });
 
   test(`Q3 Upcoming: square + Undo, When popover with two actions, Esc, deadline step, Someday and Remove When at ${width}px`,async({page})=>{
@@ -249,6 +286,8 @@ for(const width of [390,1280]){
     await clickWhenDay(p,localDay(7));
     await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
     await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit"}).click();
+    await expect(page.getByTestId("target-when-overdue")).toHaveCount(0);
+    await expect(p).toBeVisible(); // cancel closes only the confirmation, not the When dialog
     expect(net.count(WHEN)).toBe(2);
     await clickWhenDay(p,localDay(7));
     await page.getByTestId("target-when-overdue-confirm").click();
@@ -258,9 +297,12 @@ for(const width of [390,1280]){
     // Remove When (offered because a day exists); the row stays by its deadline
     p=await openWhen(page,rowOf(list,b),b);
     await p.getByTestId("target-when-remove").click();
+    await expect(p).toHaveCount(0); // selecting Remove closes the old dialog
     await expect.poll(()=>plan("q3b:"+t)).toBeNull();
     expect(net.count(WHEN)).toBe(4);
-    await expect(rowOf(list,b)).toBeVisible({timeout:20_000});
+    // the re-read moves the row to its deadline day; only then is its When window reopened (a window opened on
+    // the old row stays open while that re-read is held back, see the #534B regression test below)
+    await expect(list.locator('[data-target-day="'+deadline+'"]').locator("li").filter({hasText:b})).toBeVisible({timeout:20_000});
     // Someday is independent of the deadline and leaves Upcoming; Undo brings the task back
     p=await openWhen(page,rowOf(list,b),b);
     await expect(p.getByTestId("target-when-remove")).toHaveCount(0); // neither When nor Someday now
@@ -279,7 +321,7 @@ for(const width of [390,1280]){
   test(`Q4 project detail tasks: square + Undo, completed shows a check, When from the resolved state, viewer has no controls and the server refuses at ${width}px`,async({page})=>{
     test.setTimeout(180_000);
     const t=stamp()+width,pid="q4p:"+t,a="Q4 úkol A "+t,b="Q4 úkol B "+t,done="Q4 hotový "+t,deadline=localDay(2);
-    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4 projekt "+t));
+    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4 projekt "+t));
     task("q4a:"+t,a,null,null,pid);task("q4b:"+t,b,deadline,localDay(1),pid);task("q4d:"+t,done,null,null,pid);
     withDb(db=>db.prepare("UPDATE tasks SET status='completed',completed_at_ms=1 WHERE id=?").run(id("q4d:"+t)));
     const net=writes(page);
@@ -355,7 +397,7 @@ for(const width of [390,1280]){
 test("Q4b project detail: a failed When read never completes the task (the Undo could not restore its day)",async({page})=>{
   test.setTimeout(120_000);
   const t=stamp(),pid="q4bp:"+t,title="Q4b den "+t,raw="q4bt:"+t;
-  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4b projekt "+t));
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4b projekt "+t));
   task(raw,title,null,localDay(1),pid);
   const net=writes(page);
   let failRead=true;
@@ -382,7 +424,7 @@ test("Q4b project detail: a failed When read never completes the task (the Undo 
 test("Q4c project detail: a held uncertain completion keeps its exact retry after the re-read and a closed toast",async({page})=>{
   test.setTimeout(150_000);
   const t=stamp(),pid="q4cp:"+t,title="Q4c nejisté "+t,raw="q4ct:"+t;
-  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q4c projekt "+t));
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q4c projekt "+t));
   task(raw,title,null,null,pid);
   const net=writes(page);
   let lose=true;
@@ -496,16 +538,302 @@ test("Q9 a privacy hide during a delayed PATCH never restores a title, toast or 
 
 const lost=(body='{"error":"unavailable"}')=>({status:503,headers:{"content-type":"application/json","cache-control":"no-store"},body});
 
+test("#534B a stale Upcoming refresh after Undo keeps rows and retries once",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),first="Obnova po Zpět "+t,second="Kdy po obnově "+t;
+  const a="stale-a:"+t,b="stale-b:"+t;
+  task(a,first,null,localDay(2));task(b,second,null,localDay(2));
+  let armed=false,staleCount=0,retryCount=0;
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()==="PATCH"&&route.request().postDataJSON().status==="open"){
+      const response=await route.fetch();armed=true;return route.fulfill({response});
+    }
+    return route.fallback();
+  });
+  await page.route("**/api/target-staging/task-temporal/my-plan-day?*",async route=>{
+    if(armed&&staleCount===0){staleCount++;return route.fulfill({status:409,
+      headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"read_stale_reload"}'});}
+    if(staleCount)retryCount++;
+    return route.fallback();
+  });
+  const list=await upcoming(page,1280);
+  await square(list,first).click();
+  await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+  await expect.poll(()=>staleCount,{timeout:30_000}).toBe(1);
+  await expect(list).toBeVisible();
+  await expect(rowOf(list,second)).toBeVisible();
+  await expect.poll(()=>retryCount,{timeout:30_000}).toBeGreaterThanOrEqual(1);
+  await expect(rowOf(list,second).getByRole("button",{name:"Naplánovat: "+second,exact:true})).toBeAttached();
+  await expect(page.getByTestId("target-overview-error")).toHaveCount(0);
+});
+
+test("#534B a slow post-write re-read keeps the completed check focused past the linger; Undo restores the row at once",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),done="Pomalá obnova "+t,next="Zůstává "+t,back="Vrácený "+t;
+  task("slow-a:"+t,done,null,localDay(2));task("slow-b:"+t,next,null,localDay(2));task("slow-c:"+t,back,null,localDay(2));
+  const day="/api/target-staging/task-temporal/my-plan-day";
+  let hold=false,held=0,release=()=>{};
+  await page.route("**"+day+"?*",async route=>{
+    if(hold){held++;await new Promise<void>(resolve=>{const previous=release;release=()=>{previous();resolve();};});}
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    // Every re-read after the commit stays pending longer than the 8 s linger (a slow, loaded server).
+    hold=true;
+    await square(list,done).focus();
+    await page.keyboard.press("Space");
+    await expect.poll(()=>status("slow-a:"+t),{timeout:30_000}).toBe("completed");
+    const check=list.getByRole("img",{name:"Dokončeno: "+done});
+    await expect(check).toBeFocused({timeout:20_000});
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0);
+    await page.waitForTimeout(9_500);
+    // no fresh read yet: still the completed check (never an open square again), focus kept
+    await expect(check).toBeFocused();
+    await expect(square(list,done)).toHaveCount(0);
+    hold=false;release();
+    await expect(rowOf(list,done)).toHaveCount(0,{timeout:20_000});
+    // the row left after the fresh read: focus moved to a remaining row of the list, not to <body>
+    expect(await list.evaluate(el=>el.contains(document.activeElement))).toBe(true);
+    // Undo after the re-read already dropped the row: the open row is back before the next read lands
+    const dropped=page.waitForResponse(r=>new URL(r.url()).pathname===day&&r.status()===200);
+    await square(list,back).click();
+    await expect.poll(()=>status("slow-c:"+t),{timeout:30_000}).toBe("completed");
+    await dropped;
+    await expect(list.getByRole("img",{name:"Dokončeno: "+back})).toBeVisible();
+    hold=true;held=0;
+    await page.getByTestId("target-undo-toast").getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status("slow-c:"+t),{timeout:30_000}).toBe("open");
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0);
+    await expect(square(list,back)).toBeVisible({timeout:2_000});
+    hold=false;release();
+    await expect(square(list,back)).toBeVisible({timeout:20_000});
+  }finally{hold=false;release();}
+});
+
+test("#534B a re-read that answers while a When window is open never closes it (the row would move groups)",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Okno zůstává "+t,raw="keep-open:"+t,deadline=localDay(5);
+  task(raw,title,deadline,localDay(7));
+  const day="/api/target-staging/task-temporal/my-plan-day";
+  let hold=false,held=0,release=()=>{};
+  await page.route("**"+day+"?*",async route=>{
+    if(hold){held++;await new Promise<void>(resolve=>{const previous=release;release=()=>{previous();resolve();};});}
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    hold=true;
+    await removeWhenOf(page,list,title);
+    await expect.poll(()=>plan(raw),{timeout:30_000}).toBeNull();
+    await expect.poll(()=>held,{timeout:20_000}).toBeGreaterThan(0); // the post-write re-read is pending
+    // the window is opened on the row as still shown (day +7); then the re-read answers
+    const p=await openWhen(page,rowOf(list,title),title);
+    const answered=page.waitForResponse(r=>new URL(r.url()).pathname===day&&r.status()===200);
+    hold=false;release();
+    await answered;
+    await page.waitForTimeout(1_000);
+    await expect(p).toBeVisible();
+    await p.getByTestId("target-when-someday").click();
+    await expect.poll(()=>someday(raw),{timeout:30_000}).toBe(true);
+    await expect(p).toHaveCount(0);
+    // the held-back read runs once the window closed: the Someday task leaves Upcoming
+    await expect(rowOf(list,title)).toHaveCount(0,{timeout:20_000});
+  }finally{hold=false;release();}
+});
+
+test("#534B Undo overtakes several pending post-write list refreshes and waits at most for the one read in flight",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Rychlé Zpět "+t,raw="fast-undo:"+t;
+  task(raw,title,null,localDay(0));task("fast-undo-2:"+t,"Rychlé Zpět soused "+t,null,localDay(1));
+  // Slow list refreshes (1.5 s each, as on a loaded server); status reads and writes are untouched.
+  const lists=/\/api\/target-staging\/(task-temporal\/my-plan-day|home\/summary|attention)\?/;
+  let armed=false,tapAt=0,patchAnsweredAt=0,queuedAtTap=0;
+  const refreshStarts:number[]=[];let undoReadsDoneAt=0;
+  await page.route(lists,async route=>{
+    if(!armed)return route.fallback();
+    // a refresh that reaches the network after the tap but before the Undo PATCH answered was already
+    // queued at the tap (the Undo's own refresh starts only after its PATCH answered)
+    if(tapAt&&!patchAnsweredAt)queuedAtTap++;
+    if(tapAt)refreshStarts.push(Date.now());
+    await new Promise(resolve=>setTimeout(resolve,1_500));
+    await route.fallback();
+  });
+  // the three requests the Undo needs (receipt, fresh preflight, PATCH): their own server time
+  const own=new Map<import("@playwright/test").Request,number>();let serverMs=0;
+  const undoPath=(r:import("@playwright/test").Request)=>/\/task-temporal\/status(\/receipt)?$/.test(new URL(r.url()).pathname);
+  page.on("request",r=>{if(tapAt&&!patchAnsweredAt&&undoPath(r))own.set(r,Date.now());
+    // the Undo's reads (receipt POST, preflight GET) are done when its PATCH is sent
+    if(tapAt&&!undoReadsDoneAt&&undoPath(r)&&r.method()==="PATCH")undoReadsDoneAt=Date.now();});
+  page.on("response",r=>{if(own.has(r.request())&&r.request().method()==="PATCH"&&!patchAnsweredAt)patchAnsweredAt=Date.now();});
+  page.on("requestfinished",r=>{const s=own.get(r);if(s!==undefined)serverMs+=Date.now()-s;});
+  const home1280=await home(page,1280);
+  armed=true;
+  await square(home1280,title).click();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("Úkol dokončen: "+title+".");
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("completed");
+  // the post-write refreshes wait in the single read slot queue (test-build witness: two counts only)
+  const queue=()=>page.evaluate(()=>(window as unknown as {__lumiE2EReadQueue:{active:number;waiting:number}}).__lumiE2EReadQueue);
+  await expect.poll(async()=>{const q=await queue();return q.active+q.waiting;},{timeout:10_000}).toBeGreaterThanOrEqual(4);
+  const pending=await queue();
+  const undoResponse=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/target-staging/task-temporal/status"&&
+    r.request().method()==="PATCH"&&r.request().postDataJSON()?.status==="open");
+  tapAt=Date.now();
+  await toast.getByRole("button",{name:"Zpět"}).click();
+  const response=await undoResponse;
+  const elapsed=Date.now()-tapAt;
+  expect(response.status()).toBe(200);
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("open");
+  const waited=elapsed-serverMs; // time the Undo spent queued behind other reads or in the client
+  test.info().annotations.push({type:"undo-ms",description:`tap->PATCH ${elapsed} ms; own server time ${serverMs} ms; waited ${waited} ms; queue at tap ${JSON.stringify(pending)}; list refreshes still queued at tap ${queuedAtTap}`});
+  console.log("#534B undo tap -> PATCH response ms:",elapsed,"own server ms:",serverMs,"waited ms:",waited,
+    "queue at tap:",JSON.stringify(pending),"list refreshes queued at tap:",queuedAtTap);
+  // several refreshes were really pending at the tap: in the read queue, and list reads that only reached
+  // the network after the tap (none was dropped to make room)
+  expect(pending.active+pending.waiting).toBeGreaterThanOrEqual(4);
+  // Ordering (deterministic, load-independent): no queued list refresh reached the network between the
+  // tap and the moment the Undo had its receipt and preflight done (its PATCH was sent): the Undo's
+  // reads overtook every queued refresh and kept the single read slot together.
+  expect(undoReadsDoneAt).toBeGreaterThan(0);
+  expect(refreshStarts.filter(at=>at<undoReadsDoneAt),"no queued refresh ran before the Undo's reads").toEqual([]);
+  // and the queued refreshes were not dropped: they still reach the network after the Undo
+  await expect.poll(()=>refreshStarts.length,{timeout:30_000}).toBeGreaterThanOrEqual(1);
+  // The absolute times (tap -> PATCH, waited) depend on machine load and are annotated, not asserted;
+  // the 2 s target holds only while the Undo's own requests stay below it, see docs/ROADMAP.md #534B.
+});
+
+test("#534B a stale attention re-read after a list completion is retried: the check, its focus and Undo stay",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),title="Pozornost 409 "+t,raw="att-stale:"+t;
+  task(raw,title,null,localDay(-1)); // a passed When: the task is also an attention card
+  let armed=false,stale=0,after=0;
+  await page.route(/\/api\/target-staging\/attention\?/,async route=>{
+    if(armed&&stale===0){stale++; // the re-read raced the write (read_stale_reload)
+      return route.fulfill({status:409,headers:{"content-type":"application/json","cache-control":"no-store"},
+        body:'{"error":"read_stale_reload"}'});}
+    if(stale)after++;
+    return route.fallback();
+  });
+  const lists=await home(page,390);
+  await expect(page.getByTestId("target-home-attention-item").filter({hasText:title})).toBeVisible();
+  armed=true;
+  await square(lists,title).focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("completed");
+  await expect.poll(()=>stale,{timeout:20_000}).toBe(1);
+  await expect.poll(()=>after,{timeout:20_000}).toBeGreaterThanOrEqual(1); // one bounded retry
+  await expect(page.getByText("Upozornění nelze bezpečně načíst.")).toHaveCount(0);
+  await expect(lists.getByRole("img",{name:"Dokončeno: "+title})).toBeFocused();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText("Úkol dokončen: "+title+".");
+  await toast.getByRole("button",{name:"Zpět"}).click();
+  await expect.poll(()=>status(raw),{timeout:30_000}).toBe("open");
+});
+
+test("#534B Undo requested during another write is queued and restores the correct task",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),first="Zpět čeká "+t,second="Souběžný zápis "+t;
+  const a="busy-a:"+t,b="busy-b:"+t;
+  task(a,first,null,localDay(2));task(b,second,null,localDay(2));
+  let release!:()=>void,started!:()=>void;
+  const blocked=new Promise<void>(resolve=>{release=resolve;});
+  const arrived=new Promise<void>(resolve=>{started=resolve;});
+  await page.route("**/api/target-staging/task-temporal/status",async route=>{
+    if(route.request().method()==="PATCH"&&route.request().postDataJSON().taskId===id(b)){
+      started();await blocked;
+    }
+    await route.fallback();
+  });
+  try{
+    const list=await upcoming(page,1280);
+    await square(list,first).click();
+    const toast=page.getByTestId("target-undo-toast");
+    await expect(toast).toContainText(first);
+    await square(list,second).click();
+    await arrived;
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect(toast).toContainText("čeká");
+    release();
+    await expect.poll(()=>status(a),{timeout:30_000}).toBe("open");
+    await expect.poll(()=>status(b),{timeout:30_000}).toBe("completed");
+    // B's confirmed completion keeps its own Undo: the late reopen of A never replaces it.
+    await page.waitForTimeout(1500);
+    await expect(toast).toContainText(second);
+    await expect(toast.getByRole("button",{name:"Zpět"})).toBeVisible();
+    await toast.getByRole("button",{name:"Zpět"}).click();
+    await expect.poll(()=>status(b),{timeout:30_000}).toBe("open");
+  }finally{release();}
+});
+
+test("#534B the project panel toast keeps its whole box and a reachable Undo in a full project",async({page})=>{
+  test.setTimeout(150_000);
+  const t=stamp(),pid="fullp:"+t;
+  withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Plný projekt "+t));
+  const titles=Array.from({length:14},(_,i)=>"Plný úkol "+t+" "+String(i).padStart(2,"0"));
+  titles.forEach((title,i)=>task("full:"+t+":"+String(i).padStart(2,"0"),title,null,null,pid));
+  for(const width of [1280,390]){
+    const detail=await projectDetail(page,width,pid);
+    const title=titles[width===1280?0:1];
+    await square(detail,title).click();
+    const toast=detail.getByTestId("target-undo-toast");
+    await expect(toast).toContainText(title,{timeout:30_000});
+    const box=await toast.evaluate(el=>({h:el.getBoundingClientRect().height,need:el.scrollHeight}));
+    expect(box.h,"the toast is not squeezed below its content").toBeGreaterThanOrEqual(box.need-1);
+    const undo=toast.getByRole("button",{name:"Zpět"});
+    const hit=await undo.evaluate(el=>{const r=el.getBoundingClientRect();
+      const top=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return Boolean(top&&el.contains(top));});
+    expect(hit,"Undo is hit-testable without scrolling").toBe(true);
+    await undo.click();
+    await expect(toast).toContainText("znovu otevřen",{timeout:30_000});
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("#534B a passive overview read failure never pulls focus out of an unrelated control",async({page})=>{
+  test.setTimeout(180_000);
+  const t=stamp(),title="Fokus jinde "+t;
+  task("focus-away:"+t,title,null,localDay(2));
+  const list=await upcoming(page,1280);
+  await expect(list).toContainText(title);
+  // an unrelated control outside the overview (focusing the search field would switch the view)
+  const search=page.getByRole("button",{name:"Nadcházející"}).first();
+  await search.focus();
+  await expect(search).toBeFocused();
+  await page.route("**/api/target-staging/task-temporal/my-plan-day?*",route=>route.fulfill({status:503,
+    headers:{"content-type":"application/json","cache-control":"no-store"},body:'{"error":"unavailable"}'}));
+  // the next passive re-read (the 60 s ACL tick, no user action) fails for good
+  await expect(page.getByTestId("target-overview-error")).toHaveCount(1,{timeout:100_000});
+  await expect(search,"focus stays where the user was").toBeFocused();
+  await page.unroute("**/api/target-staging/task-temporal/my-plan-day?*");
+});
+
+test("#534B Undo toast survives an open When dialog for more than nine seconds",async({page})=>{
+  test.setTimeout(120_000);
+  const t=stamp(),first="Pauza toastu "+t,second="Otevřené Kdy "+t;
+  task("pause-a:"+t,first,null,localDay(2));task("pause-b:"+t,second,null,localDay(2));
+  const list=await upcoming(page,390);
+  await square(list,first).click();
+  const toast=page.getByTestId("target-undo-toast");
+  await expect(toast).toContainText(first);
+  await openWhen(page,rowOf(list,second),second);
+  await page.waitForTimeout(10_000);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
+  await expect(toast).toBeVisible();
+  await expect(toast).toContainText(first);
+});
+
 test("Q10 a revoked shared membership on the ACL tick removes the row even while its When popover is open",async({page})=>{
   test.setTimeout(180_000);
   const t=stamp(),title="Q10 sdílený "+t,raw="q10:"+t;
   const shared=store!.seed.revokeProjects["1280"];
+  try{
   withDb(db=>{
     db.prepare("UPDATE area_members SET role='editor' WHERE area_id=? AND user_id=?").run(shared.areaId,store!.ownerUserId);
     db.prepare("INSERT INTO tasks(id,area_id,title,assignee_user_id) VALUES (?,?,?,?)").run(id(raw),shared.areaId,title,store!.ownerUserId);
     db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store!.ownerUserId,id(raw),localDay(2));
   });
-  try{
     await page.setViewportSize({width:1280,height:844});
     await page.goto("/?view=Upcoming&scope=shared");
     const list=page.getByTestId("target-upcoming");
@@ -534,6 +862,7 @@ test("Q10b a held uncertain completion of a task whose membership is then revoke
   test.setTimeout(180_000);
   const t=stamp(),title="Q10b držený "+t,raw="q10b:"+t;
   const shared=store!.seed.revokeProjects["1280"];
+  try{
   withDb(db=>{
     db.prepare("UPDATE area_members SET role='editor' WHERE area_id=? AND user_id=?").run(shared.areaId,store!.ownerUserId);
     db.prepare("INSERT INTO tasks(id,area_id,title,assignee_user_id) VALUES (?,?,?,?)").run(id(raw),shared.areaId,title,store!.ownerUserId);
@@ -547,7 +876,6 @@ test("Q10b a held uncertain completion of a task whose membership is then revoke
   await page.route("**/api/target-staging/task-temporal/status/receipt",async route=>{
     if(!lose)return route.fallback();await route.fulfill(lost());
   });
-  try{
     await page.setViewportSize({width:1280,height:844});
     await page.goto("/?view=Upcoming&scope=shared");
     const list=page.getByTestId("target-upcoming");
@@ -660,8 +988,8 @@ test("Q12 a held uncertain When offers only its exact retry: no popover, no new 
   });
   const list=await upcoming(page,1280);
   const pop=await openWhen(page,rowOf(list,title),title);
-  await clickWhenDay(pop,localDay(3));
-  await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(3)); // committed, the browser cannot know
+  await clickWhenDay(pop,localDay(10));
+  await expect.poll(()=>plan(raw),{timeout:30_000}).toBe(localDay(10)); // outside the seven-day list
   const toast=page.getByTestId("target-undo-toast");
   await expect(toast).toContainText("není jistý");
   await toast.getByRole("button",{name:"Zavřít"}).click();
@@ -678,8 +1006,8 @@ test("Q12 a held uncertain When offers only its exact retry: no popover, no new 
   const sent=net.bodies(WHEN);
   expect(sent).toHaveLength(2);
   expect(sent[1].commandId).toBe(sent[0].commandId);
-  expect(sent[1].whenOn).toBe(localDay(3));
-  await expect(row.getByRole("button",{name:"Naplánovat: "+title,exact:true})).toBeAttached({timeout:30_000});
+  expect(sent[1]).toEqual(sent[0]);
+  expect(sent[1].whenOn).toBe(localDay(10));
 });
 
 test(`Q5 uncertain completion and Undo are honest: retries re-send the SAME command, never the opposite`,async({page})=>{
@@ -782,7 +1110,7 @@ for(const width of [390,1280]){
       const t=stamp()+width+theme,today="Q7 dnes "+theme+" "+t,att="Q7 pozornost "+theme+" "+t,up="Q7 příště "+theme+" "+t;
       const pid="q7p:"+t,child="Q7 v projektu "+theme+" "+t;
       task("q7t:"+t,today,null,localDay(0));task("q7a:"+t,att,localDay(-1));task("q7u:"+t,up,localDay(6),localDay(3));
-      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q7 projekt "+t));
+      withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q7 projekt "+t));
       task("q7c:"+t,child,null,null,pid);
       await page.addInitScript(({mode,origin})=>{if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);},
         {mode:theme,origin:new URL(baseURL!).origin});
@@ -824,6 +1152,15 @@ for(const width of [390,1280]){
       await measure("project task square",dsq.locator(".targetQuickSquareShape"),3,"border");
       await keyboardFocus(page,dsq);
       await measure("project task square focus contour",dsq,3,"focus");
+      await dsq.click();
+      const projectToast=detail.getByTestId("target-undo-toast");
+      await expect(projectToast).toBeVisible();
+      const panelBox=await detail.boundingBox(),toastBox=await projectToast.boundingBox();
+      expect(panelBox).not.toBeNull();expect(toastBox).not.toBeNull();
+      expect(toastBox!.x).toBeGreaterThanOrEqual(panelBox!.x-1);
+      expect(toastBox!.y).toBeGreaterThanOrEqual(panelBox!.y-1);
+      expect(toastBox!.x+toastBox!.width).toBeLessThanOrEqual(panelBox!.x+panelBox!.width+1);
+      expect(toastBox!.y+toastBox!.height).toBeLessThanOrEqual(panelBox!.y+panelBox!.height+1);
       await persistV2Evidence(testInfo,"quick-project-"+theme+"-"+width,{body:await page.screenshot({animations:"disabled"}),contentType:"image/png"});
     });
   }
@@ -836,7 +1173,7 @@ test.describe("phone without hover (mobile emulation)",()=>{
     const t=stamp(),title="Q6b tlačítko "+t,pid="q6bp:"+t,ptitle="Q6b projektový "+t;
     task("q6b:"+t,title,null,localDay(0));
     const later="Q6b nadcházející "+t;task("q6bu:"+t,later,null,localDay(2));
-    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,store!.seed.areaId,"Q6b projekt "+t));
+    withDb(db=>db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(pid,specArea,"Q6b projekt "+t));
     task("q6bp:"+t,ptitle,null,null,pid);
     expect(await page.evaluate(()=>matchMedia("(hover:none)").matches)).toBe(true);
     const opacity=(el:Locator)=>el.evaluate(node=>getComputedStyle(node).opacity);

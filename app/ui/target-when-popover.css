@@ -61,6 +61,18 @@ li:hover .targetWhenTrigger,li:focus-within .targetWhenTrigger,.targetWhenTrigge
 .targetUndoToast button[aria-disabled=true]{opacity:.6;cursor:progress}
 /* Phone: the bottom nav and the capture FAB (82px + 52px) sit below; the toast stays above both. */
 @media (max-width:700px){.targetUndoToast{bottom:calc(146px + env(safe-area-inset-bottom))}}
+/* A project's toast is a child of its inspector. Keep its entire box inside that panel at desktop
+ * widths, while its sticky position remains reachable when the panel itself scrolls. */
+.targetDetail .targetUndoToast{position:sticky;left:auto;bottom:0;transform:none;width:100%;max-width:100%;
+  justify-self:stretch;max-height:min(40vh,320px);overflow:auto;
+  /* A grid item with overflow:auto would otherwise shrink to 0 in a full panel (many tasks): never
+   * smaller than its own content, so its message and Undo stay whole and reachable. */
+  min-height:min-content;flex-shrink:0}
+@media (max-width:700px){
+  .targetDetail .targetUndoToast{max-height:min(32vh,200px)}
+  .targetDetail .targetUndoToast>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+    line-clamp:3;overflow:hidden}
+}
 
 /* Completed state (task = square): muted fill with a check; the row lingers briefly beside the Undo toast. */
 .stagingMyPlanSquare.stagingMyPlanDone{display:grid;place-items:center;width:20px;height:20px;font-size:14px;line-height:1;
