@@ -262,10 +262,10 @@ test("child error, timeout, output limit and nonzero exit log distinct sanitized
     assert.deepEqual(timeChildren[0].kills, ["SIGKILL"]);
   } finally { console.error = original; }
   assert.deepEqual(logged, [
-    "[target-staging] stage=read_child reason=child_error error_code=none",
-    "[target-staging] stage=read_child reason=output_limit error_code=none",
-    "[target-staging] stage=read_child reason=nonzero_exit error_code=none",
-    "[target-staging] stage=read_child reason=timeout error_code=none",
+    "[target-staging] stage=read_child reason=child_error error_code=none exit_code=0 signal=none child_code=none",
+    "[target-staging] stage=read_child reason=output_limit error_code=none exit_code=none signal=none child_code=none",
+    "[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=2 signal=none child_code=none",
+    "[target-staging] stage=read_child reason=timeout error_code=none exit_code=none signal=none child_code=none",
   ]);
 });
 

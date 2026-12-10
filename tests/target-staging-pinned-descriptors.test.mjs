@@ -8,6 +8,23 @@ import { DatabaseSync } from "node:sqlite";
 import { hasNewPinnedReadDescriptor } from "../lib/target-staging-pinned-write.ts";
 import { logStagingFailure } from "../lib/target-staging-failure-log.ts";
 
+test("child diagnostics contain only allowlisted codes and bounded metadata", () => {
+  const lines = [];
+  const original = console.error;
+  console.error = line => lines.push(line);
+  try {
+    logStagingFailure("read_child", "nonzero_exit", undefined, {
+      code: 7, signal: "SIGTERM", stderr: "SQLITE_BUSY private title user-123 /secret " + "x".repeat(5000),
+    });
+    logStagingFailure("read_child", "nonzero_exit", undefined, {
+      code: null, signal: "private-user", stderr: "Error: private title\nSQLITE_BUSY",
+    });
+  } finally { console.error = original; }
+  assert.match(lines[0], /exit_code=7 signal=SIGTERM child_code=SQLITE_BUSY/);
+  assert.match(lines[1], /exit_code=none signal=none child_code=none/);
+  assert.ok(lines.every(line => line.length < 256 && !/private|user-123|secret/.test(line)));
+});
+
 test("read-only SQLite inode proof accepts an unrelated fd number reused by SQLite", () => {
   const pinned = { dev: 7, ino: 321 };
   const before = new Map([[12, { dev: 1, ino: 123 }], [13, pinned]]);
