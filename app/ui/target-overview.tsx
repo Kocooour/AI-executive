@@ -181,8 +181,13 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     const sameView=stateRef.current.status==="ready"&&stateRef.current.base===baseKey;
     setState(previous=>previous.status==="ready"&&previous.base===baseKey?previous:{status:"loading",key:viewKey});
     setMoreBusy(false);
+    let retryBudget=kind==="home"?1:Infinity;
     const read=<T extends {ok:true}|{ok:false;reason:string}>(request:()=>Promise<T>)=>sameView
-      ?readWithTransientRetry(request,{alive:()=>!controller.signal.aborted&&document.visibilityState!=="hidden"&&navigator.onLine})
+      ?readWithTransientRetry(request,{
+        alive:()=>!controller.signal.aborted&&document.visibilityState!=="hidden"&&navigator.onLine,
+        reserveRetry:()=>{if(retryBudget<=0)return false;retryBudget--;return true;},
+        retryOffline:true,
+      })
       :request();
     const future=read(()=>fetchC2Day({window:"upcoming",evaluationDate:today,
       throughDate:end,areaFilter:filter,limit:kind==="home"?5:100,signal:controller.signal}));

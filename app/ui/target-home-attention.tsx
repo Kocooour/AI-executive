@@ -20,6 +20,7 @@ import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
 import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-staging-my-plan-when-undo";
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import {tomorrowMorning,validSnoozeTime} from "../../lib/target-attention-snooze-time";
 import type {WhenChoice} from "./target-when-popover";
 import "./target-home-attention.css";
 
@@ -31,9 +32,6 @@ function localMinute(ms:number):string{
   const d=new Date(ms),pad=(n:number)=>String(n).padStart(2,"0");
   return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+
     "T"+pad(d.getHours())+":"+pad(d.getMinutes());
-}
-function tomorrowMorning():number{
-  const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();
 }
 const labels={
   cs:{heading:"Vyžaduje pozornost",why:"Proč?",snooze:"Odložit",dismiss:"Skrýt",
@@ -101,6 +99,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const focusPending=useRef(false);
   const refreshPending=useRef(false);
   const pickerRef=useRef<string|null>(null);
+  const aclRead=useRef(false);
   const displayed=useRef({state,expanded});
   displayed.current={state,expanded};
   // A refresh counter is not a loading-state transition. Keep the verified
@@ -144,12 +143,14 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     }
     reload();
   },[reload]);
-  useTargetTick(revalidate);
+  const aclTick=useCallback(()=>{aclRead.current=true;reload();},[reload]);
+  useTargetTick(aclTick);
   useEffect(()=>subscribeTargetChange(revalidate),[revalidate]);
   useEffect(()=>{
     if(hidden)return;
     if(document.visibilityState==="hidden"||!navigator.onLine){markHidden();conceal();return;}
-    if(actionRef.current||pickerRef.current!==null){refreshPending.current=true;return;}
+    const acl=aclRead.current;
+    if(!acl&&(actionRef.current||pickerRef.current!==null)){refreshPending.current=true;return;}
     const controller=new AbortController();
     readRef.current=controller;
     const before=displayed.current;
@@ -201,6 +202,13 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       if(controller.signal.aborted)return;
       if(result.status!=="ok"){fail(result.status==="unauthorized");return;}
       const page=result.page,active=document.activeElement;
+      if(acl){
+        aclRead.current=false;
+        if(pickerRef.current!==null&&!page.items.some(item=>item.attentionKey===pickerRef.current)){
+          if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
+          whenPopoverKey.current=null;pickerRef.current=null;setPicker(null);setCustom("");
+        }
+      }
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       setState({kind:"ready",page});
       setUndo(old=>old&&old.witness.expectedHideEpoch!==page.attentionEpoch?null:old);
@@ -255,7 +263,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   }
   async function hide(item:AttentionItem,action:"snooze"|"dismiss",until:number|null){
     if(state.kind!=="ready")return;
-    if(action==="snooze"&&(until===null||!Number.isFinite(until)||until<=Date.now()||until>Date.now()+30*DAY)){
+    if(action==="snooze"&&!validSnoozeTime(until,Date.now())){
       setNotice(t.invalid);return;
     }
     const controller=start();if(!controller)return;
@@ -392,8 +400,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
                 onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}
             <button type="button" disabled={busy} onClick={()=>void hide(item,"dismiss",null)}>{t.dismiss}</button>
           </div>}
+          {/* Without When writes this is the only snooze UI. Keep it until the owner decides otherwise. */}
           {picker===item.attentionKey&&!(whenWrite&&whenPopoverKey.current===item.attentionKey)&&<div className="targetHomeAttentionActions">
-            <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning())}>{t.tomorrow}</button>
+            <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning(Date.now()))}>{t.tomorrow}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+DAY)}>{t.day}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+7*DAY)}>{t.week}</button>
             <label>{t.custom}<input type="datetime-local" value={custom} disabled={busy}

@@ -94,6 +94,13 @@ const row=(page:Page,title:string)=>items(page).filter({hasText:title});
 const isPath=(url:string,p:string)=>new URL(url).pathname===p;
 const session="/api/target-staging/session";
 const dayRoute="/api/target-staging/task-temporal/my-plan-day";
+// Proposal for the coordinator: use two synthetic identities and a genuinely
+// shared, assigned task. Open its When popover, revoke membership through the
+// other identity, trigger the verified 60-second tick, and assert that both
+// the card and popover disappear after the authorized attention response.
+// Also assert that a routine refresh while the popover is open is deferred
+// and is performed after closing it. No mocked ACL or attention response.
+test.fixme("ACL tick removes an inaccessible attention card and its open popover",async()=>{});
 async function poll(page:Page){
   const verified=page.waitForResponse(r=>isPath(r.url(),session)&&r.status()===200);
   const overview=page.waitForResponse(r=>isPath(r.url(),dayRoute)&&r.status()===200);

@@ -433,8 +433,16 @@ export async function fetchAttentionPage(
     response=received;
   }catch{return {status:signal?.aborted?"aborted":"unavailable"};}
   if(signal?.aborted){discard(response);return {status:"aborted"};}
+  if(response.status===409){
+    try{
+      if(!jsonResponse(response)){discard(response);return {status:"invalid_response"};}
+      const body=await boundedJson(response,MAX_SMALL_BYTES,signal);
+      return {status:body!==null&&typeof body==="object"&&!Array.isArray(body)&&(body as Record<string,unknown>).error==="read_stale_reload"?"stale":"invalid_response"};
+    }catch{return {status:signal?.aborted?"aborted":"invalid_response"};}
+  }
   if(response.status!==200){
     discard(response);
+    if(response.status!==401&&response.status!==403&&response.status!==404&&response.status!==503)return {status:"invalid"};
     const reason=refusal(response.status,"stale");
     return {status:reason as Exclude<typeof reason,"conflict">};
   }

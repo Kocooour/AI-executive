@@ -172,8 +172,14 @@ async function getJson(url:string,signal?:AbortSignal,
   if(response.status===401||response.status===403){
     discardC2Body(response);return {ok:false,reason:"signed-out"};
   }
-  if(response.status===409){discardC2Body(response);return {ok:false,reason:"stale"};}
-  if(!response.ok){discardC2Body(response);return {ok:false,reason:"unavailable"};}
+  if(response.status===409){
+    try{
+      if(!c2NoStore(response.headers.get("cache-control"))||!c2JsonType(response.headers.get("content-type"))){discardC2Body(response);return {ok:false,reason:"invalid-response"};}
+      const body=await readC2BoundedJson(response,signal);
+      return {ok:false,reason:isRecord(body)&&body.error==="read_stale_reload"?"stale":"invalid-response"};
+    }catch{return {ok:false,reason:signal?.aborted?"aborted":"invalid-response"};}
+  }
+  if(!response.ok){discardC2Body(response);return {ok:false,reason:response.status===503?"unavailable":"invalid-response"};}
   if(response.redirected||!c2NoStore(response.headers.get("cache-control"))||
     !c2JsonType(response.headers.get("content-type"))){
     discardC2Body(response);return {ok:false,reason:"invalid-response"};

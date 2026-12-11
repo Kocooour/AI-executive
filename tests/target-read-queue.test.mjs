@@ -7,6 +7,14 @@ import {queuedTargetFetch,targetReadQueueState} from "../lib/target-read-queue.t
 const read=file=>readFileSync(path.join(import.meta.dirname,"..",file),"utf8");
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 
+test("a routine read inside an idle urgent chain does not deadlock",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const q=queuedTargetFetch(async()=>new Response("ok"));
+  const response=await withUrgentReadChain(()=>q("/routine"));
+  assert.equal(response.status,200);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
 function slowFetch(){
   let running=0,peak=0;
   const releases=[];
@@ -256,7 +264,7 @@ test("C-3a: aborted Inbox transport and cancelled chooser wake cannot starve a r
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
 
-test("an Undo chain keeps the slot between its receipt and preflight; queued list refreshes wait, one child at a time",async()=>{
+test("an idle Undo chain allows a routine read while preserving urgent priority",async()=>{
   const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
   const f=slowFetch(),q=queuedTargetFetch(f.impl);
   const first=q("/routine-0");
@@ -275,15 +283,18 @@ test("an Undo chain keeps the slot between its receipt and preflight; queued lis
   f.release();
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(f.order.length,3,"exactly one read admitted after the receipt");
-  assert.match(f.order[2],/\/status\?taskId=t1$/,"the preflight, not a queued list refresh");
+  assert.equal(f.order[2],"/routine-1");
   assert.deepEqual(targetReadQueueState(),{active:1,waiting:4});
+  f.release();
+  await tick();
+  assert.match(f.order[3],/\/status\?taskId=t1$/);
   f.release();
   await chain;
   await tick();
-  assert.equal(f.order[3],"/routine-1","the chain ended: routine reads continue in FIFO order");
-  for(let index=0;index<4;index++){f.release();await tick();}
+  assert.equal(f.order[4],"/routine-2");
+  for(let index=0;index<3;index++){f.release();await tick();}
   await Promise.all([first,...routine]);
-  assert.deepEqual(f.order.slice(3),["/routine-1","/routine-2","/routine-3","/routine-4"]);
+  assert.deepEqual(f.order.slice(4),["/routine-2","/routine-3","/routine-4"]);
   assert.equal(f.peak(),1,"the chain never starts a second child");
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
