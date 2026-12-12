@@ -194,9 +194,13 @@ test('two processes racing the same project CAS commit at most one change', {tim
    writeFileSync(go,'go');
    await waitForWorkerMarkers(results, workers, true);
    const outcome=results.map(file=>JSON.parse(readFileSync(file,'utf8')));
-   assert.equal(outcome.filter(result=>result.ok).length,1,JSON.stringify(outcome));
+   // Report only our content-free structured diagnostics; never include Node
+   // warnings, paths or arbitrary child stderr in CI output.
+   const diagnostics=workers.map(worker=>worker.capturedStderr.split(/\r?\n/)
+     .filter(line=>/^\[target-staging\] stage=[a-z_]+ reason=[a-z_]+ error_code=(?:none|SQLITE_BUSY|SQLITE_LOCKED|EACCES|ENOENT|EMFILE|ENFILE|EPERM|ENOSPC)$/.test(line)));
+   assert.equal(outcome.filter(result=>result.ok).length,1,JSON.stringify({outcome,diagnostics}));
    assert.deepEqual(outcome.filter(result=>!result.ok),[{ok:false,reason:'stale_revision'}],
-     JSON.stringify({outcome,diagnostics:workers.map(worker=>worker.capturedStderr)}));
+     JSON.stringify({outcome,diagnostics}));
    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM project_title_audit WHERE project_id=?").get(projectId).n,1);
    assert.ok(['After 0','After 1'].includes(db.prepare("SELECT title FROM projects WHERE id=?").get(projectId).title),
      'the only persisted title is the winner of the one CAS commit');
