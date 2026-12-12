@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {readFileSync} from "node:fs";
 import {tomorrowMorning,validSnoozeTime,SNOOZE_MAX_MS} from "../lib/target-attention-snooze-time.ts";
-import {deferAttentionReadForInteraction} from "../lib/target-attention-read-interaction.ts";
+import {createAttentionSnapshotFence,deferAttentionReadForInteraction} from "../lib/target-attention-read-interaction.ts";
 
 test("tomorrow preset follows the device calendar across a clock change",()=>{
   const original=process.env.TZ;
@@ -15,7 +15,10 @@ test("tomorrow preset follows the device calendar across a clock change",()=>{
 
 test("ACL tick bypasses picker deferral and closes a removed card's picker",()=>{
   const source=readFileSync(new URL("../app/ui/target-home-attention.tsx",import.meta.url),"utf8");
-  assert.match(source,/const aclTick=useCallback\(\(\)=>\{aclRead\.current=true;reload\(\);\}/);
+  assert.match(source,/const aclTick=useCallback\(\(\)=>\{aclRead\.current=true;reload\(true\);\}/);
+  assert.match(source,/if\(!forceAcl&&aclRead\.current&&readRef\.current\)\{refreshPending\.current=true;return;\}/);
+  assert.match(source,/snapshotFence\.current\.invalidate\(\);\s*moreRef\.current\?\.abort\(\)/);
+  assert.match(source,/controller\.signal\.aborted\|\|!snapshotFence\.current\.isCurrent\(epoch\)\|\|!live\(\)/);
   assert.match(source,/if\(!acl&&\(actionRef\.current\|\|pickerRef\.current!==null\)\)/);
   assert.match(source,/!page\.items\.some\(item=>item\.attentionKey===pickerRef\.current\)/);
   assert.match(source,/pickerRef\.current=null;setPicker\(null\);setCustom\(""\)/);
@@ -30,6 +33,23 @@ test("interaction aborts routine reads but never an in-flight ACL read",()=>{
     assert.equal(controller.signal.aborted,!acl);
   }
   assert.equal(deferAttentionReadForInteraction(null,true),false);
+});
+
+test("a delayed page cannot replace a newer ACL snapshot or refusal",async()=>{
+  for(const aclResult of ["fresh","error"]){
+    const fence=createAttentionSnapshotFence();
+    let release;
+    const delayed=new Promise(resolve=>{release=resolve;});
+    let displayed="old";
+    const epoch=fence.capture();
+    const more=delayed.then(page=>{if(fence.isCurrent(epoch))displayed=page;});
+    fence.invalidate();
+    displayed=aclResult;
+    release("old-page");
+    await more;
+    assert.equal(displayed,aclResult);
+    assert.equal(fence.isCurrent(fence.capture()),true);
+  }
 });
 
 test("custom time must be in the future and at most 30 days away",()=>{

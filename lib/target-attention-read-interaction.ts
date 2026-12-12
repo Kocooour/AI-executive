@@ -5,3 +5,9 @@ export function deferAttentionReadForInteraction(controller:AbortController|null
   if(!aclRead)controller.abort();
   return true;
 }
+
+/** A page response is usable only while its original snapshot remains current. */
+export function createAttentionSnapshotFence(){
+  let epoch=0;
+  return {invalidate:()=>{epoch++;},capture:()=>epoch,isCurrent:(value:number)=>value===epoch};
+}
