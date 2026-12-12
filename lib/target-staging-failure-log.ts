@@ -5,8 +5,10 @@ export function logStagingFailure(stage: string, reason: string, error?: unknown
     ? (error as { code?: unknown }).code : undefined;
   const code = typeof rawCode === "string" && SAFE_CODES.has(rawCode) ? rawCode : "none";
   // Stages and reasons are compile-time literals, never external input.
-  const firstLine = child?.stderr.split(/\r?\n/, 1)[0] ?? "";
-  const childCode = [...SAFE_CODES].find(candidate => new RegExp(`\\b${candidate}\\b`).test(firstLine)) ?? "none";
+  // Loader warnings may precede the failure. Inspect only the bounded prefix,
+  // and emit solely an allowlisted code, never the surrounding text.
+  const prefix = child?.stderr.slice(0, 2048) ?? "";
+  const childCode = [...SAFE_CODES].find(candidate => new RegExp(`\\b${candidate}\\b`).test(prefix)) ?? "none";
   const exit = child && Number.isInteger(child.code) && child.code! >= 0 && child.code! <= 255 ? String(child.code) : "none";
   const signal = child && ["SIGABRT", "SIGBUS", "SIGFPE", "SIGHUP", "SIGILL", "SIGINT", "SIGKILL", "SIGPIPE", "SIGSEGV", "SIGTERM"].includes(child.signal ?? "") ? child.signal : "none";
   console.error(`[target-staging] stage=${stage} reason=${reason} error_code=${code}${child ? ` exit_code=${exit} signal=${signal} child_code=${childCode}` : ""}`);

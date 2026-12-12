@@ -21,6 +21,7 @@ import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-stag
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
 import {tomorrowMorning,validSnoozeTime} from "../../lib/target-attention-snooze-time";
+import {deferAttentionReadForInteraction} from "../../lib/target-attention-read-interaction";
 import type {WhenChoice} from "./target-when-popover";
 import "./target-home-attention.css";
 
@@ -117,7 +118,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const openPicker=(key:string)=>{
     if(pickerRef.current===key){closePicker();return;}
     pickerRef.current=key;setPicker(key);setCustom("");
-    if(readRef.current){refreshPending.current=true;readRef.current.abort();}
+    if(deferAttentionReadForInteraction(readRef.current,aclRead.current))refreshPending.current=true;
   };
   const live=()=>Boolean(runtime?.known()&&runtime.generation()===generation&&
     document.visibilityState!=="hidden"&&navigator.onLine);
@@ -240,7 +241,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const start=()=>{
     if(actionRef.current||!live()||hidden)return null;
     const controller=new AbortController();
-    if(readRef.current){refreshPending.current=true;readRef.current.abort();}
+    if(deferAttentionReadForInteraction(readRef.current,aclRead.current))refreshPending.current=true;
     actionRef.current=controller;setBusy(true);setNotice("");
     return controller;
   };
