@@ -14,6 +14,7 @@ const config = {
 function fakeChild() {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
   child.kills = [];
   child.kill = signal => {
     child.kills.push(signal);
@@ -26,6 +27,22 @@ function fakeChild() {
   };
   return child;
 }
+
+test("child stderr reports an allowlisted code after a loader warning without private text",async()=>{
+  const logged=[];
+  const original=console.error;
+  console.error=(...args)=>logged.push(args.join(" "));
+  try{
+    let child;
+    const run=createStagingReadRunner(()=>{child=fakeChild();return child;});
+    const result=run(config,"target-staging-detail-child.mjs",[]);
+    child.stderr.write("ExperimentalWarning: loader\nError: SQLITE_BUSY private title user-123 /secret\n");
+    child.emit("close",1,null);
+    assert.equal(await result,null);
+    assert.match(logged[0],/exit_code=1 signal=none child_code=SQLITE_BUSY/);
+    assert.doesNotMatch(logged[0],/private|user-123|secret/);
+  }finally{console.error=original;}
+});
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
