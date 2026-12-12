@@ -20,6 +20,8 @@ import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
 import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-staging-my-plan-when-undo";
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import {tomorrowMorning,validSnoozeTime} from "../../lib/target-attention-snooze-time";
+import {createAttentionSnapshotFence,deferAttentionReadForInteraction} from "../../lib/target-attention-read-interaction";
 import type {WhenChoice} from "./target-when-popover";
 import "./target-home-attention.css";
 
@@ -31,9 +33,6 @@ function localMinute(ms:number):string{
   const d=new Date(ms),pad=(n:number)=>String(n).padStart(2,"0");
   return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+
     "T"+pad(d.getHours())+":"+pad(d.getMinutes());
-}
-function tomorrowMorning():number{
-  const d=new Date();d.setDate(d.getDate()+1);d.setHours(8,0,0,0);return d.getTime();
 }
 const labels={
   cs:{heading:"Vyžaduje pozornost",why:"Proč?",snooze:"Odložit",dismiss:"Skrýt",
@@ -98,14 +97,20 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const focusedBeforeSwap=useRef<Element|null>(null);
   const actionRef=useRef<AbortController|null>(null);
   const readRef=useRef<AbortController|null>(null);
+  const moreRef=useRef<AbortController|null>(null);
+  const snapshotFence=useRef(createAttentionSnapshotFence());
   const focusPending=useRef(false);
   const refreshPending=useRef(false);
   const pickerRef=useRef<string|null>(null);
+  const aclRead=useRef(false);
   const displayed=useRef({state,expanded});
   displayed.current={state,expanded};
   // A refresh counter is not a loading-state transition. Keep the verified
   // snapshot and keyed DOM until the fresh read completes.
-  const reload=useCallback(()=>{
+  const reload=useCallback((forceAcl=false)=>{
+    if(!forceAcl&&aclRead.current&&readRef.current){refreshPending.current=true;return;}
+    snapshotFence.current.invalidate();
+    moreRef.current?.abort();
     readRef.current?.abort();
     setRefresh(n=>n+1);
   },[]);
@@ -118,11 +123,12 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const openPicker=(key:string)=>{
     if(pickerRef.current===key){closePicker();return;}
     pickerRef.current=key;setPicker(key);setCustom("");
-    if(readRef.current){refreshPending.current=true;readRef.current.abort();}
+    if(deferAttentionReadForInteraction(readRef.current,aclRead.current))refreshPending.current=true;
   };
   const live=()=>Boolean(runtime?.known()&&runtime.generation()===generation&&
     document.visibilityState!=="hidden"&&navigator.onLine);
   const conceal=()=>{
+    snapshotFence.current.invalidate();moreRef.current?.abort();moreRef.current=null;
     readRef.current?.abort();actionRef.current?.abort();actionRef.current=null;
     refreshPending.current=false;focusPending.current=false;focusedBeforeSwap.current=null;pickerRef.current=null;
     setHidden(true);setState({kind:"loading"});setUndo(null);setNotice("");
@@ -144,18 +150,22 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     }
     reload();
   },[reload]);
-  useTargetTick(revalidate);
+  const aclTick=useCallback(()=>{aclRead.current=true;reload(true);},[reload]);
+  useTargetTick(aclTick);
   useEffect(()=>subscribeTargetChange(revalidate),[revalidate]);
   useEffect(()=>{
     if(hidden)return;
     if(document.visibilityState==="hidden"||!navigator.onLine){markHidden();conceal();return;}
-    if(actionRef.current||pickerRef.current!==null){refreshPending.current=true;return;}
+    const acl=aclRead.current;
+    if(!acl&&(actionRef.current||pickerRef.current!==null)){refreshPending.current=true;return;}
     const controller=new AbortController();
     readRef.current=controller;
     const before=displayed.current;
     const count=before.expanded&&before.state.kind==="ready"?before.state.page.items.length:HOME_ATTENTION_LIMIT;
     const fail=(unauthorized=false)=>{
       if(controller.signal.aborted)return;
+      if(acl)aclRead.current=false;
+      snapshotFence.current.invalidate();moreRef.current?.abort();
       const active=document.activeElement;
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       pickerRef.current=null;setPicker(null);setCustom("");setExpanded(false);
@@ -200,16 +210,29 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       }
       if(controller.signal.aborted)return;
       if(result.status!=="ok"){fail(result.status==="unauthorized");return;}
+      snapshotFence.current.invalidate();moreRef.current?.abort();
       const page=result.page,active=document.activeElement;
+      if(acl){
+        aclRead.current=false;
+        if(pickerRef.current!==null&&!page.items.some(item=>item.attentionKey===pickerRef.current)){
+          if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
+          whenPopoverKey.current=null;pickerRef.current=null;setPicker(null);setCustom("");
+        }
+      }
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       setState({kind:"ready",page});
       setUndo(old=>old&&old.witness.expectedHideEpoch!==page.attentionEpoch?null:old);
     })().catch(()=>fail()).finally(()=>{
-      if(readRef.current===controller)readRef.current=null;
+      if(readRef.current===controller){
+        readRef.current=null;
+        if(refreshPending.current&&!actionRef.current&&pickerRef.current===null){
+          refreshPending.current=false;reload();
+        }
+      }
     });
     return ()=>{controller.abort();if(readRef.current===controller)readRef.current=null;};
   },[refresh,generation,hidden,markHidden,onRefusal,language]);
-  useEffect(()=>()=>{readRef.current?.abort();actionRef.current?.abort();},[]);
+  useEffect(()=>()=>{snapshotFence.current.invalidate();moreRef.current?.abort();readRef.current?.abort();actionRef.current?.abort();},[]);
   useEffect(()=>{
     if(state.kind==="loading")return;
     const previous=focusedBeforeSwap.current;focusedBeforeSwap.current=null;
@@ -230,9 +253,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     }
   },[state]);
   const start=()=>{
-    if(actionRef.current||!live()||hidden)return null;
+    if(actionRef.current||moreRef.current||!live()||hidden)return null;
     const controller=new AbortController();
-    if(readRef.current){refreshPending.current=true;readRef.current.abort();}
+    if(deferAttentionReadForInteraction(readRef.current,aclRead.current))refreshPending.current=true;
     actionRef.current=controller;setBusy(true);setNotice("");
     return controller;
   };
@@ -242,20 +265,22 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     }
   };
   async function more(){
-    if(state.kind!=="ready")return;
-    const controller=start();if(!controller)return;
+    if(state.kind!=="ready"||actionRef.current||moreRef.current||aclRead.current||!live()||hidden)return;
+    const controller=new AbortController();
+    const epoch=snapshotFence.current.capture();
+    moreRef.current=controller;setBusy(true);setNotice("");
     try{
       const result=await readMoreHomeAttention(state.page,controller.signal);
-      if(controller.signal.aborted||!live())return;
+      if(controller.signal.aborted||!snapshotFence.current.isCurrent(epoch)||!live())return;
       if(result.status==="ok"){setState({kind:"ready",page:result.page});setExpanded(true);}
       else{setUndo(null);{quick?.conceal();setState({kind:"error"});}setExpanded(false);
         if(result.status==="unauthorized")onRefusal();}
-    }catch{if(!controller.signal.aborted){{quick?.conceal();setState({kind:"error"});}setUndo(null);setExpanded(false);}}
-    finally{finish(controller);}
+    }catch{if(!controller.signal.aborted&&snapshotFence.current.isCurrent(epoch)){{quick?.conceal();setState({kind:"error"});}setUndo(null);setExpanded(false);}}
+    finally{if(moreRef.current===controller){moreRef.current=null;setBusy(false);}}
   }
   async function hide(item:AttentionItem,action:"snooze"|"dismiss",until:number|null){
     if(state.kind!=="ready")return;
-    if(action==="snooze"&&(until===null||!Number.isFinite(until)||until<=Date.now()||until>Date.now()+30*DAY)){
+    if(action==="snooze"&&!validSnoozeTime(until,Date.now())){
       setNotice(t.invalid);return;
     }
     const controller=start();if(!controller)return;
@@ -343,7 +368,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const panel=()=>{
   if(state.kind==="loading")return <p role="status">{t.loading}</p>;
   if(state.kind==="error")return <section role="status"><p>{t.error}</p>
-    <button ref={retryRef} type="button" onClick={reload}>{t.retry}</button></section>;
+    <button ref={retryRef} type="button" onClick={()=>reload()}>{t.retry}</button></section>;
   const {page}=state;
   if(page.explanationLanguage!==language||!page.explanations)return <p role="status">{t.loading}</p>;
   const visible=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
@@ -392,8 +417,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
                 onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}
             <button type="button" disabled={busy} onClick={()=>void hide(item,"dismiss",null)}>{t.dismiss}</button>
           </div>}
+          {/* Without When writes this is the only snooze UI. Keep it until the owner decides otherwise. */}
           {picker===item.attentionKey&&!(whenWrite&&whenPopoverKey.current===item.attentionKey)&&<div className="targetHomeAttentionActions">
-            <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning())}>{t.tomorrow}</button>
+            <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning(Date.now()))}>{t.tomorrow}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+DAY)}>{t.day}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+7*DAY)}>{t.week}</button>
             <label>{t.custom}<input type="datetime-local" value={custom} disabled={busy}

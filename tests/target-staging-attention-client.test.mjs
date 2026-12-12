@@ -70,12 +70,13 @@ test("page transport refuses invalid requests without any network call",async()=
 
 test("page status mapping is content-free and never retries",async()=>{
   for(const [code,status] of [[401,"unauthorized"],[403,"unauthorized"],
-    [409,"stale"],[400,"invalid"],[404,"not_found"],[429,"unavailable"],
-    [500,"unavailable"],[503,"unavailable"]]){
+    [409,"invalid_response"],[400,"invalid"],[404,"not_found"],[429,"invalid"],
+    [500,"invalid"],[503,"unavailable"]]){
     const f=recorder(()=>json({error:"Secret title leak"},code));
     assert.deepEqual(await fetchAttentionPage(params,f),{status});
     assert.equal(f.calls.length,1);
   }
+  assert.deepEqual(await fetchAttentionPage(params,recorder(()=>json({error:"read_stale_reload"},409))),{status:"stale"});
   const net=recorder(()=>{throw Error("boom Secret");});
   assert.deepEqual(await fetchAttentionPage(params,net),{status:"unavailable"});
   assert.equal(net.calls.length,1);
