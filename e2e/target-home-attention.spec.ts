@@ -86,7 +86,14 @@ function fixture(width:number){
       expect(db.prepare("UPDATE tasks SET status='completed',completed_at_ms=? WHERE id=? AND status='open'").run(now,prefix+index).changes).toBe(1);
     }finally{db.close();}
   };
-  return {now,setClock,titles,completeConcurrent};
+  const reopenConcurrent=(index:number)=>{
+    const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
+    try{
+      db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
+      expect(db.prepare("UPDATE tasks SET status='open',completed_at_ms=NULL WHERE id=? AND status='completed'").run(prefix+index).changes).toBe(1);
+    }finally{db.close();}
+  };
+  return {now,setClock,titles,completeConcurrent,reopenConcurrent};
 }
 const panel=(page:Page)=>page.getByTestId("target-home-attention");
 const items=(page:Page)=>panel(page).getByTestId("target-home-attention-item");
@@ -113,7 +120,7 @@ for(const width of [390,1280]){
   test("E-1 real Home lifecycle and privacy at "+width,async({page})=>{
     test.skip(mode!=="true","attention enabled run");
     test.setTimeout(180_000);
-    const {now,setClock,titles,completeConcurrent}=fixture(width);
+    const {now,setClock,titles,completeConcurrent,reopenConcurrent}=fixture(width);
     await page.setViewportSize({width,height:844});
     await page.clock.install({time:new Date(now)});
     const firstRead=page.waitForResponse(r=>isPath(r.url(),"/api/target-staging/attention")&&r.status()===200);
@@ -341,18 +348,88 @@ for(const width of [390,1280]){
     await page.reload();
     await expect(panel(page)).toBeVisible();
     await expect(row(page,titles[0])).toHaveCount(0);
-    // Another device completes a task while a When window is open: a verified poll does not
-    // re-read the cards under the window; the removal follows once the window is closed.
+    // (1) A real store change + ordinary in-memory invalidation (not a session
+    // poll). Hold the card and the editor until the one coalesced GET on Esc.
     const otherRow=row(page,titles[2]);
-    const otherPop=await openWhenWindow(page,otherRow);
-    completeConcurrent(5);
-    await poll(page);
-    await expect(otherPop).toBeVisible();
+    let otherPop=await openWhenWindow(page,otherRow);
     await expect(row(page,titles[5])).toBeVisible();
-    const afterClose=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.status()===200);
-    await page.keyboard.press("Escape");
-    await afterClose;
+    let routineReads=0,sessionReads=0;
+    const countRoutine=(request:import("@playwright/test").Request)=>{
+      if(request.method()==="GET"&&isPath(request.url(),attentionPath))routineReads++;
+      if(isPath(request.url(),session))sessionReads++;
+    };
+    page.on("request",countRoutine);
+    try{
+      completeConcurrent(5);
+      // The test-only event enters the real revalidate callback; the
+      // cancelable event is acknowledged by the mounted subscriber.
+      expect(await page.evaluate(()=>window.dispatchEvent(
+        new Event("lumi:e2e:attention-invalidate",{cancelable:true})))).toBe(false);
+      await page.waitForTimeout(1000);
+      await expect(otherPop).toBeVisible();
+      await expect(row(page,titles[5])).toBeVisible();
+      expect(routineReads).toBe(0);
+      expect(sessionReads).toBe(0);
+      const afterClose=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.request().method()==="GET"&&r.status()===200);
+      await page.keyboard.press("Escape");
+      await afterClose;
+      await expect(otherPop).toHaveCount(0);
+      await expect(row(page,titles[5])).toHaveCount(0,{timeout:25_000});
+      await page.waitForTimeout(500);
+      expect(routineReads).toBe(1);
+      expect(sessionReads).toBe(0);
+    }finally{page.off("request",countRoutine);}
+
+    // Reset only the disposable task, so the ACL scenarios each start with
+    // the same real visible candidate and no stale pending editor work.
+    const resetCandidate=async()=>{
+      reopenConcurrent(5);
+      await page.reload();
+      await expect(row(page,titles[5])).toBeVisible({timeout:25_000});
+    };
+    const verifiedAttentionRead=async()=>{
+      let verified=false;
+      const witness=(response:import("@playwright/test").Response)=>{
+        if(isPath(response.url(),session)&&response.status()===200)verified=true;
+      };
+      page.on("response",witness);
+      try{
+        const read=page.waitForResponse(r=>verified&&isPath(r.url(),attentionPath)&&
+          r.request().method()==="GET"&&r.status()===200);
+        await poll(page);
+        await read;
+      }finally{page.off("response",witness);}
+    };
+    // (2) A verified ACL tick must remove the completed card even when
+    // another card's editor is open; preserve that editor and its focus.
+    await resetCandidate();
+    otherPop=await openWhenWindow(page,otherRow);
+    const otherFocus=otherPop.locator('button[data-day][tabindex="0"]');
+    await otherFocus.focus();
+    await expect(otherFocus).toBeFocused();
+    completeConcurrent(5);
+    await verifiedAttentionRead();
     await expect(row(page,titles[5])).toHaveCount(0,{timeout:25_000});
+    await expect(otherPop).toBeVisible();
+    await expect(otherFocus).toBeFocused();
+    const afterAclClose=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.request().method()==="GET"&&r.status()===200);
+    await page.keyboard.press("Escape");
+    await afterAclClose;
+    await expect(otherPop).toHaveCount(0);
+
+    // (3) When the owning card itself disappears, the portal must close
+    // and focus must land in the surviving attention section, not the page.
+    await resetCandidate();
+    const removedPop=await openWhenWindow(page,row(page,titles[5]));
+    const removedFocus=removedPop.locator('button[data-day][tabindex="0"]');
+    await removedFocus.focus();
+    await expect(removedFocus).toBeFocused();
+    completeConcurrent(5);
+    await verifiedAttentionRead();
+    await expect(row(page,titles[5])).toHaveCount(0,{timeout:25_000});
+    await expect(removedPop).toHaveCount(0);
+    await expect(panel(page).locator(":focus")).toHaveCount(1);
+    await expect(page.locator("body:focus")).toHaveCount(0);
     // A real detail mutation emits targetChange and removes the completed candidate without a reload.
     await row(page,titles[1]).getByRole("button",{name:"Otevřít úkol "+titles[1]}).click();
     const detail=page.getByTestId("target-detail");

@@ -158,6 +158,14 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const aclTick=useCallback(()=>{aclRead.current=true;reload(true);},[reload]);
   useTargetTick(aclTick);
   useEffect(()=>subscribeTargetChange(revalidate),[revalidate]);
+  // Test-build-only entry to the same ordinary invalidation path. No IDs,
+  // data, writes, session verification or authorization bypass are exposed.
+  useEffect(()=>{
+    if(process.env.NEXT_PUBLIC_LUMI_E2E_ATTENTION_INVALIDATION!=="1")return;
+    const invalidate=(event:Event)=>{event.preventDefault();revalidate();};
+    window.addEventListener("lumi:e2e:attention-invalidate",invalidate);
+    return ()=>window.removeEventListener("lumi:e2e:attention-invalidate",invalidate);
+  },[revalidate]);
   useEffect(()=>{
     if(hidden)return;
     if(document.visibilityState==="hidden"||!navigator.onLine){markHidden();conceal();return;}
@@ -220,6 +228,11 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
       if(acl){
         aclRead.current=false;
         if(pickerRef.current!==null&&!page.items.some(item=>item.attentionKey===pickerRef.current)){
+          // When is rendered in a portal outside sectionRef. Capture its
+          // focused control before removing the owning row, so the existing
+          // post-swap focus recovery moves to the section, not document.body.
+          if(whenPopoverKey.current===pickerRef.current&&active?.closest('[data-testid="target-when-popover"]'))
+            focusedBeforeSwap.current=active;
           if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
           whenPopoverKey.current=null;pickerRef.current=null;setPicker(null);setCustom("");
         }
