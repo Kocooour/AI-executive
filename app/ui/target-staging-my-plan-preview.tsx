@@ -43,7 +43,7 @@ import {
 } from "../../lib/target-staging-my-plan-undo";
 import {scopeFeedbackDecision} from "../../lib/target-my-plan-scope-feedback";
 import {subscribeTargetChange} from "../../lib/target-data-invalidation";
-import {myPlanCopy,type MyPlanCopy,type MyPlanLanguage} from "../../lib/target-my-plan-copy";
+import {myPlanCopy,myPlanToolbarDate,type MyPlanCopy,type MyPlanLanguage} from "../../lib/target-my-plan-copy";
 import {targetAppFetch} from "../../lib/target-app-fetch";
 
 type StatusAction=
@@ -907,7 +907,7 @@ export function TargetStagingMyPlanPreview({
   }
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
-  const formattedDay=date?shortDay(date,language)+" "+date.slice(0,4):"";
+  const formattedDay=date?myPlanToolbarDate(date,language):"";
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
@@ -928,7 +928,7 @@ export function TargetStagingMyPlanPreview({
       <label>{copy.toolbarDay}
         <span className={embedded?"targetPlanDateEditor":undefined} style={embedded?undefined:{display:"contents"}}>
         {embedded&&<span className="targetPlanDateDisplay" aria-hidden="true">{formattedDay}</span>}
-        <input type="date" lang={language==="cs"?"cs-CZ":"en-GB"} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
+        <input type="date" lang={copy.locale} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
           onChange={event=>{
             const chosen=event.target.value;
             if(!validMyPlanDate(chosen))return;

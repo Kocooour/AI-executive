@@ -3,6 +3,8 @@
  * strings, moved verbatim. Both tables must keep identical key sets (tested).
  * English is calm and short, with no technical ids or status codes, and an
  * uncertain outcome never claims success or failure. */
+import {shortDay} from "./target-when-popover-copy";
+
 export type MyPlanLanguage="cs"|"en";
 
 type Reasons=Record<
@@ -285,3 +287,8 @@ const en:MyPlanCopy={
 };
 
 export const myPlanCopy:Record<MyPlanLanguage,MyPlanCopy>={cs,en};
+
+/** Localized calendar day with year, without changing its ISO date value. */
+export function myPlanToolbarDate(day:string,language:MyPlanLanguage):string{
+  return shortDay(day,language)+" "+day.slice(0,4);
+}

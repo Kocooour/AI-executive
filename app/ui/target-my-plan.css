@@ -97,15 +97,15 @@
   .v2PlanTitleAccent { font-size: 2.625rem; }
 }
 
-/* #542: localized read presentation; native date control remains the editor. */
-.targetPlanDateEditor{position:relative;display:grid;min-width:0}
-.targetPlanDateEditor input{grid-area:1/1;width:100%;height:100%;box-sizing:border-box;font-size:0.9375rem}
-.targetPlanDateDisplay{grid-area:1/1;align-self:center;min-width:0;margin:0.5rem 2.5rem 0.5rem 0.75rem;pointer-events:none;color:var(--text);font-size:0.9375rem;font-weight:400;z-index:1;overflow-wrap:anywhere;line-height:1.4}
-.stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor:not(:focus-within) input{color:transparent}
-.targetPlanDateEditor:not(:focus-within) input::-webkit-datetime-edit{color:transparent}
+/* #542: localized read presentation above the native editor. Keep the native
+   value painted and readable too, including when focused and in forced colors. */
+.targetPlanDateEditor{display:grid;min-width:0;gap:0.25rem}
+.targetPlanDateDisplay{min-width:0;color:var(--text);font-size:0.9375rem;font-weight:400;overflow-wrap:anywhere;line-height:1.4}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{
+  width:100%;box-sizing:border-box;font-size:0.9375rem;color:var(--text);background:var(--surface);
+}
 .targetPlanDateEditor:focus-within .targetPlanDateDisplay{visibility:hidden}
 @media (forced-colors:active){
-  .stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor:not(:focus-within) input{color:FieldText}
-  .targetPlanDateEditor:not(:focus-within) input::-webkit-datetime-edit{color:FieldText}
-  .targetPlanDateDisplay{visibility:hidden}
+  .targetPlanDateDisplay{color:CanvasText}
+  .stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{color:FieldText;background:Field}
 }
