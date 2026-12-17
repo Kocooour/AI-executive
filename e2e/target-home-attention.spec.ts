@@ -90,7 +90,18 @@ function fixture(width:number){
     const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"));
     try{
       db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
-      expect(db.prepare("UPDATE tasks SET status='open',completed_at_ms=NULL WHERE id=? AND status='completed'").run(prefix+index).changes).toBe(1);
+      // Reconstruct the original disposable planned-day candidate, not just
+      // its status. A completed task's personal plan may have been cleared.
+      db.exec("BEGIN IMMEDIATE");
+      try{
+        expect(db.prepare("UPDATE tasks SET status='open',completed_at_ms=NULL WHERE id=? AND status='completed'").run(prefix+index).changes).toBe(1);
+        if(index===5){
+          db.prepare("DELETE FROM personal_task_plans WHERE user_id=? AND task_id=?").run(store.ownerUserId,prefix+index);
+          db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES (?,?,?)").run(store.ownerUserId,prefix+index,day(now-DAY));
+          expect(db.prepare("SELECT when_on FROM personal_task_plans WHERE user_id=? AND task_id=?").get(store.ownerUserId,prefix+index)).toMatchObject({when_on:day(now-DAY)});
+        }
+        db.exec("COMMIT");
+      }catch(error){db.exec("ROLLBACK");throw error;}
     }finally{db.close();}
   };
   return {now,setClock,titles,completeConcurrent,reopenConcurrent};
@@ -385,7 +396,15 @@ for(const width of [390,1280]){
     const resetCandidate=async()=>{
       reopenConcurrent(5);
       await page.reload();
+      await expect(panel(page)).toBeVisible({timeout:25_000});
+      // Reload resets expansion. The planned-day candidate sorts after the
+      // deadlines, so explicitly load its page if the first five are full.
+      const more=panel(page).getByRole("button",{name:"Další upozornění"});
+      if(!(await row(page,titles[5]).isVisible())&&await more.isVisible()){
+        await more.click();
+      }
       await expect(row(page,titles[5])).toBeVisible({timeout:25_000});
+      await expect(row(page,titles[5])).toHaveAttribute("data-rule","planned_date_passed");
     };
     const verifiedAttentionRead=async()=>{
       let verified=false;
