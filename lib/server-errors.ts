@@ -78,6 +78,7 @@ export const serverErrorKeys: Record<string, string> = {
   "Hermes provider failed": "serverError_hermesProviderFailed",
   "Hermes provider returned an empty response": "serverError_hermesProviderReturnedAnEmptyResponse",
   "OpenAI provider returned an empty response": "serverError_openaiProviderReturnedAnEmptyResponse",
+  "Local model returned an empty response": "serverError_localModelReturnedAnEmptyResponse",
   "Meeting Prep agent is unavailable": "serverError_meetingPrepAgentIsUnavailable",
   "Agent cannot be run manually": "serverError_agentCannotBeRunManually",
   "Unknown or non-runnable agent": "serverError_unknownOrNonRunnableAgent",
@@ -394,6 +395,7 @@ export const serverErrorPatterns: Array<{ template: string; pattern: RegExp; key
   { template: "Calendar server returned ${}", pattern: /^Calendar server returned (\d{3})$/, key: "serverError_calendarServerReturnedStatus" },
   { template: "Hermes provider returned ${}", pattern: /^Hermes provider returned (\d{3})$/, key: "serverError_hermesProviderReturnedStatus" },
   { template: "OpenAI provider returned ${}", pattern: /^OpenAI provider returned (\d{3})$/, key: "serverError_openaiProviderReturnedStatus" },
+  { template: "Local model returned ${}", pattern: /^Local model returned (\d{3})$/, key: "serverError_localModelReturnedStatus" },
 ];
 
 // Templated messages for requests the app itself never makes malformed.
