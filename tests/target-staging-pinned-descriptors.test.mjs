@@ -220,6 +220,8 @@ test("child diagnostics expose only first bounded Node code and allowlisted clas
     log("ExperimentalWarning: /private/path\nTypeError [ERR_INVALID_ARG_TYPE]: /private/token=supersecret ERR_SECOND_CODE\n    at /private/stack");
     log("UnknownError: token=supersecret ERR_"+ "A".repeat(61)+"\n  at /private/path");
     log("ě".repeat(1024)+"\nRangeError [ERR_OUT_OF_RANGE]: private token");
+    // A code-shaped token that is not a known Node code is content, never logged.
+    log("Error [ERR_MY_SECRET_TITLE_123]: private");
     for(const name of ["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"])
       log(name+": /private/token=supersecret");
   }finally{console.error=old;}
@@ -227,6 +229,7 @@ test("child diagnostics expose only first bounded Node code and allowlisted clas
   assert.equal(lines[0],base+" node_code=ERR_INVALID_ARG_TYPE error_class=TypeError");
   assert.equal(lines[1],base);
   assert.equal(lines[2],base);
-  assert.deepEqual(lines.slice(3),["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"].map(name=>base+" error_class="+name));
-  assert.ok(lines.every(line=>!(/private|supersecret|stack|token|ERR_SECOND_CODE/.test(line))));
+  assert.equal(lines[3],base+" error_class=Error");
+  assert.deepEqual(lines.slice(4),["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"].map(name=>base+" error_class="+name));
+  assert.ok(lines.every(line=>!(/private|supersecret|stack|token|ERR_SECOND_CODE|SECRET_TITLE/.test(line))));
 });
