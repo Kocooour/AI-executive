@@ -29,14 +29,14 @@
   background: var(--v1-area-work);
 }
 .stagingMyPlanEmbedded .stagingMyPlanArea li+li { border-color: var(--line); }
-.stagingMyPlanEmbedded .stagingMyPlanDay h2 { font-size: 20px; font-weight: 600; }
+.stagingMyPlanEmbedded .stagingMyPlanDay h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
 .stagingMyPlanEmbedded .stagingMyPlanCount {
   background: var(--surface-raised);
   color: var(--muted);
 }
 .stagingMyPlanEmbedded .stagingMyPlanTask { flex: 1 1 0; min-width: 0; }
-.stagingMyPlanEmbedded .stagingMyPlanTask strong { font-size: 17px; font-weight: 650; }
-.stagingMyPlanEmbedded .stagingMyPlanTask small { color: var(--muted); font-size: 14px; }
+.stagingMyPlanEmbedded .stagingMyPlanTask strong { font-size: 1.0625rem; font-weight: 600; }
+.stagingMyPlanEmbedded .stagingMyPlanTask small { color: var(--muted); font-size: 0.875rem; }
 .stagingMyPlanPreview.stagingMyPlanEmbedded button.stagingMyPlanOpen {
   display: flex; align-items: center; padding: 0; min-height: 44px;
   color: var(--text); background: transparent; border: 0; text-align: left;
@@ -68,7 +68,7 @@
 .stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanWarning {
   color: var(--warning); border-color: var(--v1-attention-orange); background: var(--surface-raised);
 }
-.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 32px; font-weight: 600; }
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 2rem; font-weight: 600; }
 /* The legacy star is decorative, not a deadline or status indicator. Keep
    its shape, but inherit the approved title ink in both themes. */
 .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { color: currentColor; }
@@ -76,7 +76,7 @@
 .v2PlanTitleAccent {
   margin: 4px 0 0;
   font-family: var(--font-accent);
-  font-size: 26px;
+  font-size: 1.625rem;
   font-weight: 400;
   line-height: 1.25;
   color: var(--text);
@@ -93,6 +93,6 @@
 }
 
 @media (min-width: 1024px) {
-  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 48px; }
-  .v2PlanTitleAccent { font-size: 42px; }
+  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 3rem; }
+  .v2PlanTitleAccent { font-size: 2.625rem; }
 }
