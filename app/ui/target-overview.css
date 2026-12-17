@@ -35,5 +35,5 @@
 .targetOverviewWhy summary:focus-visible,
 .targetOverviewRowBody button:focus-visible { outline-color: var(--focus-ring); }
 
-.targetOverviewDay>h3{letter-spacing:normal;text-transform:none}
-.targetOverviewRowBody>strong,.targetOverviewRowBody .stagingMyPlanOpen{font-weight:600}
+.appShell .targetOverviewDay>h3{letter-spacing:normal;text-transform:none}
+.targetOverviewRowBody strong,.targetOverviewRowBody .stagingMyPlanOpen{font-weight:600}

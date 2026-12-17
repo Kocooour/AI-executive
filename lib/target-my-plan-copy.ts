@@ -253,7 +253,7 @@ const en:MyPlanCopy={
   completedReloadButton:"Reload plan (Undo stays)",
   whenReadFailed:"Your personal plan is confirmed, but loading the plan failed. Undo will be available once your access is checked again.",
   whenReloadButton:"Reload personal plan (Undo stays)",
-  whenUncertainRead:"The plan change could not be confirmed. Refreshing the plan will not repeat the change.",
+  whenUncertainRead:"The plan change is not confirmed. Refreshing the plan will not repeat the change.",
   whenUncertainReadButton:"Check personal plan again (no change)",
   statusUncertainRead:"The result of the earlier change is not confirmed. Refreshing only reads the plan again and never repeats the change.",
   statusUncertainReadButton:"Check plan again (no change)",

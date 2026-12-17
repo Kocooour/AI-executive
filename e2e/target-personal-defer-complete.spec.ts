@@ -882,6 +882,12 @@ for(const width of [390,1280]){
       await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
       await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
       await measure("popover day number",pop.locator('[data-day="'+localDay(4)+'"]'),4.5);
+      const afterDue=pop.locator('[data-day="'+localDay(11)+'"]');
+      await expect(afterDue).toHaveAttribute("aria-label",/po termínu/i);
+      await expect(afterDue).toHaveCSS("border-top-style","solid");
+      await expect(afterDue.locator(".targetWhenGlyphs")).not.toContainText("!");
+      await expect(pop.locator(".targetWhenLegend")).toContainText("Po termínu");
+      await measure("popover day after deadline",afterDue,4.5);
       await measure("popover selected day",pop.locator('[data-selected="true"]'),4.5);
       await measure("popover Lumi day",pop.locator('[data-lumi="true"]'),4.5);
       await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);

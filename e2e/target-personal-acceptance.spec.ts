@@ -214,6 +214,233 @@ for(const width of [390,1280]){
 
     // 1. The signed-in owner opens My Plan; it renders from the server.
     await openMyPlan();
+    const dateEditor=page.locator(".targetPlanDateEditor input[type=date]");
+    const dateDisplay=page.locator(".targetPlanDateDisplay");
+    const dateValue=await dateEditor.inputValue();
+    const [year,month,day]=dateValue.split("-");
+    const localizedDate=new RegExp(`^(po|út|st|čt|pá|so|ne) ${Number(day)}\\. ${Number(month)}\\. ${year}/** R3 personal acceptance: ONE browser journey through the REAL target stack.
+ * Browser -> real Next route handlers -> real isolated target SQLite, every flag of
+ * TARGET_PERSONAL_V1_PROFILE on together (playwright.config.ts creates the store in the run dir).
+ * All task and authorization data reads use the real isolated store.
+ * The C-2 session failure regression alone injects a synthetic 503 for the
+ * session witness; it never substitutes task/summary data or ACL decisions.
+ * Synthetic data, default-off: only LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true runs it. */
+import {test,expect} from "./fixtures";
+import {signIn} from "./helpers";
+import {pickWhenDay,localDay} from "./target-when-helpers";
+import {createHash} from "node:crypto";
+import {DatabaseSync} from "node:sqlite";
+import { request as upstreamRequest } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { readFile } from "node:fs/promises";
+import type {Page,Response,Route} from "@playwright/test";
+import {isTargetReadRequest} from "../lib/target-edit-fetch";
+
+test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
+  "personal acceptance needs the real isolated target store; it is opt-in");
+
+type Seed={areaTitle:string;projects:Record<string,{projectId:string;projectTitle:string;taskId:string;taskTitle:string}>};
+const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as {seed:Seed}|null;
+type Calls={method:string;path:string}[]&{peakReads?:number;postReads?:number;unavailableReads?:number};
+const targetCalls=(page:Page)=>{
+  const calls:Calls=[];
+  calls.peakReads=0;
+  calls.postReads=0;
+  calls.unavailableReads=0;
+  let reads=0;
+  const outstanding=new Set<object>();
+  // A read is exactly what the client queue treats as one (lib/target-edit-fetch.ts): every GET and the POST-shaped
+  // reads (create-preview, create-status, create-recovery, receipt and status checks), each of which can spawn a staging
+  // read child. Only the /session check is excluded: it is answered in-process and never queued (lib/target-app-fetch.ts).
+  const isRead=(method:string,pathname:string)=>
+    pathname!=="/api/target-staging/session"&&isTargetReadRequest(pathname,{method});
+  const target=(url:string)=>new URL(url).pathname.startsWith("/api/target-staging/");
+  page.on("request",request=>{
+    if(!target(request.url()))return;
+    const {pathname}=new URL(request.url());
+    calls.push({method:request.method(),path:pathname});
+    if(isRead(request.method(),pathname)){
+      outstanding.add(request);
+      reads++;calls.peakReads=Math.max(calls.peakReads!,reads);
+      if(request.method()!=="GET")calls.postReads!++;
+    }
+  });
+  // Fetch resolves on response headers and then releases the shared read-queue
+  // slot. requestfinished waits for the BODY consumer and overcounts active
+  // server readers while the next queued request is already in progress.
+  const done=(request:object)=>{
+    if(outstanding.delete(request))reads--;
+  };
+  page.on("response",response=>{
+    const request=response.request();
+    if(outstanding.has(request)&&response.status()===503)calls.unavailableReads!++;
+    done(request);
+  });
+  page.on("requestfailed",done);
+  return calls;
+};
+const count=(calls:Calls,method:string,pathname:RegExp)=>
+  calls.filter(call=>call.method===method&&pathname.test(call.path)).length;
+const isPost=(path:string)=>(response:{url():string;request():{method():string}})=>
+  response.request().method()==="POST"&&new URL(response.url()).pathname===path;
+// The id the server confirmed for a create: the command carries the client-generated id, and the 201 body echoes
+// it. Chromium may already have dropped the body once the dialog closes, so the echo is compared when readable.
+const createdId=async(response:Response,key:"taskId"|"noteId")=>{
+  const sent=(response.request().postDataJSON() as Record<string,string>)[key];
+  expect(sent).toMatch(/^[0-9a-f-]{36}$/);
+  const echoed=await response.json().then((body:Record<string,unknown>)=>body[key],()=>undefined);
+  if(echoed!==undefined)expect(echoed).toBe(sent);
+  return sent;
+};
+// Everything a page could keep on the client: web storage, cookies readable by script and the VALUES of every
+// IndexedDB object store (bounded), not just database names.
+const clientState=(page:Page)=>page.evaluate(async()=>{
+  const dump:unknown[]=[Object.entries(localStorage),Object.entries(sessionStorage),document.cookie];
+  for(const info of await indexedDB.databases()){
+    if(!info.name)continue;
+    const db=await new Promise<IDBDatabase>((resolve,reject)=>{
+      const request=indexedDB.open(info.name as string);
+      request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+    });
+    for(const name of Array.from(db.objectStoreNames)){
+      const rows=await new Promise<unknown[]>((resolve,reject)=>{
+        const request=db.transaction(name,"readonly").objectStore(name).getAll(undefined,500);
+        request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
+      });
+      dump.push([info.name,name,rows]);
+    }
+    db.close();
+  }
+  return JSON.stringify(dump).slice(0,4_000_000);
+});
+
+// #501: ONE synthetic, connected E2E from operator purge to the *real*
+// server boot and authenticated browser in both responsive layouts. The
+// preflight is executed by playwright.config.ts BEFORE its webServer starts,
+// inside the SAME throwaway legacy data directory that Next subsequently uses.
+// The target personal-v1 SQLite store remains separate and untouched.
+test("#501: dry-run, purge, real restart, login/settings, protected rows, second zero at 390/1280",async({page})=>{
+  test.setTimeout(150_000);
+  const runDir=process.env.LUMI_E2E_RUN_DIR;
+  if(!runDir||!store)throw new Error("Requires the isolated #501 preflight and target store");
+  const witness=JSON.parse(readFileSync(path.join(runDir,"archive-purge-preflight.json"),"utf8")) as {
+    databasePath:string;protectedTables:string[];protectedBefore:Record<string,string>;
+    firstBefore:Record<string,number>;afterApply:Record<string,number>;
+    afterStartup:Record<string,number>;secondBefore:Record<string,number>;
+    secondAfter:Record<string,number>;
+  };
+  expect(witness.firstBefore.entities).toBeGreaterThan(0);
+  for(const counts of [witness.afterApply,witness.afterStartup,witness.secondBefore,witness.secondAfter])
+    expect(Object.values(counts).every(value=>value===0)).toBe(true);
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:844});
+    // Authenticate afresh after purge; a pre-existing owner fixture cookie
+    // would test only session reuse, not the actual login UI.
+    await page.context().clearCookies();
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    await expect(page.locator('.authCard input[type="password"]')).toBeVisible();
+    await signIn(page);
+    await expect(page.getByTestId("target-my-plan")).toBeVisible();
+    await page.goto("/?view=LegacyInbox&scope=personal");
+    await expect(page.getByTestId("target-my-plan")).toBeVisible();
+    await expect(page).toHaveURL(/view=MyPlanPreview/);
+    await expect(page.locator('[data-nav-archive="true"]')).toHaveCount(0);
+    // Live connected Gmail is a current Inbox tab, never an old Archive view.
+    await page.goto("/?view=Inbox&scope=personal");
+    await expect(page.getByTestId("target-inbox-mail-tabs")).toBeVisible();
+    await expect(page.getByTestId("target-inbox")).toBeVisible();
+    await page.locator('[data-testid="target-inbox-mail-tabs"] [data-inbox-tab="mail"]').click();
+    await expect(page.locator(".mailReader")).toBeVisible();
+    // The server must authorize the retained *live* account even though its
+    // old workspace entity is gone. Rendering only an empty tab is not enough.
+    const mail=await page.request.get("/api/mail/gmail?workspaceId=personal");
+    expect(mail.status()).toBe(200);
+    const accountList=await mail.json() as {accounts:Array<{email:string}>};
+    expect(accountList.accounts.some(a=>a.email==="test@example.invalid")).toBe(true);
+    // Calendar (primary nav) and iCloud/ICS settings resolve the same workspace.
+    const calendar=await page.request.get("/api/calendar?workspaceId=personal");
+    expect(calendar.status(),"calendar API works after the purge").toBe(200);
+    await expect(page.locator('[data-nav-archive="true"]')).toHaveCount(0);
+    if(width===390){
+      await expect(page.locator(".mobileNav [data-nav-tab]")).toHaveCount(4);
+      await page.locator('.mobileNav [data-nav-tab="More"]').click();
+      await page.locator('.mobileMore [data-nav-view="Settings"]').click();
+    }else{
+      await page.locator('.sidebarActions [data-nav-system="Settings"]').click();
+    }
+    await expect(page.locator(".settingsPanel")).toBeVisible();
+    // The legacy backing SQLite has been opened by the real Next process,
+    // not merely by a standalone raw SQLite process.
+    const db=new DatabaseSync(witness.databasePath,{readOnly:true});
+    try{
+      for(const table of ["entities","relations","tombstones","note_revisions"]){
+        const count=Number((db.prepare('SELECT COUNT(*) AS n FROM "'+table+'"'+
+          (table==="entities"?" WHERE json_extract(payload,'$.type') IS NOT 'workspace'":"")).get() as {n:number}|undefined)?.n);
+        expect(count,table+" must remain empty after server boot").toBe(0);
+      }
+      expect(Number((db.prepare("SELECT COUNT(*) AS n FROM entities WHERE id='workspace:personal'")
+        .get() as {n:number}).n),"workspace container is kept").toBe(1);
+      // The preflight already proved every protected table unchanged right after
+      // the purge and after a real store restart. A live, logged-in server may
+      // legitimately write its own `metadata` (revision, timestamps), so the
+      // post-login check covers credentials and integrations only.
+      for(const table of witness.protectedTables.filter(name=>name!=="metadata")){
+        const current=createHash("sha256").update(JSON.stringify(db.prepare(
+          'SELECT * FROM "'+table+'" ORDER BY rowid').all())).digest("hex");
+        expect(current,"protected table changed: "+table).toBe(witness.protectedBefore[table]);
+      }
+    }finally{db.close();}
+  }
+});
+
+for(const width of [390,1280]){
+  test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
+    test.setTimeout(180_000);
+    if(!store)throw new Error("The isolated target store was not created");
+    const seed=store.seed.projects[String(width)];
+    const token="acc"+width+"x"+Math.random().toString(36).slice(2,8);
+    const taskTitle="Úkol "+token;
+    const taskRenamed="Úkol "+token+" přejmenovaný";
+    const projectRenamed="Projekt "+token;
+    const noteTitle="Poznámka "+token;
+    const noteEdited="Poznámka "+token+" upravená";
+    const calls=targetCalls(page);
+    await page.setViewportSize({width,height:844});
+    const detail=page.getByTestId("target-detail");
+    const fab=page.locator('[data-target-private-capture-fab="'+(width===390?"mobile":"desktop")+'"]');
+    // A task opened from its project returns to the project first, then closes.
+    const closeDetail=async()=>{
+      for(let step=0;step<3&&await detail.count()>0;step++){
+        await detail.locator("button.inspectorClose").click();
+        await page.waitForTimeout(150);
+      }
+      await expect(detail).toHaveCount(0);
+    };
+    const planRow=(title:string)=>page.locator('[data-detail-row^="task:"]').filter({hasText:title});
+    const today=page.getByRole("region",{name:/^Dnes a dřívější/});
+    const tomorrow=page.getByRole("region",{name:/^Zítra/});
+    const openMyPlan=async()=>{
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      await expect(page.getByTestId("target-my-plan")).toBeVisible();
+      await expect(today).toBeVisible(); // the day lists render only from a server answer
+      await expect(page.getByTestId("target-my-plan-unavailable")).toHaveCount(0);
+    };
+    const readsAfter=(mark:number,method:string,pathname:RegExp)=>
+      calls.slice(mark).filter(call=>call.method===method&&pathname.test(call.path)).length;
+
+    // 1. The signed-in owner opens My Plan; it renders from the server.
+);
+    await expect(dateDisplay).toHaveText(localizedDate);
+    await expect(dateEditor).toHaveAccessibleName(new RegExp(`^Den: ${localizedDate.source.slice(1)}`));
+    await dateEditor.focus();
+    await expect(dateEditor).toBeFocused();
+    await expect(dateDisplay).toHaveCSS("visibility","hidden");
+    await page.locator(".pageTitleRow h1").focus();
+    await expect(dateDisplay).toHaveCSS("visibility","visible");
     expect(count(calls,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
 
     // 1b. Regression (concurrency): open My Plan and click Quick Capture at once, with no waiting. Every
@@ -264,6 +491,11 @@ for(const width of [390,1280]){
     });
     await page.goto("/?view=Upcoming&scope=personal");
     await expect(page.getByTestId("target-upcoming")).toBeVisible();
+    if(width===390){
+      await expect(page.locator('.mobileNav [aria-current="page"]')).toHaveCount(1);
+      await expect(page.locator('.mobileNav [data-nav-tab="More"]')).toHaveAttribute("aria-current","page");
+      await expect(page.locator(".pageTitleRow h1")).toHaveText("Nadcházející");
+    }
     await expect(page.locator('[data-target-day="'+nextDay+'"] [data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
     await page.locator('[data-target-day="'+nextDay+'"] [data-detail-row="task:'+taskId+'"]').click();
     await expect(detail).toContainText(taskTitle);
@@ -283,6 +515,11 @@ for(const width of [390,1280]){
     await expect(page.getByTestId("target-home")).toBeVisible();
     await expect(page.getByTestId("target-home")).toContainText(taskTitle);
     await expect(page.getByTestId("target-home")).toContainText("úkolů celkem");
+    await expect(page.getByTestId("target-home")).toContainText("Přehled úkolů a projektů – čísla ukazují počet, ne naléhavost.");
+    if(width===390){
+      await expect(page.locator('.mobileNav [data-nav-tab="More"]')).toHaveAttribute("aria-current","page");
+      await expect(page.locator(".pageTitleRow h1")).toHaveText("Domů");
+    }
     await page.reload();
     await expect(page.getByTestId("target-home")).toContainText(taskTitle);
 

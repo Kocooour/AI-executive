@@ -9,6 +9,9 @@ test("UI font sizes use relative units", () => {
     const css = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const match of css.matchAll(/font-size\s*:\s*([^;}]+)/g)) {
       assert.doesNotMatch(match[1], /\d+(?:\.\d+)?px\b/, path + ": " + match[0]);
+      for (const size of match[1].matchAll(/(?:\d+(?:\.\d+)?|\.\d+)rem\b/g)) {
+        assert.ok(parseFloat(size[0]) >= 0.6875, path + ": " + match[0]);
+      }
     }
   }
 });

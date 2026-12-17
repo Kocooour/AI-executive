@@ -22,7 +22,7 @@ type Areas={kind:"loading"|"unavailable"|"signed-out";generation:string}|
   {kind:"ready";generation:string;items:PrivateNoteAreaChoice[]};
 type Phase="idle"|"checking"|"saving"|"uncertain"|"receipt"|"cancelling"|"saved";
 const text={
-  cs:{title:"Nový soukromý úkol",select:"Cílová Oblast",choose:"Vyberte soukromou Oblast",
+  cs:{title:"Nový soukromý úkol",select:"Oblast",choose:"Vyberte soukromou Oblast",
     loading:"Ověřuji soukromé Oblasti…",empty:"Nemáte dostupnou soukromou Oblast.",
     denied:"Oblasti nelze ověřit. Vytvoření úkolu není dovoleno.",
     signedOut:"Přístup se změnil. Nelze pokračovat.",retry:"Zkusit znovu",
@@ -41,7 +41,7 @@ const text={
     cancelFailed:"Zrušení nelze potvrdit; vytváření dalších úkolů zůstává zablokované.",notRecorded:"Server dosud nepotvrdil zápis. To nevylučuje pozdější dokončení; další příkaz je blokovaný.",
     receiptFailed:"Zápis nelze bezpečně potvrdit. Ověření opakujte po obnovení oprávnění.",
     success:"Vytvoření úkolu bylo potvrzeno."},
-  en:{title:"New private task",select:"Destination Area",choose:"Choose a private Area",
+  en:{title:"New private task",select:"Area",choose:"Choose a private Area",
     loading:"Verifying private Areas…",empty:"No writable private Area available.",
     denied:"Areas cannot be verified. Task creation is not permitted.",
     signedOut:"Access changed. Cannot continue.",retry:"Try again",

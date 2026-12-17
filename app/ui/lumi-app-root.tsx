@@ -296,8 +296,8 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
         {!targetPlan && mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today" && (
           <p className="mobileV1PreviewNotice" role="status" data-plan-source="legacy-today">
             {language === "cs"
-              ? "Vývojový náhled Mého plánu: nyní zobrazuje dosavadní seznam Dnes v aktivním prostoru, nikoli cílový autorizovaný Můj plán."
-              : "My Plan development preview: this is the existing Today list in the current workspace, not the authorized target My Plan."}
+              ? "Náhled Mého plánu: zobrazuje dosavadní seznam Dnes v tomto prostoru. Nový Můj plán tu zatím není dostupný."
+              : "My Plan preview: shows the existing Today list in this workspace. The new My Plan is not available here yet."}
           </p>
         )}
         <div className="content">

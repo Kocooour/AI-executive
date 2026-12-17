@@ -907,6 +907,7 @@ export function TargetStagingMyPlanPreview({
   }
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
+  const formattedDay=date?shortDay(date,language)+" "+date.slice(0,4):"";
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
@@ -925,9 +926,9 @@ export function TargetStagingMyPlanPreview({
     </header>}
     <div className="stagingMyPlanToolbar">
       <label>{copy.toolbarDay}
-        <span className="targetPlanDateEditor">
-        <span className="targetPlanDateDisplay" aria-hidden="true">{date?shortDay(date,language)+" "+date.slice(0,4):""}</span>
-        <input type="date" lang={language==="cs"?"cs-CZ":"en-GB"} aria-label={copy.toolbarDay+(date?": "+shortDay(date,language)+" "+date.slice(0,4):"")} disabled={anyPending} value={date??""}
+        <span className={embedded?"targetPlanDateEditor":undefined} style={embedded?undefined:{display:"contents"}}>
+        {embedded&&<span className="targetPlanDateDisplay" aria-hidden="true">{formattedDay}</span>}
+        <input type="date" lang={language==="cs"?"cs-CZ":"en-GB"} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
           onChange={event=>{
             const chosen=event.target.value;
             if(!validMyPlanDate(chosen))return;

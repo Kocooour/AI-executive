@@ -129,7 +129,7 @@
 .appShell .workspaceMenu small {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 /* An option with a tile puts its short description under the name, so neither is squeezed. */
@@ -285,7 +285,7 @@
     min-width: 44px;
     min-height: 44px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
   .appShell .mobileNav button.active {
     background: transparent !important;

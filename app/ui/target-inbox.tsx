@@ -645,7 +645,7 @@ export default function TargetInbox({language="cs",taskDetail=false,
   </section>;
   if(gate==="ready"&&unresolved)return <section
     className="targetInbox" data-testid="target-inbox-uncertain"
-    aria-label={speak("Cílový Inbox","Target Inbox")}>
+    aria-label={speak("Doručené","Inbox")}>
     <p role={decision?.stage==="uncertain"||decision?.stage==="not-recorded"
       ?"alert":"status"}>{decision?.stage==="not-recorded"
       ?speak("Původní zápis zatím není zaznamenaný. Seznam a počet zůstávají skryté. Můžete bezpečně zopakovat pouze původní příkaz se stejným UUID.",
@@ -666,7 +666,7 @@ export default function TargetInbox({language="cs",taskDetail=false,
       <button type="button" onClick={()=>void cancelOriginal()}>
         {speak("Bezpečně ukončit původní příkaz","Safely cancel original command")}</button>}
   </section>;
-  if(!page)return <section aria-label={speak("Cílový Inbox","Target Inbox")}
+  if(!page)return <section aria-label={speak("Doručené","Inbox")}
     className="targetInbox" data-testid="target-inbox">
     <p role={loading?"status":"alert"}>{loading?speak("Ověřuji Inbox…","Checking Inbox…"):
       signedOut?speak("Přístup k Inboxu je nutné znovu ověřit.","Inbox access needs re-verification."):
@@ -675,7 +675,7 @@ export default function TargetInbox({language="cs",taskDetail=false,
     {!loading&&<button type="button" onClick={()=>void retry()}>{speak("Zkusit znovu","Retry")}</button>}
   </section>;
   return <section className="targetInbox" data-testid="target-inbox"
-    aria-label={speak("Cílový Inbox","Target Inbox")}>
+    aria-label={speak("Doručené","Inbox")}>
     <p className="targetInboxSummary" role="status">{speak("Čeká na zpracování: ","Unprocessed: ")}
       <strong data-testid="target-inbox-count">{page.count}</strong></p>
     {decision&&<div className="targetInboxDecision" role="status" aria-live="polite">
