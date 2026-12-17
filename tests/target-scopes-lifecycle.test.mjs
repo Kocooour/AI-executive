@@ -15,7 +15,7 @@ const GEN_B="B".repeat(43);
 const settle=()=>new Promise(resolve=>setTimeout(resolve,10));
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
 
-const project=(id,areaId,areaKind)=>({kind:"project",item:{id,title:"Project "+id,areaId,areaKind}});
+const project=(id,areaId,areaKind)=>({kind:"project",item:{id,title:"Project "+id,areaId,areaKind,status:"open",writable:true}});
 const note=(id,areaId,areaKind)=>({kind:"note",item:{id,title:"Note "+id,projectId:null,areaId,areaKind,revision:1}});
 const task=(id,areaId,areaKind)=>({kind:"task",item:{id,title:"Task "+id,projectId:null,areaId,areaKind,
   status:"open",dueOn:null,...(areaKind==="shared"?{assignedToMe:false}:{})}});
@@ -273,7 +273,7 @@ test("wiring: My Plan follows the global scope and hides its own filter only in 
   assert.doesNotMatch(read("app/target-staging/my-plan/preview/page.tsx"),/areaFilter/);
 });
 
-const projectRow=(id,areaKind="private")=>({id,title:"P "+id,areaId:areaKind+"-a",areaKind});
+const projectRow=(id,areaKind="private")=>({id,title:"P "+id,areaId:areaKind+"-a",areaKind,status:"open",writable:true});
 const noteRow=(id,areaKind="private")=>({id,title:"N "+id,projectId:null,areaId:areaKind+"-a",areaKind,revision:1});
 
 test("endpoint mapping: Projects -> project-index/global, Notes -> note-index/global, per scope",async()=>{
@@ -383,20 +383,33 @@ test("wiring: lists keyed by kind in the root; legacy unresolved-link notice sup
   assert.match(app,/previewMobileStart = isPreviewPhone && searchWithoutScope\(window\.location\.search\) === ""/);
 });
 
-test("CSS: scope ring/dot tones keep >= 3:1 on the track in light and dark",()=>{
-  const lin=c=>{c/=255;return c<=0.03928?c/12.92:((c+0.055)/1.055)**2.4;};
+test("CSS: scope ring/dot tones keep >= 3:1 on the actual track in light and Night",()=>{
+  const lin=c=>{c/=255;return c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4;};
   const lum=hex=>{const n=parseInt(hex.slice(1),16);return 0.2126*lin(n>>16)+0.7152*lin((n>>8)&255)+0.0722*lin(n&255);};
   const ratio=(a,b)=>{const [x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return (x+0.05)/(y+0.05);};
   const css=read("app/ui/target-scopes.css");
+  const tokens=JSON.parse(read("docs/design-system/tokens.json"));
+  const value=(name,theme)=>{
+    const token=tokens.color.tokens.find(entry=>entry.name===name);
+    assert.ok(token,name);
+    const v=typeof token.value==="string"?token.value:token.value[theme];
+    if(/^\{.+\}$/.test(v))return value(v.slice(1,-1),theme);
+    assert.match(v,/^#[0-9A-Fa-f]{6}$/);
+    return v;
+  };
   const tone=(selector)=>css.match(new RegExp(selector.replace(/[[\]"().]/g,"\\$&")+"\\{--scope-color:(#[0-9A-Fa-f]{6})"))?.[1];
   const light={all:tone('.targetScopeOption'),personal:tone('.targetScopeOption[data-scope-option="personal"]'),
     shared:tone('.targetScopeOption[data-scope-option="shared"]')};
-  const dark={all:tone(':root[data-theme="dark"] .targetScopeOption'),
-    personal:tone(':root[data-theme="dark"] .targetScopeOption[data-scope-option="personal"]'),
-    shared:tone(':root[data-theme="dark"] .targetScopeOption[data-scope-option="shared"]')};
-  for(const [name,hex] of Object.entries(light)){assert.ok(hex,"light "+name);assert.ok(ratio(hex,"#f2f2f5")>=3,"light "+name);}
-  for(const [name,hex] of Object.entries(dark)){assert.ok(hex,"dark "+name);assert.ok(ratio(hex,"#313133")>=3,"dark "+name);}
-  assert.notEqual(light.personal.toUpperCase(),"#16A34A"); // the UX tone itself is 2.95:1 on the track
+  const night={all:"v1-scope-all-base",personal:"v1-scope-personal-base",shared:"v1-scope-shared-base"};
+  assert.match(css,/\.targetScopeSwitcher\{[\s\S]*?background:var\(--surface-subtle,/);
+  for(const [name,hex] of Object.entries(light)){assert.ok(hex,"light "+name);assert.ok(ratio(hex,value("surface-subtle","light"))>=3,"light "+name);}
+  for(const [name,token] of Object.entries(night)){
+    const selector='html[data-theme="night"] .targetScopeOption'+(name==="all"?"":'[data-scope-option="'+name+'"]');
+    assert.ok(css.includes(selector+"{--scope-color:var(--"+token+");}"),"Night selector "+name);
+    assert.ok(ratio(value(token,"night"),value("surface-subtle","night"))>=3,"Night "+name);
+  }
+  assert.notEqual(light.personal.toUpperCase(),"#16A34A");
+  assert.doesNotMatch(css,/prefers-color-scheme|data-theme="dark"/);
 });
 
 test("kind index: the ORIGINAL body is size-bounded and strictly decoded before adaptation",async()=>{

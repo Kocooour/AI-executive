@@ -7,6 +7,7 @@
  * pagination before any result is released.
  */
 import {createHash} from "node:crypto";
+import {hasSomedaySchema} from "./target-personal-someday";
 import type {DatabaseSync} from "node:sqlite";
 import {MAX_SCOPED_READ_AREAS} from "./target-staging-read-limits";
 import {temporalCalendarOrdinal} from "./target-task-temporal-read-model";
@@ -120,6 +121,7 @@ export function readAuthorizedMyPlanDayTaskPage(db:DatabaseSync,request:{
         AND (?='all' OR (?='personal' AND a.kind='private')
              OR (?='shared' AND a.kind='shared'))
         ${request.window==="undated"?"AND a.kind='private'":""}
+        ${hasSomedaySchema(db)?"AND NOT EXISTS(SELECT 1 FROM personal_task_someday sd WHERE sd.user_id=actor.id AND sd.task_id=t.id)":""}
     ) SELECT * FROM eligible
       WHERE ${request.window==="undated" ? "attentionOn IS NULL" :
         request.window==="today" ? "attentionOn IS NOT NULL AND attentionOn <= ?" :

@@ -139,7 +139,7 @@ test("signing out asks about a new task being typed in another tab", async ({ br
   const writer = await context.newPage(), leaver = await context.newPage();
   await writer.goto("/?view=Inbox");
   await waitUntilSynced(writer);
-  await writer.locator("button", { hasText: "＋" }).first().click();
+  await writer.locator("button:has([data-capture-plus])").first().click();
   await writer.route("**/api/task-suggestions", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
   await writer.locator(".captureModal").locator("input, textarea").first().fill("Nový úkol v jiné kartě");
   await leaver.goto("/?view=Settings");

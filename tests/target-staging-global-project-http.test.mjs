@@ -105,7 +105,7 @@ async function ok(response){
   assert.equal(res.headers.get("cache-control"),"no-store");
   assert.deepEqual(Object.keys(body).sort(),["hasMore","nextCursor","projects","scope"]);
   for(const project of body.projects){
-    assert.deepEqual(Object.keys(project).sort(),["areaId","areaKind","id","title"]);
+    assert.deepEqual(Object.keys(project).sort(),["areaId","areaKind","id","status","title","writable"]);
     assert.equal("whenOn" in project,false);
     assert.equal("members" in project,false);
   }
@@ -235,8 +235,8 @@ test("strict child DTO rejects metadata leakage, forged Areas and row errors",()
     policyRevision:0,contentRevision:1,projectContentRevision:1};
   const shared={areaId:"family-area",areaKind:"shared",access:"viewer",
     policyRevision:0,contentRevision:2,projectContentRevision:2};
-  const p={id:"b",title:"Private",areaId:"bob-private",areaKind:"private"};
-  const s={id:"s",title:"Shared",areaId:"family-area",areaKind:"shared"};
+  const p={id:"b",title:"Private",areaId:"bob-private",areaKind:"private",status:"open",writable:true};
+  const s={id:"s",title:"Shared",areaId:"family-area",areaKind:"shared",status:"open",writable:false};
   const input={ok:true,scope:"all",hasMore:false,revision:"0".repeat(64),
     projects:[p,s],
     linearization:{actorUserId:"bob",areas:[

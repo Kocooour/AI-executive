@@ -530,3 +530,30 @@ test("pre-upgrade cancellation fences remain terminal after key format change",a
   await checked(await cp(command),409,"legacy terminal fence must still block a late POST");
   assertValidStore(fx);
 });
+
+test("#533 child create into a COMPLETED project reports projectReopened on create, replay, status and recovery",async()=>{
+  const fx=fixture(),p=project(fx);
+  await checked(await cp(p),201);
+  const db=new DatabaseSync(fx.stage.databasePath);
+  db.prepare("UPDATE projects SET status='completed',completed_at_ms=1 WHERE id=?").run(p.projectId);
+  db.close();
+  const t=child(fx,p.projectId);
+  assert.deepEqual(await checked(await ct(t),201),{ok:true,id:t.taskId,projectReopened:true});
+  assertValidStore(fx);
+  // The project is open now; the immutable auto-reopen receipt still answers for this command.
+  assert.deepEqual(await checked(await ct(t),200),{ok:true,id:t.taskId,replayed:true,projectReopened:true});
+  assert.deepEqual(await checked(await cts(t),200),
+    {status:"committed",id:t.taskId,projectId:t.projectId,projectReopened:true});
+  assert.deepEqual(await checked(await ctr(t),200),
+    {status:"committed",id:t.taskId,projectId:t.projectId,projectReopened:true});
+  const verify=new DatabaseSync(fx.stage.databasePath,{readOnly:true});
+  try{assert.equal(verify.prepare("SELECT status FROM projects WHERE id=?").get(p.projectId).status,"open");}
+  finally{verify.close();}
+  // A second child into the now open project carries no flag anywhere.
+  const t2=child(fx,p.projectId);
+  assert.deepEqual(await checked(await ct(t2),201),{ok:true,id:t2.taskId});
+  assert.deepEqual(await checked(await ct(t2),200),{ok:true,id:t2.taskId,replayed:true});
+  assert.deepEqual(await checked(await cts(t2),200),{status:"committed",id:t2.taskId,projectId:t2.projectId});
+  assert.deepEqual(await checked(await ctr(t2),200),{status:"committed",id:t2.taskId,projectId:t2.projectId});
+  assertValidStore(fx);
+});

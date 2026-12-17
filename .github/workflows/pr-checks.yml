@@ -37,6 +37,11 @@ jobs:
       - name: Check changed-line whitespace
         run: git diff --check "$BASE_SHA...$HEAD_SHA"
 
+      # Runs for every PR, including documentation-only ones: the repository is
+      # public and must never name a real tailnet host.
+      - name: Public repository infrastructure guard
+        run: node --test tests/public-repo-infra-guard.test.mjs
+
       - name: Determine PR test scope
         id: scope
         run: node scripts/ci-pr-tests.mjs --scope

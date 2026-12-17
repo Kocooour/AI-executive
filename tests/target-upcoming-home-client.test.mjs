@@ -157,7 +157,17 @@ test("C-2 abort settles even if the fetch adapter ignores its signal",async()=>{
 test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecycle",()=>{
   const ui=readFileSync(new URL("../app/ui/target-overview.tsx",import.meta.url),"utf8");
   const dayReader=readFileSync(new URL("../lib/target-my-plan-day-task-read-model.ts",import.meta.url),"utf8");
-  assert.match(ui,/useTargetTick\(reload\)/,"membership can change while the generation remains valid");
+  assert.match(ui,/useTargetTick\(useCallback\(\(\)=>\{aclRead\.current=true;reloadNow\(\);\},\[reloadNow\]\)\)/,"membership can change while the generation remains valid; the witness tick is never deferred");
+  // #534B: only a ROUTINE same-view re-read that answers under an open When window is held back;
+  // the ACL witness read (sticky until it lands) and every failure always apply at once.
+  assert.match(ui,/if\(sameView&&!acl&&!aclRead\.current&&deferReload\?\.\(reloadNow\)\)return;/);
+  assert.match(ui,/const acl=aclRead\.current;/);
+  assert.doesNotMatch(ui,/useTargetTick\(reload\)/);
+  // #532 fail closed: every error state also invalidates the quick-action controller.
+  assert.doesNotMatch(ui,/setState\(\{status:"error"/);
+  assert.match(ui,/const fail=useCallback\(\(next:ViewState\)=>\{\s*setUndoDiscarded\(previous=>previous\|\|Boolean\(hasUndo\?\.\(\)\)\);\s*conceal\?\.\(\);setState\(next\);\s*\}/);
+  assert.match(ui,/const sameView=stateRef\.current\.status==="ready"&&stateRef\.current\.base===baseKey/);
+  assert.match(ui,/sameView\s*\?readWithTransientRetry\(request,\{alive:\(\)=>!controller\.signal\.aborted&&document\.visibilityState!=="hidden"&&navigator\.onLine\}\)\s*:request\(\)/);
   assert.match(ui,/useTargetWake\(\{/);
   assert.match(ui,/hide\(reason\)\{/);
   assert.match(ui,/readAbort\.current\?\.abort\(\);moreAbort\.current\?\.abort\(\)/);
@@ -166,7 +176,11 @@ test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecyc
   assert.match(ui,/setPrivacyHidden\(false\)/);
   assert.match(ui,/markHidden\(\)/,"initial hidden or offline mount must require a fresh wake");
   assert.match(ui,/privacyHidden\|\|document\.visibilityState==="hidden"\|\|!navigator\.onLine/);
-  assert.match(ui,/state\.status==="loading"\|\|\(!privacyHidden&&state\.key!==viewKey\)/);
+  assert.match(ui,/state\.status==="loading"\|\|\(!privacyHidden&&state\.key!==viewKey&&!revalidating\)/);
+  // #532: only a plain refresh of the SAME view (actor generation, kind, scope, date) keeps ready rows.
+  assert.match(ui,/const baseKey=\[generation,kind,filter,today\]\.join\(":"\)/);
+  assert.match(ui,/const revalidating=state\.status==="ready"&&state\.key!==viewKey&&state\.base===baseKey/);
+  assert.match(ui,/if\(privacyHidden\|\|state\.status==="error"\)return/,"privacy hide and errors still replace rows at once");
   assert.match(dayReader,/m\.role IN \('editor','admin'\) AND t\.assignee_user_id=actor\.id/,
     "each verified tick re-reads the server-authorized actor assignment");
   assert.doesNotMatch(ui,/localStorage|sessionStorage|indexedDB|legacyTasks/);
@@ -285,4 +299,13 @@ test("C-2 overview JSX unmounts cached rows on bad outcome and remounts only a f
   assert.equal(targetOverviewGate(known,generation,"unavailable",true).kind,"refused");
   assert.equal(targetOverviewGate(known,generation,"feature_off").kind,"feature_off");
   assert.equal(targetOverviewGate(known,generation,"signed_out").kind,"signed_out");
+});
+
+test("#534B a ready Home attention re-read retries a transient 409/503 before it conceals the shared quick state",()=>{
+  const ui=readFileSync(new URL("../app/ui/target-home-attention.tsx",import.meta.url),"utf8");
+  assert.match(ui,/let result=before\.state\.kind==="ready"\s*\?\(await readWithTransientRetry\(/);
+  assert.match(ui,/\{alive:\(\)=>!controller\.signal\.aborted&&live\(\)\}/);
+  // a refusal or a failure after the bounded retry still fails closed (conceals the shared controller)
+  assert.match(ui,/if\(result\.status!=="ok"\)\{fail\(result\.status==="unauthorized"\);return;\}/);
+  assert.match(ui,/\{quick\?\.conceal\(\);setState\(\{kind:"error"\}\);\}/);
 });

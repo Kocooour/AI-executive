@@ -73,6 +73,7 @@ function fixture() {
   task.run("s-1", "family-project", "Shared one", "alice");
   task.run("s-2", "family-project", "Shared two", "bob");
   task.run("s-3", "family-project", "Unassigned", null);
+  db.prepare("UPDATE tasks SET status='completed', completed_at_ms=1 WHERE id='s-3'").run();
   task.run("p-1", "alice-private-project", "Alice child", null);
   task.run("p-2", "bob-private-project", "Bob child secret", null);
   task.run("o-1", "other-project", "Other child secret", "erin");
@@ -119,6 +120,10 @@ test("owner, editor and viewer read all shared project children via inherited Ar
     assert.deepEqual(page.tasks.filter(t => t.assignedToMe).map(t => t.id), mine);
     assert.ok(page.tasks.every(t => t.projectId === "family-project" &&
       t.areaId === "family-area" && t.effectiveAreaId === "family-area"));
+    // #532: every child row carries exactly its open/completed status, nothing else new.
+    assert.deepEqual(page.tasks.map(t => t.status), ["open", "open", "completed"]);
+    assert.deepEqual(Object.keys(page.tasks[0]).sort(), ["areaId","areaKind","assignedToMe",
+      "effectiveAreaId","id","projectId","status","title"]);
     assert.equal(page.hasMore, false);
     assert.equal(page.nextCursor, null);
     assert.equal(JSON.stringify(page).includes("Bob private secret"), false);
@@ -126,6 +131,7 @@ test("owner, editor and viewer read all shared project children via inherited Ar
   const privateOwner = await ok(get(fx, "alice-private-project", "", ownerCookie()));
   assert.deepEqual(privateOwner.tasks.map(t => t.id), ["p-1"]);
   assert.ok(!("assignedToMe" in privateOwner.tasks[0]));
+  assert.equal(privateOwner.tasks[0].status, "open");
   for (const [projectId, cookie] of [
     ["family-project", dave], ["other-project", alice],
     ["bob-private-project", alice], ["alice-private-project", bob],

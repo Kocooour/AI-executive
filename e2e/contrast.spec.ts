@@ -100,11 +100,11 @@ async function collect(page: import("@playwright/test").Page, theme: string) {
     await page.mouse.move(0, 0);
     for (const failure of await audit(page)) failures.push({ view: where, theme, ...failure });
   };
-  await visitScreens(page, record, theme as "light" | "dark");
+  await visitScreens(page, record, theme as "light" | "night");
   return failures;
 }
 
-for (const theme of ["light", "dark"]) {
+for (const theme of ["light", "night"]) {
   test(`text is readable in the ${theme} theme`, async ({ page, browser }) => {
     test.setTimeout(120_000);
     await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);

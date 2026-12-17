@@ -27,6 +27,14 @@ function run(real, actualArgs) {
   process.exit(child.status ?? 98);
 }
 switch (name) {
+  case "tailscale": {
+    // Synthetic tailnet identity; the production script derives its HTTPS origin from it.
+    if (args.join(" ") !== "status --json") process.exit(2);
+    if (scenario === "tailscaleunavailable") process.exit(1);
+    const dnsName = scenario === "tailscaleinvalid" ? "evil.example.com." : "lumi-test.example.ts.net.";
+    process.stdout.write(JSON.stringify({ Self: { DNSName: dnsName } }));
+    break;
+  }
   case "id":
     if (args[0] === "-u") { console.log("0"); break; }
     process.exit(8);
@@ -684,6 +692,7 @@ switch (name) {
   case "curl": {
     if (get("service") !== "active") process.exit(7);
     const url = args[args.length - 1];
+    if (url.startsWith("https://")) fs.appendFileSync(stateFile("https-urls"), url + "\n");
     if (scenario === "httpsfail" && get("head") === target &&
         url.startsWith("https://")) process.exit(22);
     // The first deployment must fail ALL 60 readiness retries, not merely

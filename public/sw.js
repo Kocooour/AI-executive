@@ -1,5 +1,10 @@
-const CACHE = "ai-executive-shell-v11";
-const SHELL = ["/offline", "/manifest.webmanifest", "/icons/lumi-icon-v3-192.png", "/icons/lumi-icon-v3-512.png", "/icons/lumi-icon-v3-maskable-512.png"];
+const CACHE = "ai-executive-shell-v13";
+const SHELL = ["/offline", "/manifest.webmanifest", "/manifest-light.webmanifest", "/icons/lumi-icon-v3-192.png", "/icons/lumi-icon-v3-512.png", "/icons/lumi-icon-v3-maskable-512.png",
+  "/fonts/v2/figtree-latin-ext-wght-normal.woff2",
+  "/fonts/v2/figtree-latin-wght-normal.woff2",
+  "/fonts/v2/source-serif-4-latin-ext-400-normal.woff2",
+  "/fonts/v2/source-serif-4-latin-400-normal.woff2"
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));

@@ -51,7 +51,7 @@ if(process.env.LUMI_TARGET_INBOX_C3B_E2E==="true"){
 const seed = { areaId: "area:e2e:rodina", areaTitle: "Rodina",
   createAreaId: "area:e2e:create:private", createAreaTitle: "Tvoření",
   createLargeProjectId: "project:e2e:create:paginated",
-  projects: {}, searchProjects: {}, revokeProjects: {}, c3bProjects:{} };
+  projects: {}, searchProjects: {}, revokeProjects: {}, c3bProjects:{}, c3bCompletedProjects:{} };
 for (const width of ["390", "1280"]) {
   seed.projects[width] = {
     projectId: `project:e2e:${width}`, projectTitle: `Seed Projekt ${width}`,
@@ -67,6 +67,14 @@ for (const width of ["390", "1280"]) {
       projectTitle:seed.projects[width].projectTitle,
       taskId:"0-c3b:"+width,
       taskTitle:"Dnes připravit "+seed.projects[width].projectTitle,
+    };
+  // #533 P2-9: an Accept into a COMPLETED project reopens it and says so.
+  if(process.env.LUMI_TARGET_INBOX_C3B_E2E==="true")
+    seed.c3bCompletedProjects[width]={
+      projectId:`project:e2e:c3b-completed:${width}`,
+      projectTitle:`Altán hotový ${width}`,
+      taskId:"0-c3b-completed:"+width,
+      taskTitle:`Dnes připravit Altán hotový ${width}`,
     };
   seed.revokeProjects[width] = {
     adminId: `owner:e2e:revoke:${width}`,
@@ -93,6 +101,11 @@ try {
     const create=db.prepare("INSERT INTO tasks(id,area_id,title) VALUES (?,?,?)");
     for(const entry of Object.values(seed.c3bProjects))
       create.run(entry.taskId,seed.createAreaId,entry.taskTitle);
+    for(const entry of Object.values(seed.c3bCompletedProjects)){
+      db.prepare("INSERT INTO projects(id,area_id,title,status,completed_at_ms) VALUES (?,?,?,'completed',?)")
+        .run(entry.projectId,seed.areaId,entry.projectTitle,Date.now());
+      create.run(entry.taskId,seed.createAreaId,entry.taskTitle);
+    }
   }
   const insertExistingTask=db.prepare("INSERT INTO tasks(id,project_id,title) VALUES (?,?,?)");
   for(let i=0;i<35;i++)

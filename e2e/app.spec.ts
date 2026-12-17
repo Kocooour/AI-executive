@@ -34,7 +34,7 @@ test("Home shows the brief with seeded attention", async ({ page }) => {
 test("a captured task appears in Inbox and reaches the server", async ({ page }) => {
   const title = `Zachycený úkol ${Date.now()}`;
   await page.goto("/");
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   await modal.locator("input, textarea").first().fill(title);
   await modal.getByRole("button", { name: "Přidat úkol" }).click();
@@ -64,7 +64,7 @@ test("a task keeps its selected area and can change it after capture", async ({ 
   await page.reload();
   await waitUntilSynced(page);
   await page.route("**/api/task-suggestions", (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' }));
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   await modal.getByLabel("Název úkolu").fill(title);
   await expect(modal.locator(".captureSuggestionState.error")).toBeVisible();
@@ -124,7 +124,7 @@ test("capture switches destination and area to the selected workspace", async ({
     suggestedFor = JSON.parse(route.request().postData() || "{}").workspaceId;
     return route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' });
   });
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   const area = modal.getByLabel("Oblast");
   await area.selectOption(ids.personalAreaId);
@@ -243,7 +243,7 @@ test("the capture dialog opened from Upcoming does not date a task that goes to 
   }, "Projekt pro zachycení");
   await page.reload();
   await waitUntilSynced(page);
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   await modal.locator("input, textarea").first().fill(title);
   await modal.locator("select").filter({ has: page.locator("option", { hasText: "Projekt pro zachycení" }) }).first().selectOption({ label: "Projekt pro zachycení" });
@@ -544,7 +544,7 @@ test("an expired sign-in asks to sign in again and sends the waiting change afte
   // The suggestion lookup is answered locally so that the first refused request is the save itself.
   await context.clearCookies();
   await page.route("**/api/task-suggestions", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const modal = page.locator(".captureModal");
   await modal.locator("input, textarea").first().fill(title);
   await modal.getByRole("button", { name: "Přidat úkol" }).click();
@@ -562,7 +562,7 @@ test("text being typed when the sign-in expires is still there after signing in 
   await page.goto("/");
   await waitUntilSynced(page);
   await context.clearCookies();
-  await page.locator("button", { hasText: "＋" }).first().click();
+  await page.locator(".sidebarActions").getByRole("button", { name: "Přidat úkol", exact: true }).click();
   const field = page.locator(".captureModal").locator("input, textarea").first();
   await field.fill(title);
   // Typing asks the server for a suggestion; that request is refused and the sign-in screen appears.

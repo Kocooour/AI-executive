@@ -29,9 +29,11 @@ async function outline(target: Locator) {
   });
 }
 
-for (const theme of ["light", "dark"] as const) {
+for (const theme of ["light", "night"] as const) {
   test(`keyboard focus shows the focus ring on fields, search and buttons (${theme})`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: theme });
+    // The chosen app theme, not OS appearance, drives both test variants.
+    await page.addInitScript((mode) => localStorage.setItem("ai-executive-theme", mode), theme);
+    await page.emulateMedia({ colorScheme: theme === "night" ? "light" : "dark" });
     await page.goto("/?view=Inbox");
     await waitUntilSynced(page);
     const ring = await focusRing(page);

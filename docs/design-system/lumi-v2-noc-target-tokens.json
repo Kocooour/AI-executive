@@ -1,0 +1,263 @@
+{
+  "name": "Lumi Design v2 „Noc“",
+  "version": "2.0.2",
+  "approvedOn": "2026-12-03",
+  "status": "approved-target-not-runtime",
+  "extends": "lumi-v1-target-tokens.json",
+  "authority": [
+    "../decisions/2026-12-03-design-v2-noc.md",
+    "../UX-UI.md",
+    "../PRODUCT.md"
+  ],
+  "implementationNote": "Visual layer over Lumi Design v1.0. Every v1 shape, scope, area, mobile, desktop, projects, myPlan and accessibility invariant still applies; this file overrides colour surfaces, typography and default theme only. Promote into runtime tokens through a separately reviewed implementation PR with contrast tests for both themes; never edit generated tokens.css by hand.",
+  "theme": {
+    "default": "night",
+    "defaultIgnoresSystemPreference": true,
+    "alternatives": [
+      "light"
+    ],
+    "themeToggle": "settings-only",
+    "lightThemeColors": "lumi-v1-target-tokens.json",
+    "precedence": "In the night theme, v2 values override every v1 colour, surface and typography value; v1 hex values apply to the light theme and as the semantic reference. v1 meaning invariants apply to both themes.",
+    "storedPreferenceMigration": {
+      "missing": "night",
+      "system": "night",
+      "dark": "night",
+      "light": "light (kept)",
+      "unknown": "night",
+      "note": "The previous 'Podle systému' option is removed; an explicit light choice survives upgrade and reload."
+    }
+  },
+  "color": {
+    "surface": {
+      "backgroundGradient": {
+        "angleDeg": 165,
+        "stops": [
+          "#2B1263",
+          "#1A0C3A",
+          "#140A2A"
+        ]
+      },
+      "glow": {
+        "color": "rgba(232,190,255,0.20)",
+        "role": "decorative",
+        "position": "bottom-right",
+        "maxPerScreen": 1,
+        "maxAlphaUnderFunctionalContent": 0.12,
+        "rule": "Peak 0.20 only in decorative empty space over the darker gradient stops; behind text, rows, Area blocks and controls the effective glow alpha must be at most 0.12 and the glow never sits over the top gradient stop."
+      },
+      "appBackground": "#140A2A",
+      "surface": "#1D1039",
+      "surfaceRaised": "#24124A",
+      "surfaceGlass": "rgba(255,255,255,0.05)",
+      "sidebar": "rgba(10,4,24,0.25)",
+      "navBar": "rgba(28,16,56,0.92)",
+      "overlay": "rgba(8,3,20,0.65)",
+      "line": "rgba(255,255,255,0.08)",
+      "lineStrong": "rgba(255,255,255,0.16)",
+      "textPrimary": "#F4F0FF",
+      "textSecondary": "#C9BFE6",
+      "eyebrow": "#CFC6EC"
+    },
+    "readScope": {
+      "all": {
+        "label": "Vše",
+        "v1Base": "#8B5CF6",
+        "night": "#A78BFA"
+      },
+      "personal": {
+        "label": "Osobní",
+        "v1Base": "#16A34A",
+        "night": "#4ADE80"
+      },
+      "shared": {
+        "label": "Sdílené",
+        "v1Base": "#2563EB",
+        "night": "#60A5FA"
+      },
+      "neonTopLine": {
+        "heightPx": 3,
+        "color": "current-scope",
+        "glow": "0 0 16px 3px current-scope at 50% alpha"
+      }
+    },
+    "areaGroupNight": {
+      "personal": "rgba(74,222,128,0.09)",
+      "work": "rgba(96,165,250,0.10)",
+      "family": "rgba(244,114,182,0.10)",
+      "headingsVisible": false
+    },
+    "attention": {
+      "strokeRedNight": "#F87171",
+      "strokeOrangeNight": "#FBBF24",
+      "neutralStrokeNight": "#B9AEE0",
+      "meaning": "outline only; empty, never checkmark"
+    },
+    "completed": {
+      "fill": "#B3AAD2",
+      "checkmark": "#1A0C3A",
+      "text": "#B3AAD2",
+      "note": "Owner decision 2026-12-03: muted lavender derived from textSecondary, replacing v1 #94A3B8. Normal text, so 4.5:1 applies: min about 4.72:1 over every accessibility.contrastBackgrounds composite (owner check 4.69:1 at glow 0.20 + personal Area tint over #140A2A)."
+    },
+    "action": {
+      "accent": "#8C7BFF",
+      "onAccent": "#150A33",
+      "focusRing": "#9BE7FF",
+      "usage": "primary action, Approve, floating Quick Capture"
+    },
+    "proposal": {
+      "border": "#B49BFF",
+      "borderStyle": "dashed 1.5px",
+      "surfaceGradient": [
+        "rgba(166,107,255,0.20)",
+        "rgba(224,123,255,0.10)"
+      ],
+      "labelText": "#E3C6FF",
+      "label": "Návrh Lumi",
+      "icon": "sparkle-four-point",
+      "cta": "Posoudit",
+      "requiresApproval": true,
+      "sparkleAlsoUsedFor": [
+        "Lumi logo",
+        "Lumi Chat button"
+      ],
+      "distinguishedBy": "dashed purple surface + explicit label 'Návrh Lumi' + 'Posoudit' (the spark alone no longer identifies a proposal; owner decision 2026-12-03, changes 2026-11-05)"
+    },
+    "rainbow": {
+      "text": [
+        "#9BE7FF",
+        "#7C8CFF",
+        "#A66BFF",
+        "#E07BFF"
+      ],
+      "border": [
+        "#F08BD6",
+        "#8C7BFF",
+        "#7FD9FF"
+      ],
+      "textMinSizePx": 24,
+      "neverAsFill": true,
+      "borderUsage": [
+        "home attention cards",
+        "floating sheets (detail on phone, approval)"
+      ],
+      "textLight": [
+        "#0E7490",
+        "#4F46E5",
+        "#7C3AED",
+        "#C026D3"
+      ],
+      "textLightNote": "Light-theme variant of the title accent line; the night stops are not legible on white. Min about 3.86:1 along the whole gradient on #FFFFFF, #F8FAFC, the v1 Area pastels and the v1 proposal surface.",
+      "textContrast": {
+        "category": "large title text only (owner decision 2026-12-03)",
+        "minRatio": 3,
+        "measuredAlong": "whole gradient length (sRGB interpolation between stops), every allowed composited background, both themes",
+        "nightMinApprox": 3.04,
+        "nightMinAt": "#A66BFF stop on the worst Area/glass composite; about 3.6:1 on title bases incl. glow and glass",
+        "lightMinApprox": 3.86
+      }
+    },
+    "status": {
+      "danger": "#FF8FA3",
+      "warning": "#FFC36B",
+      "success": "#5FE0A0"
+    }
+  },
+  "typography": {
+    "fontStack": "Figtree, 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif",
+    "accentFontStack": "'Source Serif 4', Georgia, serif",
+    "selfHosted": true,
+    "pageTitle": {
+      "sizePx": 32,
+      "weight": 600,
+      "desktopSizePx": 48
+    },
+    "pageTitleAccent": {
+      "family": "accent",
+      "sizePx": 26,
+      "desktopSizePx": 42,
+      "weight": 400,
+      "fill": "rainbow.text",
+      "optional": true,
+      "onlyWithRealData": true,
+      "fontCheck": "Source Serif 4 is the only exception to Figtree; acceptance verifies the self-hosted face actually loaded (document.fonts / resource entry), not just computed font-family"
+    },
+    "taskAndProjectTitle": {
+      "sizePx": 17,
+      "weight": 650
+    },
+    "sectionTitle": {
+      "sizePx": 20,
+      "weight": 600
+    },
+    "bodyDetail": {
+      "sizePx": 14,
+      "weight": 400
+    },
+    "eyebrow": {
+      "sizePx": 12,
+      "letterSpacingEm": 0.3,
+      "uppercase": true,
+      "maxPerScreen": 1
+    }
+  },
+  "radius": {
+    "row": 12,
+    "card": 16,
+    "sheetTop": 22,
+    "navBar": 22,
+    "fab": 18,
+    "pill": 999
+  },
+  "elevation": {
+    "floating": "0 20px 70px rgba(0,0,0,0.45)",
+    "fab": "0 8px 24px rgba(140,123,255,0.45)"
+  },
+  "accessibility": {
+    "normalTextContrast": 4.5,
+    "largeTextContrast": {
+      "minRatio": 3,
+      "minSizePxRegular": 24,
+      "minSizePxBold": 18.67,
+      "scope": "large titles only, owner decision 2026-12-03; normal text including completed items stays at 4.5:1; functional non-text contours stay at 3:1"
+    },
+    "nonTextContrast": 3,
+    "verifyOnAreaGroups": true,
+    "verifyBothThemes": true,
+    "doNotConveyMeaningOnlyByColor": true,
+    "contrastBackgrounds": {
+      "method": "sRGB alpha compositing of the real stack; acceptance tests sample rendered pixels behind each text and functional contour, not only appBackground",
+      "bases": [
+        "#2B1263",
+        "#1A0C3A",
+        "#140A2A",
+        "surface",
+        "surfaceRaised"
+      ],
+      "optionalLayers": [
+        "glow at maxAlphaUnderFunctionalContent (only over #1A0C3A and #140A2A)",
+        "any areaGroupNight tint",
+        "surfaceGlass",
+        "proposal.surfaceGradient (directly on a base, optionally over the allowed glow; never stacked on an Area tint or surfaceGlass)"
+      ],
+      "worstCaseApprox": "RGB(63,61,94)"
+    },
+    "functionalContours": [
+      "attention strokes",
+      "neutralStrokeNight",
+      "completed fill",
+      "focusRing",
+      "proposal border",
+      "selected read-scope indicator",
+      "form-control borders where the border alone identifies the control (use neutralStrokeNight)"
+    ],
+    "decorativeContours": [
+      "line",
+      "lineStrong",
+      "rainbow borders",
+      "neonTopLine",
+      "glow"
+    ],
+    "decorativeRule": "Decorative contours never carry state, scope or permission alone and are exempt from the 3:1 minimum; functional contours must meet 3:1 on every contrastBackgrounds composite."
+  }
+}

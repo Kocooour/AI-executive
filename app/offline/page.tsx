@@ -3,12 +3,11 @@ export default function OfflinePage() {
     <main className="offlinePage">
       <div>
         <span className="offlineIcon" aria-hidden="true" />
-        <h1>You&apos;re offline</h1>
+        <h1>Jste offline</h1>
         <p>
-          Lumi will reconnect and synchronize when this device is back
-          online.
+          Lumi se znovu připojí a synchronizuje, až bude zařízení online.
         </p>
-        <a href="/">Try again</a>
+        <a href="/">Zkusit znovu</a>
       </div>
     </main>
   );

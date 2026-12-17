@@ -13,6 +13,7 @@ process.env.AI_EXECUTIVE_DATA_DIR=legacy;
 const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
 const {upgradeTargetStagingInboxV26}=await import("../lib/target-inbox-schema-upgrade.ts");
 const {inspectIsolatedTargetStore}=await import("../lib/target-store-preflight.ts");
+import {DROP_V28_SQL} from "./support/target-v28-downgrade.mjs";
 const sha=filename=>createHash("sha256").update(readFileSync(filename)).digest("hex");
 
 function v26Fixture(name){
@@ -24,13 +25,13 @@ function v26Fixture(name){
   const db=new DatabaseSync(stage.databasePath);
   // Derive exact canonical v26 from the freshly bootstrapped v27 fixture.
   // All new triage SQL is removed BEFORE setting the previous schema version.
-  db.exec("PRAGMA foreign_keys=ON; DROP TABLE task_triage_receipts; DROP TRIGGER task_triage_create_guard; DROP TRIGGER task_triage_revision_guard; DROP TRIGGER task_triage_task_revision; DROP INDEX tasks_unprocessed_by_id; ALTER TABLE tasks DROP COLUMN triage_revision; ALTER TABLE tasks DROP COLUMN triaged_at; ALTER TABLE tasks DROP COLUMN triage_state;");
+  db.exec("PRAGMA foreign_keys=ON;"+DROP_V28_SQL+" DROP TABLE task_triage_receipts; DROP TRIGGER task_triage_create_guard; DROP TRIGGER task_triage_revision_guard; DROP TRIGGER task_triage_task_revision; DROP INDEX tasks_unprocessed_by_id; ALTER TABLE tasks DROP COLUMN triage_revision; ALTER TABLE tasks DROP COLUMN triaged_at; ALTER TABLE tasks DROP COLUMN triage_state;");
   db.prepare("UPDATE metadata SET value='26' WHERE key='schema_version'").run();
   db.prepare("INSERT INTO tasks(id,area_id,title) VALUES ('existing',?,'Historical target task')")
     .run(stage.unassignedAreaId);
   assert.equal(inspectIsolatedTargetStore({...store,mode:"r2-model"}).ok,true,
     "v26 fixture must pass canonical preflight before upgrading");
-  assert.deepEqual(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:27}).issues,
+  assert.deepEqual(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:28}).issues,
     ["schema_invalid"],"v26 is upgradable, but must never pass C-3a current-schema --check");
   return {stage,store,db};
 }
@@ -59,7 +60,8 @@ test("explicit v26→v27 migrates exactly once, preserves existing target task a
   assert.equal(db.prepare("SELECT value FROM metadata WHERE key='restore_generation'").get().value,generation);
   assert.equal(db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get().value,"27");
   assert.equal(inspectIsolatedTargetStore({...store,mode:"r2-model"}).ok,true);
-  assert.equal(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:27}).ok,true);
+  assert.deepEqual(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:28}).issues,
+    ["schema_invalid"],"a v27 store is valid but not yet the current v28 schema");
   db.prepare("INSERT INTO tasks(id,area_id,title) VALUES ('new',?,'Captured')")
     .run(stage.unassignedAreaId);
   assert.deepEqual({...db.prepare(
@@ -120,7 +122,7 @@ test("v27 --check detects task triage corruption even if canonical trigger DDL w
   try{
     db.prepare("INSERT INTO tasks(id,area_id,title) VALUES ('candidate',?,'Candidate')")
       .run(stage.unassignedAreaId);
-    assert.equal(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:27}).ok,true);
+    assert.equal(inspectIsolatedTargetStore({...store,mode:"r2-model",requiredSchemaVersion:28}).ok,true);
     const original=db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='task_triage_revision_guard'").get().sql;
     assert.ok(original.includes("invalid triage transition"));
     db.exec("DROP TRIGGER task_triage_revision_guard");
@@ -129,7 +131,7 @@ test("v27 --check detects task triage corruption even if canonical trigger DDL w
     db.prepare("UPDATE tasks SET triage_revision=1 WHERE id='candidate'").run();
     db.exec(original);
     assert.deepEqual(inspectIsolatedTargetStore({
-      ...store,mode:"r2-model",requiredSchemaVersion:27,
+      ...store,mode:"r2-model",requiredSchemaVersion:28,
     }).issues,["schema_invalid"]);
   }finally{db.close();}
 });
@@ -152,7 +154,7 @@ test("v27 preflight rejects forged processed+NULL with a non-migration triage re
     db.prepare("UPDATE tasks SET triaged_at=NULL WHERE id='candidate'").run();
     db.exec(original);
     const check=inspectIsolatedTargetStore({
-      ...store,mode:"r2-model",requiredSchemaVersion:27,
+      ...store,mode:"r2-model",requiredSchemaVersion:28,
     });
     assert.equal(check.ok,false);
     assert.ok(check.issues.includes("schema_invalid"),JSON.stringify(check));
@@ -177,7 +179,7 @@ test("pre-release v27 with superseded 4096-row trigger is rejected, never mutate
       "WHEN (SELECT COUNT(*) FROM task_triage_receipts)>=4096 BEGIN "+
       "SELECT RAISE(ABORT,'triage receipt capacity reached'); END;");
     assert.equal(db.prepare("SELECT value FROM metadata WHERE key='schema_version'")
-      .get().value,"27");
+      .get().value,"28");
     const paths=[stage.databasePath,path.join(stage.directory,"lumi-target.journal")];
     const before=paths.map(sha);
     const preflight=inspectIsolatedTargetStore({...store,mode:"r2-model"});

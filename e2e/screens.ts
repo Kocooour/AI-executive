@@ -5,11 +5,11 @@ import { waitUntilSynced } from "./helpers";
 // on each with a name for it; the audits (contrast, language) decide what to check there.
 export const views = ["Home", "Inbox", "Today", "Upcoming", "Anytime", "Someday", "Overdue", "Completed", "Projects", "Areas", "Notes", "Calendar", "Search", "Context", "Agents", "Settings"];
 
-export async function visitScreens(page: Page, record: (where: string) => Promise<void>, theme?: "light" | "dark") {
+export async function visitScreens(page: Page, record: (where: string) => Promise<void>, theme?: "light" | "night") {
   for (const view of views) {
     await page.goto(`/?view=${view}`);
     await waitUntilSynced(page);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme ?? /light|dark/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme ?? /^(light|night)$/);
     await record(view);
   }
   await page.goto("/");
@@ -54,7 +54,8 @@ export async function visitScreens(page: Page, record: (where: string) => Promis
   await page.keyboard.press("Escape");
   await page.goto("/?view=Inbox");
   await waitUntilSynced(page);
-  await page.locator("button", { hasText: "＋" }).first().click();
+  // Language-independent: the capture action carries the shared SVG plus icon.
+  await page.locator("button:has([data-capture-plus])").first().click();
   await page.locator(".captureModal").locator("input, textarea").first().fill("Kontrola kontrastu 25. 10. !");
   await expect(page.locator(".captureSuggestion, .capturePreview").first()).toBeVisible();
   await record("Capture dialog");

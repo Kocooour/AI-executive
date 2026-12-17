@@ -11,9 +11,11 @@ export type MyPlanWhenCommand={
   expectedRevision:string;expectedPrivateEpoch:number;
   expectedPlanRevision:number|null;writeAreaId:string;
   restoreGeneration:string;
+  /** v28 Someday: only with whenOn=null. Absent for a day or "no When". */
+  someday?:true;
 };
 export type MyPlanWhenPreparation=
-  |{ok:true;command:MyPlanWhenCommand;previousWhenOn:string|null}
+  |{ok:true;command:MyPlanWhenCommand;previousWhenOn:string|null;previousSomeday:boolean}
   |{ok:false;reason:MyPlanWhenFailure};
 export type MyPlanWhenReceipt=
   |{kind:"committed"|"not-recorded"}
@@ -65,7 +67,8 @@ export function myPlanWhenTarget(
 }
 
 export function validMyPlanWhenCommand(x:unknown):x is MyPlanWhenCommand{
-  if(!object(x)||!exact(x,fields))return false;
+  if(!object(x)||!(exact(x,fields)||
+    (exact(x,[...fields,"someday"])&&x.someday===true&&x.whenOn===null)))return false;
   return typeof x.commandId==="string"&&uuid.test(x.commandId)&&
     validStatusTaskId(x.taskId)&&validMyPlanWhenDate(x.whenOn)&&
     typeof x.expectedRevision==="string"&&revision.test(x.expectedRevision)&&
@@ -98,10 +101,15 @@ const writeOptions=(command:MyPlanWhenCommand,method:"PATCH"|"POST",
  * This is a stale-page safeguard, not an authorization token. */
 export async function prepareMyPlanWhen(params:{
   taskId:string;areaId:string;whenOn:string|null;
+  /** v28: set Someday (requires whenOn=null). */
+  someday?:boolean;
   commandId?:string;signal?:AbortSignal;
+  /** Explicit date UI only: deadline the user saw when selecting/confirming. */
+  expectedDueOn?:string|null;
 },fetchImpl:typeof fetch=targetAppFetch):Promise<MyPlanWhenPreparation>{
   if(!validStatusTaskId(params.taskId)||typeof params.areaId!=="string"||
     !area.test(params.areaId)||!validMyPlanWhenDate(params.whenOn)||
+    (params.expectedDueOn!==undefined&&!validMyPlanWhenDate(params.expectedDueOn))||
     (params.commandId!==undefined&&!uuid.test(params.commandId)))
     return {ok:false,reason:"invalid-request"};
   if(params.signal?.aborted)return {ok:false,reason:"aborted"};
@@ -117,19 +125,35 @@ export async function prepareMyPlanWhen(params:{
   try{
     const data:unknown=await response.json();
     if(params.signal?.aborted)return {ok:false,reason:"aborted"};
-    if(!object(data)||!exact(data,previewFields)||
+    // `someday` is absent from a pre-v28 server: that means "not Someday".
+    if(!object(data)||!(exact(data,previewFields)||exact(data,[...previewFields,"someday"]))||
       typeof data.expectedRevision!=="string"||
       !revision.test(data.expectedRevision)||
       !epoch(data.expectedPrivateEpoch)||
       !optionalEpoch(data.expectedPlanRevision)||
       !validMyPlanWhenDate(data.whenOn)||
+      (data.someday!==undefined&&typeof data.someday!=="boolean")||(data.someday===true&&data.whenOn!==null)||
       typeof data.writeAreaId!=="string"||
       !area.test(data.writeAreaId)||
       data.writeAreaId!==params.areaId||
       typeof data.restoreGeneration!=="string"||
       !uuid.test(data.restoreGeneration))
       return {ok:false,reason:"invalid-response"};
-    if(data.whenOn===params.whenOn)return {ok:false,reason:"unchanged"};
+    const wantSomeday=params.someday===true;
+    if(wantSomeday&&params.whenOn!==null)return {ok:false,reason:"invalid-request"};
+    const currentSomeday=data.someday===true;
+    if(wantSomeday?currentSomeday:data.whenOn===params.whenOn&&!currentSomeday)
+      return {ok:false,reason:"unchanged"};
+    if(params.expectedDueOn!==undefined&&params.whenOn!==null){
+      // The authorized When preflight returns the deadline with the SAME CAS.
+      // No deadline-write flag, second read or new mutation field is required.
+      // Fail closed on missing/malformed witness; CAS catches later changes.
+      const observed=response.headers.get("x-lumi-task-due-on");
+      const due=observed==="none"?null:observed;
+      if(observed===null||!validMyPlanWhenDate(due))
+        return {ok:false,reason:"invalid-response"};
+      if(due!==params.expectedDueOn)return {ok:false,reason:"stale"};
+    }
     const command:MyPlanWhenCommand={
       commandId:params.commandId??crypto.randomUUID(),
       taskId:params.taskId,whenOn:params.whenOn,
@@ -138,10 +162,42 @@ export async function prepareMyPlanWhen(params:{
       expectedPlanRevision:data.expectedPlanRevision,
       writeAreaId:data.writeAreaId,
       restoreGeneration:data.restoreGeneration,
+      ...(wantSomeday?{someday:true as const}:{}),
     };
     return validMyPlanWhenCommand(command)
-      ?{ok:true,command,previousWhenOn:data.whenOn}
+      ?{ok:true,command,previousWhenOn:data.whenOn,previousSomeday:currentSomeday}
       :{ok:false,reason:"invalid-response"};
+  }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
+}
+
+export type MyPlanWhenState={whenOn:string|null;someday:boolean;dueOn:string|null};
+/** #532: read-only, actor-authorized current personal When state of ONE task (same preflight GET as
+ * `prepareMyPlanWhen`, no new route): its own When day, Someday and the deadline witness header. Used
+ * where a list DTO carries no When/deadline (project detail tasks) before the When popover opens or a
+ * completion records `previousWhenOn`. Rendering it is never an ACL grant; every write re-checks. */
+export async function readMyPlanWhenState(params:{taskId:string;areaId:string;signal?:AbortSignal},
+  fetchImpl:typeof fetch=targetAppFetch):Promise<{ok:true;state:MyPlanWhenState}|{ok:false;reason:MyPlanWhenFailure}>{
+  if(!validStatusTaskId(params.taskId)||typeof params.areaId!=="string"||!area.test(params.areaId))
+    return {ok:false,reason:"invalid-request"};
+  if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+  let response:Response;
+  try{
+    response=await fetchImpl(url+"?"+new URLSearchParams({taskId:params.taskId}),readOptions(params.signal));
+  }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"offline"};}
+  if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+  if(response.status!==200)return {ok:false,reason:failure(response.status)};
+  if(!safeResponse(response))return {ok:false,reason:"invalid-response"};
+  try{
+    const data:unknown=await response.json();
+    if(params.signal?.aborted)return {ok:false,reason:"aborted"};
+    const observed=response.headers.get("x-lumi-task-due-on");
+    const due=observed==="none"?null:observed;
+    if(!object(data)||!(exact(data,previewFields)||exact(data,[...previewFields,"someday"]))||
+      !validMyPlanWhenDate(data.whenOn)||
+      (data.someday!==undefined&&typeof data.someday!=="boolean")||(data.someday===true&&data.whenOn!==null)||
+      data.writeAreaId!==params.areaId||observed===null||!validMyPlanWhenDate(due))
+      return {ok:false,reason:"invalid-response"};
+    return {ok:true,state:{whenOn:data.whenOn,someday:data.someday===true,dueOn:due}};
   }catch{return {ok:false,reason:params.signal?.aborted?"aborted":"invalid-response"};}
 }
 

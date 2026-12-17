@@ -28,7 +28,7 @@ async function workerReady(ms=5000):Promise<ServiceWorkerRegistration> {
 }
 
 export default function TargetPushSettings({language="cs",onActive}:{
-  language?:"cs"|"en";onActive?:(active:boolean)=>void;
+  language?:"cs"|"en";onActive?:(active:boolean|"unavailable")=>void;
 }){
   const cs=language==="cs";
   const t=(c:string,e:string)=>cs?c:e;
@@ -55,8 +55,11 @@ export default function TargetPushSettings({language="cs",onActive}:{
     const [settings,config]=await Promise.all([readTargetNotificationSettings(signal),readTargetPushConfig(signal)]);
     if(signal?.aborted)return;
     if(settings.ok===false&&settings.reason==="disabled"){setView({kind:"hidden"});onActiveRef.current?.(false);return;}
+    if(settings.ok===false){onActiveRef.current?.("unavailable");setView({kind:"error"});return;}
+    // A valid settings response proves that target owns alerts even when
+    // the separate VAPID/config read fails. Never infer ownership from an error.
     onActiveRef.current?.(true);
-    if(settings.ok===false||config.ok===false){setView({kind:"error"});return;}
+    if(config.ok===false){setView({kind:"error"});return;}
     const publicKey=config.value.available?config.value.publicKey:null;
     let device:Device="not_registered",thisTarget:string|null=null;
     if(!supported())device="unsupported";

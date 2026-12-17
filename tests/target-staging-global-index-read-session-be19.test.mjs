@@ -3,7 +3,7 @@ import {test} from "node:test";
 import {createGlobalIndexReadSession} from "../lib/target-staging-global-index-read-session.ts";
 
 const project=id=>({kind:"project",item:{
-  id,title:"Private "+id,areaId:"area-private",areaKind:"private",
+  id,title:"Private "+id,areaId:"area-private",areaKind:"private",status:"open",writable:true,
 }});
 const page=(items,cursor=null)=>({
   scope:"all",items,hasMore:cursor!==null,nextCursor:cursor,

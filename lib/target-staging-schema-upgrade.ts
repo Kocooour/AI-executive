@@ -22,7 +22,7 @@ export function upgradeTargetStagingV25(store: TargetStagingReadStore): TargetSc
     const {db} = context;
     const version = (db.prepare("SELECT value FROM metadata WHERE key='schema_version'").get() as
       {value:string} | undefined)?.value;
-    if (version === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) || version === "27") return {ok:true,status:"already_current"};
+    if (version === String(TARGET_STORE_PREVIOUS_SCHEMA_VERSION) || version === "27" || version === "28") return {ok:true,status:"already_current"};
     // The pinned writer already checked the complete v25 DDL, all data,
     // generation, anchor and witness. No guessed or partially migrated schema.
     if (version !== String(TARGET_STORE_LEGACY_SCHEMA_VERSION) ||

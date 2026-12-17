@@ -16,6 +16,8 @@ on:
       - 'lib/target-staging-title-search-client.ts'
       - 'lib/target-staging-title-search-session.ts'
       - 'tests/target-main-title-search-ui.test.mjs'
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +25,7 @@ permissions:
 
 jobs:
   main-title-search:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Main Search ${{ matrix.mode }} (Chromium, 390/1280px)
     # Playwright 1.56 does not support ubuntu-26.04; pin supported runner.
     runs-on: ubuntu-24.04

@@ -20,7 +20,7 @@ declare global {
 type Scope="all"|"personal"|"shared";
 type Kind="private"|"shared";
 const title=(name:string,id:string,kind:Kind="private")=>({
-  kind:"project",item:{id,title:name,areaId:kind+"-area",areaKind:kind},
+  kind:"project",item:{id,title:name,areaId:kind+"-area",areaKind:kind,status:"open",writable:true},
 });
 const result=(scope:Scope,items:ReturnType<typeof title>[],hasMore=false,nextCursor:string|null=null)=>({
   scope,items,hasMore,nextCursor,

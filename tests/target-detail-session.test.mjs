@@ -9,7 +9,7 @@ const read=file=>readFileSync(path.join(root,file),"utf8");
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"no-store"}});
 const task=(over={})=>({id:"t1",title:"Task one",projectId:"p1",areaId:"a1",areaKind:"private",
   status:"open",completedAtMs:null,dueOn:"2026-11-10",...over});
-const projectPage=(over={},tasks=[{id:"t1",title:"Task one",projectId:"p1",areaId:"a1",effectiveAreaId:"a1",areaKind:"private"}],more=null)=>({
+const projectPage=(over={},tasks=[{id:"t1",title:"Task one",projectId:"p1",areaId:"a1",effectiveAreaId:"a1",areaKind:"private",status:"open"}],more=null)=>({
   project:{id:"p1",title:"Project one",areaId:"a1",areaKind:"private",...over},
   tasks,hasMore:more!==null,nextCursor:more});
 const note=(over={})=>({id:"n1",title:"Note one",body:"Line 1\nLine 2",projectId:null,areaId:"a1",areaKind:"private",revision:3,...over});
@@ -51,7 +51,7 @@ test("task without a project makes no parent request",async()=>{
 });
 
 test("project: first page, then loadMore appends with the cursor chain",async()=>{
-  const row=id=>({id,title:"T "+id,projectId:"p1",areaId:"a1",effectiveAreaId:"a1",areaKind:"private"});
+  const row=id=>({id,title:"T "+id,projectId:"p1",areaId:"a1",effectiveAreaId:"a1",areaKind:"private",status:"open"});
   const cursor="abc.def";
   const fake=server(url=>url.searchParams.get("cursor")===null
     ?json(projectPage({},Array.from({length:25},(_,i)=>row("t"+String(i).padStart(2,"0"))),cursor))

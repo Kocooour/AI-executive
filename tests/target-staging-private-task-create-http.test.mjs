@@ -383,7 +383,7 @@ test("deleted CREATE: signed actor gets terminal no-future-write proof without t
 });
 
 test("reverse proxy: allowlisted public Origin creates a task against loopback Next URL",async()=>{
-  const fx=fixture(),publicOrigin="https://vm13861.tail412944.ts.net";
+  const fx=fixture(),publicOrigin="https://lumi.example.ts.net";
   const before=process.env.AI_EXECUTIVE_ALLOWED_ORIGINS;
   process.env.AI_EXECUTIVE_ALLOWED_ORIGINS=publicOrigin;
   const proxied=(origin,cmd)=>request("http://127.0.0.1:3000/api/target-staging/tasks",

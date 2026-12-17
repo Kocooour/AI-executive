@@ -14,13 +14,17 @@ export type ProjectTaskCreateCommand={
   taskId:string;commandId:string;projectId:string;restoreGeneration:string;title:string;
 };
 export type StructureCreateCommand=ProjectCreateCommand|ProjectTaskCreateCommand;
-export type StructureCreateResult="saved"|"denied"|"uncertain";
+/** "saved-reopened" (#533): a project-task create committed AND reopened its completed project
+ * (server-reported, also on replay). Every caller treats it as saved; see `structureSaved`. */
+export type StructureCreateResult="saved"|"saved-reopened"|"denied"|"uncertain";
+export const structureSaved=(result:StructureCreateResult|"blocked"):result is "saved"|"saved-reopened"=>
+  result==="saved"||result==="saved-reopened";
 /** The parent of a recovered task is authorized by the server's live detail
  * read, not the form or a client-stored command. Kind is derived from the
  * endpoint being queried (never trusted from the HTTP body). */
 export type StructureCommittedReceipt=
   |{status:"committed";kind:"project";id:string}
-  |{status:"committed";kind:"project-task";id:string;projectId:string};
+  |{status:"committed";kind:"project-task";id:string;projectId:string;projectReopened?:true};
 export type StructureReceipt=
   |StructureCommittedReceipt
   |"not_recorded"|"denied"|"unavailable";
@@ -85,10 +89,14 @@ export async function sendStructureCreate(
     const response=await fetchImpl(url(kind),opts(command,signal));
     if(signal.aborted||![200,201].includes(response.status))return "uncertain";
     const data=await bounded(response,signal);
-    if(!record(data)||keys(data)!==(response.status===201?"id,ok":"id,ok,replayed")||
+    const base=response.status===201?"id,ok":"id,ok,replayed";
+    const reopenedKeys=response.status===201?"id,ok,projectReopened":"id,ok,projectReopened,replayed";
+    // Only a project child can reopen a project, and only `true` is a valid flag value.
+    const reopened=kind==="project-task"&&record(data)&&keys(data)===reopenedKeys&&data.projectReopened===true;
+    if(!record(data)||(keys(data)!==base&&!reopened)||
       data.ok!==true||data.id!==expected(kind,command)||
       (response.status===200&&data.replayed!==true))return "uncertain";
-    return "saved";
+    return reopened?"saved-reopened":"saved";
   }catch{return "uncertain";}
 }
 async function receipt(
@@ -111,6 +119,9 @@ async function receipt(
       if(kind==="project-task"&&keys(data)==="id,projectId,status"&&
         readableProjectId(data.projectId))
         return {status:"committed",kind,id:data.id,projectId:data.projectId};
+      if(kind==="project-task"&&keys(data)==="id,projectId,projectReopened,status"&&
+        data.projectReopened===true&&readableProjectId(data.projectId))
+        return {status:"committed",kind,id:data.id,projectId:data.projectId,projectReopened:true};
     }
     return "unavailable";
   }catch{return "unavailable";}

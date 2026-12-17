@@ -54,7 +54,7 @@ test("task completion uses square control with screen reader label and large tou
   assert.match(ui,/statusWriteEnabled=false/);
   assert.match(ui,/statusWriteEnabled\s*\?\s*copy\.headerStatus/);
   assert.match(copySource(),/headerStatus:"Dokončení a vrácení změny se ověřují na serveru/);
-  assert.match(ui,/\{canComplete[\s\S]*?<button type="button" className="stagingMyPlanSquare stagingMyPlanComplete"/);
+  assert.match(ui,/:canComplete\s*\?<button type="button" className="stagingMyPlanSquare stagingMyPlanComplete"/);
   assert.match(ui,/aria-label=\{copy\.completeTask\(task\.title\)\}/);
   assert.match(copySource(),/completeTask:title=>"Dokončit úkol: "\+title/);
   assert.match(ui,/canComplete=\{canComplete\}/);

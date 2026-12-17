@@ -9,7 +9,7 @@ const indexPage={
   scope:"all" as const,
   items:[
     {kind:"note",item:{id:"n-3",title:"Ověřená poznámka",areaId:"area-shared",areaKind:"shared",projectId:null,revision:4}},
-    {kind:"project",item:{id:"p-1",title:"Ověřený projekt",areaId:"area-private",areaKind:"private"}},
+    {kind:"project",item:{id:"p-1",title:"Ověřený projekt",areaId:"area-private",areaKind:"private",status:"open",writable:true}},
     {kind:"task",item:{id:"t-2",title:"Úkol bez detailu",areaId:"area-private",areaKind:"private",projectId:null,status:"open",dueOn:null}},
   ],
   hasMore:false,nextCursor:null,

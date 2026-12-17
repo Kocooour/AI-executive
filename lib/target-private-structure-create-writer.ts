@@ -2,6 +2,7 @@
  * A child task NEVER supplies areaId: its effective Area is the live parent Area.
  * All decisions and idempotency state live inside the pinned BEGIN IMMEDIATE.
  */
+import {projectAutoReopenedBy,reopenCompletedProjectForTask} from "./target-project-status-core";
 import {createHash} from "node:crypto";
 import {actorScopedCreateCancelPrefix} from "./target-private-create-cancel-key";
 import type {DatabaseSync} from "node:sqlite";
@@ -33,8 +34,11 @@ export interface PrivateProjectTaskCreateCommand {
   readonly restoreGeneration:string;readonly title:string;
 }
 export type PrivateStructureCreateCommand=PrivateProjectCreateCommand|PrivateProjectTaskCreateCommand;
+/** `projectReopened`: this project-task create added the task to a COMPLETED project and reopened it
+ * in the same transaction (#533). Also reported on an idempotent replay and by the recovery read,
+ * derived from the immutable auto-reopen receipt, never from a client-side status read. */
 export type PrivateStructureCreateResult=
-  |{ok:true;replayed?:true}
+  |{ok:true;replayed?:true;projectReopened?:true}
   |{ok:false;reason:"invalid_request"|"unauthorized"|"unavailable"|
       "resync_required"|"idempotency_conflict"|"session_revoked"|"write_failed"};
 export type PrivateStructureCreateStatus=
@@ -42,7 +46,7 @@ export type PrivateStructureCreateStatus=
   |{ok:false;reason:"unavailable"|"idempotency_conflict"};
 export type PrivateStructureCreateRecovery=
   |{ok:true;status:"not_recorded"}
-  |{ok:true;status:"committed";id:string;projectId:string;areaId:string}
+  |{ok:true;status:"committed";id:string;projectId:string;areaId:string;projectReopened?:true}
   |{ok:false;reason:"unavailable"};
 
 export const PRIVATE_STRUCTURE_CREATE_RECEIPT_PREFIX=TARGET_STAGING_PRIVATE_STRUCTURE_CREATE_RECEIPT_PREFIX;
@@ -131,6 +135,9 @@ function liveWitness(db:DatabaseSync,actor:string,w:Witness):boolean{
     .get(w.id) as {id:string;project_id:string|null;area_id:string|null}|undefined;
   return t?.id===w.id&&t.project_id===w.projectId&&t.area_id===null;
 }
+/** The auto-reopen receipt key of a project-task create is bound to actor, project and command. */
+const taskReopenedProject=(db:DatabaseSync,actor:string,projectId:string,commandId:string)=>
+  projectAutoReopenedBy(db,actor,projectId,"task:"+commandId.toLowerCase());
 const denied=():PrivateStructureCreateResult=>({ok:false,reason:"unauthorized"});
 const failed=():PrivateStructureCreateResult=>({ok:false,reason:"write_failed"});
 
@@ -178,8 +185,9 @@ export function createPreflightedPrivateStructure(
       const w=db.prepare("SELECT value FROM metadata WHERE key=?").get(wk) as
         {value:string}|undefined;
       if(!w||w.value!==serializedWitness)return {ok:false,reason:"idempotency_conflict"};
-      return liveWitness(db,actor,witness)
-        ?{ok:true,replayed:true}:{ok:false,reason:"unavailable"};
+      if(!liveWitness(db,actor,witness))return {ok:false,reason:"unavailable"};
+      return kind==="project-task"&&taskReopenedProject(db,actor,projectId,command.commandId)
+        ?{ok:true,replayed:true,projectReopened:true}:{ok:true,replayed:true};
     }
     // Same pinned BEGIN IMMEDIATE as cancellation: a late POST with a
     // terminally cancelled command UUID can NEVER create a record.
@@ -212,6 +220,7 @@ export function createPreflightedPrivateStructure(
       :db.prepare("INSERT INTO tasks(id,project_id,title) VALUES(?,?,?)")
         .run(id,projectId,command.title);
     if(inserted.changes!==1||!liveWitness(db,actor,witness))return failed();
+    let projectReopened=false;
     if(kind==="project"){
       const p=db.prepare("SELECT revision FROM projects WHERE id=?")
         .get(id) as {revision:number}|undefined;
@@ -220,6 +229,12 @@ export function createPreflightedPrivateStructure(
       const t=db.prepare("SELECT revision,status,assignee_user_id FROM tasks WHERE id=?")
         .get(id) as {revision:number;status:string;assignee_user_id:string|null}|undefined;
       if(t?.revision!==0||t.status!=="open"||t.assignee_user_id!==null)return failed();
+      // v28: adding a task to a completed project reopens it in this transaction.
+      // It needs the same write right as the insert; "denied" rolls everything back.
+      const reopened=reopenCompletedProjectForTask(db,actor,projectId,
+        "task:"+command.commandId.toLowerCase(),Date.now());
+      if(reopened==="denied")return failed();
+      projectReopened=reopened==="reopened";
     }
     db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)").run(k,hash);
     db.prepare("INSERT INTO metadata(key,value) VALUES(?,?)")
@@ -228,7 +243,7 @@ export function createPreflightedPrivateStructure(
       return {ok:false,reason:"session_revoked"};
     if(!context.commit({kind:kind==="project"?"project_create":"project_task_create",
       payload:{}}))return failed();
-    return {ok:true};
+    return projectReopened?{ok:true,projectReopened:true}:{ok:true};
   },denied,failed);
 }
 
@@ -273,7 +288,9 @@ export function readPrivateStructureCreateRecovery(
   if(!witness||witness.kind!==kind||generation(db)!==witness.restoreGeneration||
     !liveWitness(db,actor,witness))return no();
   return {ok:true,status:"committed",id:witness.id,
-    projectId:witness.projectId,areaId:witness.areaId};
+    projectId:witness.projectId,areaId:witness.areaId,
+    ...(witness.kind==="project-task"&&taskReopenedProject(db,actor,witness.projectId,commandId)
+      ?{projectReopened:true as const}:{})};
 }
 
 /** Durable actor+command cancellation fence. An unknown command is cancelled

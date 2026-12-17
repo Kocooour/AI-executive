@@ -11,7 +11,7 @@ Tento dokument je provozní postup pro nasazovacího agenta (Codex). Odpovídá 
 | Data | `<checkout>/.data` (`store.sqlite`, `backups/`) | `/var/lib/ai-executive`, `ai-executive:ai-executive`, `0700` |
 | Tajné údaje | `<checkout>/.env` | `/etc/ai-executive/ai-executive.env`, `root:root`, `0600` |
 | Spuštění | dle stávající jednotky | `/usr/bin/node .../next start` přes hardened šablonu (`ProtectSystem=strict`, `ProtectHome=true`, bez capabilities) |
-| HTTPS | Tailscale Serve `https://vm13861.tail412944.ts.net:8443` → `http://127.0.0.1:3000` | beze změny |
+| HTTPS | Tailscale Serve `https://<server>.<tailnet>.ts.net:8443` → `http://127.0.0.1:3000` | beze změny |
 
 Důsledek: sdílený účet už nemůže číst data ani tajné údaje Lumi ani měnit kód, který s nimi běží. Aplikace se nemění, jen místo, odkud čte data (`AI_EXECUTIVE_DATA_DIR` musí být absolutní cesta, jinak se služba nespustí).
 
@@ -284,7 +284,7 @@ echo "Ulozeno: /var/backups/ai-executive/migrace.vars (bez tajnych udaju; origin
 - `User` je jeden obyčejný účet (`hermesadmin`), `FragmentPath` je `/etc/systemd/system/ai-executive.service`.
 - `EnvironmentFiles` je prázdné. V `.env` je to, co Next.js načítá z `cwd`. V checkoutu jsou **právě** `.env` a (sledovaný v gitu) `.env.example`; jakýkoli jiný `.env*` soubor (`.env.local`, `.env.production`) Next načítá také a postup by ho nepřenesl, blok se zastaví.
 - Klíče `Environment=` v jednotce jsou jen z množiny `NODE_ENV`, `PORT`, `AI_EXECUTIVE_DATA_DIR`, `AI_EXECUTIVE_SECURITY_OUTBOX_DIR`. Jiné klíče by se musely přenést do env souboru; to je rozhodnutí k nahlášení. `AI_EXECUTIVE_SECURITY_OUTBOX_DIR` se přenáší jen v podobě, kterou instaluje doplněk (`20-security-alerts.conf` s cestou `/var/lib/ai-executive-security/outbox`); jinak blok sám zastaví.
-- Port je `3000` na `127.0.0.1` a `tailscale serve status` ukazuje `https://vm13861.tail412944.ts.net:8443` → `http://127.0.0.1:3000`.
+- Port je `3000` na `127.0.0.1` a `tailscale serve status` ukazuje `https://<server>.<tailnet>.ts.net:8443` → `http://127.0.0.1:3000`.
 - „Ostatní neprázdné řádky `.env`“ je `0`. Nenulový počet znamená víceřádkovou hodnotu (např. PEM klíč), kterou systemd `EnvironmentFile` nečte stejně jako dotenv: **zastavit a nahlásit**, hodnotu nevypisovat.
 - Řádky `.env` s `$`, prefixem `export`, `#` v hodnotě bez uvozovek nebo komentářem za hodnotou: **systemd `EnvironmentFile` se liší od dotenv, který používá Next.js**. systemd neexpanduje `$VAR`, prefix `export` neakceptuje a `#` v hodnotě bere jako její součást, kdežto dotenv hodnotu bez uvozovek na `#` utne. Ve všech těchto případech blok **sám zastaví** (hodnota by se po přechodu jinak interpretovala, např. heslový hash nebo secret); `#` uvnitř hodnoty celé v uvozovkách je v pořádku. Počet řádků s uvozovkami jen nahlásit; hodnoty nevypisovat. Hash hesla v aktuálním formátu `scrypt:<sůl>:<hash>` je bezpečný.
 - Seznam „jiné jednotky/cron“ vždy obsahuje samotnou jednotku `ai-executive.service`; zajímají nás **další** soubory.
@@ -538,12 +538,35 @@ want "/api/store bez relace" "$(code http://127.0.0.1:3000/api/store)" 401
 want "/api/auth/status" "$(code http://127.0.0.1:3000/api/auth/status)" 200
 want "prihlasovaci stranka /" "$(code http://127.0.0.1:3000/)" 200
 echo "== HTTPS pres Tailscale Serve (stejne tri kontroly)"
-H=https://vm13861.tail412944.ts.net:8443
-want "HTTPS /api/store bez relace" "$(code $H/api/store)" 401
-want "HTTPS /api/auth/status" "$(code $H/api/auth/status)" 200
-want "HTTPS prihlasovaci stranka /" "$(code $H/)" 200
-tailscale serve status || true
-chk "Tailscale Serve miri na 127.0.0.1:3000" bash -c "tailscale serve status 2>&1 | grep -q '127.0.0.1:3000'"
+# BEGIN RUNBOOK HTTPS CHECK
+HTTPS_PORT=8443
+HTTPS_BASE=""
+resolve_https_base() {
+  local name
+  name="$(timeout 15 tailscale status --json 2>/dev/null | /usr/bin/node -e '
+let raw="";process.stdin.setEncoding("utf8");
+process.stdin.on("data",chunk=>{raw+=chunk;}).on("end",()=>{
+  try{
+    const name=String(JSON.parse(raw)?.Self?.DNSName??"").replace(/[.]$/,"");
+    const label="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+    if(name.length>253||!new RegExp("^"+label+"(?:[.]"+label+")+[.]ts[.]net$").test(name))process.exit(1);
+    process.stdout.write(name);
+  }catch{process.exit(1);}
+});')" || return 1
+  [ -n "$name" ] || return 1
+  HTTPS_BASE="https://$name:$HTTPS_PORT"
+}
+if resolve_https_base; then
+  https_want() { local actual; if actual="$(code "$HTTPS_BASE$2" 2>/dev/null)"; then want "$1" "$actual" "$3"; else echo "SELHANI: $1 (HTTPS nedostupne)" >&2; FAILS=$((FAILS+1)); fi; }
+  https_want "HTTPS /api/store bez relace" /api/store 401
+  https_want "HTTPS /api/auth/status" /api/auth/status 200
+  https_want "HTTPS prihlasovaci stranka /" / 200
+else
+  echo "SELHANI: nelze zjistit Tailscale HTTPS adresu" >&2
+  FAILS=$((FAILS+1))
+fi
+chk "Tailscale Serve miri na 127.0.0.1:3000" bash -o pipefail -c 'timeout 15 tailscale serve status 2>/dev/null | grep -F "127.0.0.1:3000" >/dev/null'
+# END RUNBOOK HTTPS CHECK
 
 echo "== integrita a pocty (po startu)"
 runuser -u ai-executive -- /usr/bin/node /opt/ai-executive/scripts/check-data.mjs /var/lib/ai-executive/store.sqlite > "$BK/fakta-po-startu.json"; rc=$?
@@ -570,7 +593,7 @@ Automatickou část spusťte **dřív**, než vlastník začne s kontrolami ní�
 
 Kontroly **vyžadující vlastníka** (požádat ho o ně a výsledek zapsat do hlášení; nelze je ověřit ze serveru):
 
-1. **Přihlášení** v prohlížeči/PWA na `https://vm13861.tail412944.ts.net:8443` stávajícím heslem (potvrzuje shodný hash a secret; relace ze starého běhu zůstanou platné, protože secret je stejný).
+1. **Přihlášení** v prohlížeči/PWA na `https://<server>.<tailnet>.ts.net:8443` stávajícím heslem (potvrzuje shodný hash a secret; relace ze starého běhu zůstanou platné, protože secret je stejný).
 2. **Push (vyžaduje vlastníka):** v Nastavení na iPhonu odeslat zkušební oznámení; musí dorazit. Počet `push_subscriptions` a `metadata` (VAPID) se nesmí změnit, jinak by předplatné přestalo platit.
 3. **Kalendář (vyžaduje vlastníka):** v pohledu Kalendář vynutit obnovení; počet `calendar_sources` se nezměnil a žurnál po obnovení neobsahuje chyby stahování (`journalctl -u ai-executive --since "5 min ago" --no-pager`).
 4. **Asistent (vyžaduje vlastníka, jen když `.env` obsahuje `OPENAI_API_KEY` nebo `HERMES_*`, viz klíče z kroku 1):** položit asistentovi krátký dotaz; musí odpovědět bez chyby spojení. Ověřuje, že poskytovatel AI a most Hermes jsou ze sandboxu dosažitelné (`RestrictAddressFamilies` povoluje jen IP a unixové sockety; most běžící na unixovém socketu v domově `hermesadmin` by byl skrytý `ProtectHome`).
@@ -674,10 +697,38 @@ code() { curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$1"; }
 want() { [ "$2" = "$3" ] && echo "OK    $1 ($2)" || { echo "SELHANI $1 (je $2, ma byt $3)"; exit 1; }; }
 want "/api/store bez relace" "$(code http://127.0.0.1:3000/api/store)" 401
 want "/api/auth/status" "$(code http://127.0.0.1:3000/api/auth/status)" 200
-want "HTTPS /api/store bez relace" "$(code https://vm13861.tail412944.ts.net:8443/api/store)" 401
+# BEGIN RUNBOOK ROLLBACK HTTPS AND INTEGRITY CHECK
+HTTPS_PORT=8443
+HTTPS_BASE=""
+resolve_https_base() {
+  local name
+  name="$(timeout 15 tailscale status --json 2>/dev/null | /usr/bin/node -e '
+let raw="";process.stdin.setEncoding("utf8");
+process.stdin.on("data",chunk=>{raw+=chunk;}).on("end",()=>{
+  try{
+    const name=String(JSON.parse(raw)?.Self?.DNSName??"").replace(/[.]$/,"");
+    const label="[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
+    if(name.length>253||!new RegExp("^"+label+"(?:[.]"+label+")+[.]ts[.]net$").test(name))process.exit(1);
+    process.stdout.write(name);
+  }catch{process.exit(1);}
+});')" || return 1
+  [ -n "$name" ] || return 1
+  HTTPS_BASE="https://$name:$HTTPS_PORT"
+}
+HTTPS_FAIL=0
+if resolve_https_base && HTTPS_CODE="$(code "$HTTPS_BASE/api/store" 2>/dev/null)" && [ "$HTTPS_CODE" = 401 ]; then
+  echo "OK    HTTPS /api/store bez relace (401)"
+else
+  echo "SELHANI: Tailscale HTTPS nelze overit" >&2
+  HTTPS_FAIL=1
+fi
 runuser -u "$OLD_USER" -- /usr/bin/node "$OLD_DIR/scripts/check-data.mjs" "$OLD_DATA/store.sqlite" | tee "$BK/fakta-po-navratu.json"
 cmp_tables "$BK/fakta-original.json" "$BK/fakta-po-navratu.json" "$VOLATILE" "$IGNORED"
+[ "$HTTPS_FAIL" -eq 0 ]
+# END RUNBOOK ROLLBACK HTTPS AND INTEGRITY CHECK
 ```
+
+Při nedostupnosti Tailscale se přesto dokončí lokální kontrola integrity a počtů; celý blok skončí nenulovým kódem a HTTPS zůstává nepotvrzeno. Zjišťování adresy má stejný 15sekundový limit a validaci jako nasazovací skript.
 
 **Kontrola:** `User=` je původní účet, `WorkingDirectory` původní checkout, `/api/store` → `401`, `/api/auth/status` → `200`, HTTPS `401`, integrita `ok`, počty beze změny.
 **Hlášení:** co selhalo (číslo kroku, výpis), že běží původní konfigurace, kde je uložen nový stav (`$BK/novy-stav-pred-navratem-*`, `/var/lib/ai-executive`), cesty záloh a zda byla použita obnova 9.2. Po návratu **nepokračovat** v dalším pokusu bez pokynu vlastníka.

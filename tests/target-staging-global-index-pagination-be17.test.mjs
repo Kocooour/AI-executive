@@ -6,7 +6,7 @@ import {
 } from "../lib/target-staging-global-index-client.ts";
 
 const project=id=>({kind:"project",item:{
-  id,title:"Project "+id,areaId:"a-private",areaKind:"private",
+  id,title:"Project "+id,areaId:"a-private",areaKind:"private",status:"open",writable:true,
 }});
 const task=(id,kind="private")=>({kind:"task",item:{
   id,title:"Task "+id,projectId:null,areaId:kind==="private"?"a-private":"s-shared",

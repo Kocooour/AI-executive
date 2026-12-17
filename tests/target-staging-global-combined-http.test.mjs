@@ -133,7 +133,7 @@ async function ok(promise){
     const k=x.kind;
     assert.ok(["project","task","note"].includes(k));
     assert.deepEqual(Object.keys(x.item).sort(),
-      (k==="project"?["areaId","areaKind","id","title"]:
+      (k==="project"?["areaId","areaKind","id","status","title","writable"]:
         k==="task"?["areaId","areaKind",
           ...(x.item.areaKind==="shared"?["assignedToMe"]:[]),
           "dueOn","id","projectId","status","title"]:
@@ -313,7 +313,7 @@ test("strict mixed child DTO rejects bodies, extra fields, order and missing wit
   const shared={areaId:"family-area",areaKind:"shared",access:"viewer",
     policyRevision:0,contentRevision:2,projectContentRevision:2};
   const p={kind:"project",item:{id:"b",title:"Private project",
-    areaId:"bob-private",areaKind:"private"}};
+    areaId:"bob-private",areaKind:"private",status:"open",writable:true}};
   const t={kind:"task",item:{id:"b",title:"Private task",
     projectId:null,areaId:"bob-private",areaKind:"private",
     status:"open",dueOn:null}};

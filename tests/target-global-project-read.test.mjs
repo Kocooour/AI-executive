@@ -96,10 +96,10 @@ test("global project DTO contains only project and effective Area fields",()=>{
   assert.ok(!JSON.stringify(bob.projects).includes("Erin private secret"));
   assert.deepEqual(bob.projects.find(p=>p.id==="s-family"),{
     id:"s-family",title:"Family project, no assignments",
-    areaId:"family-area",areaKind:"shared",
+    areaId:"family-area",areaKind:"shared",status:"open",writable:true,
   });
   assert.ok(bob.projects.every(x=>Object.keys(x).sort().join(",")===
-    "areaId,areaKind,id,title"));
+    "areaId,areaKind,id,status,title,writable"));
   assert.ok(bob.areaEpochs.some(a=>a.areaId==="family-area"&&a.access==="editor"));
   assert.ok(page(f,"carol").areaEpochs.some(a=>
     a.areaId==="family-area"&&a.access==="viewer"));

@@ -1,7 +1,7 @@
 "use client";
 /** E-1: private task candidates only. Mounted inside the verified Home reader;
  * no local persistence, no legacy fallback, no project inference. */
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useMemo,useRef,useState} from "react";
 import {useTargetWake,useTargetTick} from "./use-target-revalidation";
 import {wakeRetryDelay} from "../../lib/target-wake";
 import {useTargetRuntime} from "./target-data-provider";
@@ -12,6 +12,15 @@ import {detailIdOk} from "../../lib/target-detail-route";
 import {readHomeAttention,readMoreHomeAttention,changeHomeAttention,undoHomeAttention,HOME_ATTENTION_LIMIT,type HomeAttentionUndo}
   from "../../lib/target-home-attention-actions";
 import type {AttentionPage,AttentionItem} from "../../lib/target-staging-attention-client";
+import {TargetWhenAction} from "./target-row-actions";
+import {TaskQuickSquare,useTaskQuick} from "./target-task-quick-actions";
+import {readWithTransientRetry} from "../../lib/target-scope-read-retry";
+import {prepareMyPlanWhen,dispatchMyPlanWhen} from "../../lib/target-staging-my-plan-when-client";
+import {localMyPlanDate} from "../../lib/target-staging-my-plan-client";
+import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-staging-my-plan-when-undo";
+import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
+import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
+import type {WhenChoice} from "./target-when-popover";
 import "./target-home-attention.css";
 
 type Language="cs"|"en";
@@ -49,10 +58,15 @@ const labels={
     sourceWhen:"Source: personal plan (When)",evaluated:"Evaluated",loading:"Loading attention items…",open:"Open task"},
 } as const;
 
-export function TargetHomeAttention({language,openable,onRefusal,generation}:{
+export function TargetHomeAttention({language,openable,onRefusal,generation,whenWrite=false,planningRead=false,calendarFeed}:{
   language:Language;openable:boolean;onRefusal:()=>void;generation:string;
+  /** v28: "Odložit" opens the When popover and moves the personal day (When write gate). */
+  whenWrite?:boolean;planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
 }){
   const t=labels[language],runtime=useTargetRuntime();
+  // #532: one-tap completion square with guarded Undo (shared Home controller); Odložit (D4) stays.
+  const quick=useTaskQuick();
+  const quickPopover=quick?.popover;
   const [state,setState]=useState<State>({kind:"loading"});
   const [hidden,setHidden]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -69,6 +83,15 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
   const [undo,setUndo]=useState<DisplayUndo|null>(null);
   const [picker,setPicker]=useState<string|null>(null);
   const [custom,setCustom]=useState("");
+  const whenPopoverKey=useRef<string|null>(null);
+  useEffect(()=>()=>{
+    if(whenPopoverKey.current)quickPopover?.("attention:"+whenPopoverKey.current,false);
+  },[quickPopover]);
+  const [whenUndo,setWhenUndo]=useState<{original:ConfirmedWhen;title:string}|null>(null);
+  const wc=whenCopy(language);
+  // Stable identity: the open When popover refetches its load whenever this object changes.
+  const calendarDay=localMyPlanDate();
+  const calendar=useMemo(()=>deferCalendarFromFeed(calendarFeed,calendarDay),[calendarFeed,calendarDay]);
   const heading=useRef<HTMLHeadingElement>(null);
   const sectionRef=useRef<HTMLElement>(null),feedbackRef=useRef<HTMLParagraphElement>(null);
   const undoRef=useRef<HTMLButtonElement>(null),retryRef=useRef<HTMLButtonElement>(null);
@@ -104,6 +127,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
     refreshPending.current=false;focusPending.current=false;focusedBeforeSwap.current=null;pickerRef.current=null;
     setHidden(true);setState({kind:"loading"});setUndo(null);setNotice("");
     setBusy(false);setPicker(null);setExpanded(false);setCustom("");
+    quick?.conceal();
   };
   const {markHidden}=useTargetWake({
     hide:conceal,signedOut:conceal,
@@ -135,11 +159,20 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
       const active=document.activeElement;
       if(active&&sectionRef.current?.contains(active))focusedBeforeSwap.current=active;
       pickerRef.current=null;setPicker(null);setCustom("");setExpanded(false);
-      setState({kind:"error"});setUndo(null);
+      {quick?.conceal();setState({kind:"error"});}setUndo(null);
       if(unauthorized)onRefusal();
     };
     void (async()=>{
-      let result=await readHomeAttention(controller.signal,targetAppFetch,language);
+      // #534B: a re-read of the SAME ready view (the cards stay on screen) gets the bounded transient
+      // retry of the lists (one short retry for a 409 "stale", a back-off for 503): a stale answer that
+      // merely raced the user's own write must not conceal the shared quick-action state (the list
+      // completion's lingering check, focus and Undo). A refusal or a repeated failure still fails closed.
+      let result=before.state.kind==="ready"
+        ?(await readWithTransientRetry(async()=>{
+          const read=await readHomeAttention(controller.signal,targetAppFetch,language);
+          return read.status==="ok"?{ok:true as const,read}:{ok:false as const,reason:read.status,read};
+        },{alive:()=>!controller.signal.aborted&&live()})).read
+        :await readHomeAttention(controller.signal,targetAppFetch,language);
       // A fresh mount or a concealed wake can briefly encounter a busy
       // read child. Keep content concealed and re-verify the session before
       // each bounded retry. Never retry a refusal or a mutation.
@@ -215,9 +248,9 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
       const result=await readMoreHomeAttention(state.page,controller.signal);
       if(controller.signal.aborted||!live())return;
       if(result.status==="ok"){setState({kind:"ready",page:result.page});setExpanded(true);}
-      else{setUndo(null);setState({kind:"error"});setExpanded(false);
+      else{setUndo(null);{quick?.conceal();setState({kind:"error"});}setExpanded(false);
         if(result.status==="unauthorized")onRefusal();}
-    }catch{if(!controller.signal.aborted){setState({kind:"error"});setUndo(null);setExpanded(false);}}
+    }catch{if(!controller.signal.aborted){{quick?.conceal();setState({kind:"error"});}setUndo(null);setExpanded(false);}}
     finally{finish(controller);}
   }
   async function hide(item:AttentionItem,action:"snooze"|"dismiss",until:number|null){
@@ -244,6 +277,51 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
     }catch{if(!controller.signal.aborted){closePicker();setNotice(t.uncertain);refreshPending.current=true;}}
     finally{finish(controller);}
   }
+  /** "Odložit" moves the personal day (When); the task deadline is never touched. */
+  async function reschedule(item:AttentionItem,choice:WhenChoice){
+    if(state.kind!=="ready")return;
+    const controller=start();if(!controller)return;
+    setUndo(null);setWhenUndo(null);
+    try{
+      const prepared=await prepareMyPlanWhen({taskId:item.taskId,areaId:item.areaId,
+        whenOn:choice.kind==="day"?choice.whenOn:null,...(choice.kind==="someday"?{someday:true}:{}),
+        expectedDueOn:item.dueOn,signal:controller.signal},targetAppFetch);
+      if(controller.signal.aborted||!live())return;
+      if(prepared.ok===false){
+        setNotice(prepared.reason==="signed-out"?t.conflict:prepared.reason==="unavailable"||prepared.reason==="offline"?t.unavailable:t.conflict);
+        if(prepared.reason==="signed-out")onRefusal();
+        closePicker();refreshPending.current=true;return;
+      }
+      const result=await dispatchMyPlanWhen(prepared.command,targetAppFetch,controller.signal);
+      if(controller.signal.aborted||!live())return;
+      if(result.kind==="committed"){
+        // The When moved. A planned-day alert no longer applies; a deadline alert stays.
+        if(item.ruleId==="planned_date_passed")
+          setState(current=>current.kind!=="ready"?current:{kind:"ready",page:{...current.page,
+            items:current.page.items.filter(x=>x.attentionKey!==item.attentionKey)}});
+        setWhenUndo({original:{command:prepared.command,previousWhenOn:prepared.previousWhenOn,
+          previousSomeday:prepared.previousSomeday},title:item.title});
+        setNotice(choice.kind==="day"?wc.saved(shortDay(choice.whenOn,language)):choice.kind==="someday"?wc.savedSomeday:wc.savedNone);
+      }else setNotice(result.kind==="uncertain"?t.uncertain:t.conflict);
+      closePicker();focusPending.current=true;refreshPending.current=true;
+    }catch{if(!controller.signal.aborted){closePicker();setNotice(t.uncertain);refreshPending.current=true;}}
+    finally{finish(controller);}
+  }
+  async function restoreWhen(){
+    if(!whenUndo)return;
+    const controller=start();if(!controller)return;
+    const {original}=whenUndo;setWhenUndo(null);
+    try{
+      const ready=await prepareConfirmedWhenUndo(original,targetAppFetch,controller.signal);
+      if(controller.signal.aborted||!live())return;
+      if(ready.kind!=="ready"){setNotice(t.conflict);refreshPending.current=true;return;}
+      const result=await dispatchMyPlanWhen(ready.command,targetAppFetch,controller.signal);
+      if(controller.signal.aborted||!live())return;
+      setNotice(result.kind==="committed"?t.restored:result.kind==="uncertain"?t.uncertain:t.conflict);
+      focusPending.current=true;refreshPending.current=true;
+    }catch{if(!controller.signal.aborted){setNotice(t.uncertain);refreshPending.current=true;}}
+    finally{finish(controller);}
+  }
   async function restore(){
     if(!undo)return;
     const controller=start();if(!controller)return;
@@ -268,8 +346,10 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
     <button ref={retryRef} type="button" onClick={reload}>{t.retry}</button></section>;
   const {page}=state;
   if(page.explanationLanguage!==language||!page.explanations)return <p role="status">{t.loading}</p>;
-  if(!page.items.length&&!undo)return null;
-  const items=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
+  const visible=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
+  // A just completed card lingers briefly as a check beside its Undo (D1), even if the re-read dropped it.
+  const items=quick?quick.rows(visible,"attention"):visible;
+  if(!items.length&&!undo)return null;
   const explanations=new Map(page.explanations.map(x=>[x.attentionKey,x]));
   return <section ref={sectionRef} className="targetOverviewSection targetHomeAttention" data-testid="target-home-attention"
     aria-label={t.heading}>
@@ -277,11 +357,17 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
     {undo&&<button ref={undoRef} type="button" disabled={busy||picker!==null}
       aria-label={(undo.action==="snooze"?t.undoSnooze:t.undoDismiss)+undo.title}
       onClick={()=>void restore()}>{t.undo}</button>}
+    {whenUndo&&<button type="button" disabled={busy||picker!==null} data-testid="target-home-attention-when-undo"
+      aria-label={t.undoSnooze+whenUndo.title} onClick={()=>void restoreWhen()}>{t.undo}</button>}
     <ul>{items.map(item=>{
-      const explanation=explanations.get(item.attentionKey)!;
+      const explanation=explanations.get(item.attentionKey);
+      const lingering=quick?.isLingering(item.taskId)===true;
       return <li className="targetOverviewRow" key={item.attentionKey}
-        data-testid="target-home-attention-item" data-rule={item.ruleId}>
-        <span className="stagingMyPlanSquare targetHomeAttentionMarker" aria-hidden="true"/>
+        data-testid="target-home-attention-item" data-rule={item.ruleId} data-lingering={lingering?"true":undefined}>
+        {quick&&quick.statusWrite
+          ?<TaskQuickSquare quick={quick} task={item} group="attention"
+            tone={item.ruleId==="deadline_overdue"?"danger":item.ruleId==="deadline_soon"?"warning":undefined}/>
+          :<span className="stagingMyPlanSquare targetHomeAttentionMarker" aria-hidden="true"/>}
         <div className="targetOverviewRowBody">
           {openable&&detailIdOk(item.taskId)
             ?<button type="button" className="stagingMyPlanOpen" data-detail-row={"task:"+item.taskId}
@@ -289,16 +375,24 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
               onClick={event=>openTargetDetail({kind:"task",id:item.taskId,view:"Home"},event.currentTarget)}>
                 <strong>{item.title}</strong></button>
             :<strong>{item.title}</strong>}
-          <p className="targetHomeAttentionReason">{explanation.reason}</p>
-          <details className="targetOverviewWhy"><summary>{t.why}</summary>
+          {explanation&&<p className="targetHomeAttentionReason">{explanation.reason}</p>}
+          {explanation&&<details className="targetOverviewWhy"><summary>{t.why}</summary>
             <p>{explanation.why}</p>
-          </details>
-          <div className="targetHomeAttentionActions">
-            <button type="button" disabled={busy} aria-expanded={picker===item.attentionKey}
-              onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>
+          </details>}
+          {!lingering&&<div className="targetHomeAttentionActions">
+            {whenWrite
+              ?<TargetWhenAction language={language} taskId={item.taskId} title={item.title} today={localMyPlanDate()}
+                whenOn={item.whenOn} someday={false} dueOn={item.dueOn} planningRead={planningRead} calendar={calendar}
+                busy={busy} label={t.snooze} testId="target-home-attention-snooze"
+                deadlineStays={item.ruleId!=="planned_date_passed"}
+                onOpenChange={open=>{quickPopover?.("attention:"+item.attentionKey,open);
+                  if(open){whenPopoverKey.current=item.attentionKey;openPicker(item.attentionKey);}else if(pickerRef.current===item.attentionKey){whenPopoverKey.current=null;closePicker();}}}
+                onChoose={choice=>void reschedule(item,choice)}/>
+              :<button type="button" disabled={busy} aria-expanded={picker===item.attentionKey}
+                onClick={()=>openPicker(item.attentionKey)}>{t.snooze}</button>}
             <button type="button" disabled={busy} onClick={()=>void hide(item,"dismiss",null)}>{t.dismiss}</button>
-          </div>
-          {picker===item.attentionKey&&<div className="targetHomeAttentionActions">
+          </div>}
+          {picker===item.attentionKey&&!(whenWrite&&whenPopoverKey.current===item.attentionKey)&&<div className="targetHomeAttentionActions">
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",tomorrowMorning())}>{t.tomorrow}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+DAY)}>{t.day}</button>
             <button type="button" disabled={busy} onClick={()=>void hide(item,"snooze",Date.now()+7*DAY)}>{t.week}</button>
@@ -307,7 +401,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation}:{
               onChange={event=>setCustom(event.target.value)}/></label>
             <button type="button" disabled={busy||!custom} onClick={()=>void hide(item,"snooze",new Date(custom).getTime())}>{t.confirm}</button>
             <button type="button" disabled={busy} onClick={event=>{const row=event.currentTarget.closest("li");closePicker();
-              row?.querySelector<HTMLButtonElement>("button[aria-expanded]")?.focus();}}>{t.cancel}</button>
+              row?.querySelector<HTMLButtonElement>(whenWrite?"[data-testid=target-home-attention-snooze]":"button[aria-expanded]")?.focus();}}>{t.cancel}</button>
           </div>}
         </div>
       </li>;

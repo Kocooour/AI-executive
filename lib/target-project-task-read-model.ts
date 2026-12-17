@@ -14,9 +14,13 @@ export type TargetAuthorizedReadableProject = {
   id: string; title: string; areaId: string; areaKind: "private" | "shared";
 };
 
+/** #532: a project child row also carries its open/completed status (the project detail renders the
+ * completion square truthfully). The status is not more sensitive than the readable title. */
+export type TargetProjectReadableTask = TargetScopedReadableTask & { status: "open" | "completed" };
+
 export type TargetAuthorizedProjectTasksPage = {
   project: TargetAuthorizedReadableProject;
-  tasks: TargetScopedReadableTask[];
+  tasks: TargetProjectReadableTask[];
   hasMore: boolean;
   revision: string;
   linearization: TargetReadLinearization;
@@ -32,7 +36,7 @@ type ProjectRow = {
   role: string | null;
 };
 
-type TaskRow = { id: string; title: string; assignedToMe: number };
+type TaskRow = { id: string; title: string; assignedToMe: number; status: string };
 
 const ACTOR = /^[A-Za-z0-9_.:@-]{1,120}$/;
 const denied = (): TargetAuthorizedProjectTasksResult => ({ ok: false, reason: "unavailable" });
@@ -81,7 +85,7 @@ export function readAuthorizedProjectTasksPage(
 
     // Project children MUST inherit the project Area. A malformed explicit
     // task.area_id is not silently accepted as an alternative authorization.
-    const rows = db.prepare(`SELECT t.id AS id, t.title AS title,
+    const rows = db.prepare(`SELECT t.id AS id, t.title AS title, t.status AS status,
       CASE WHEN t.assignee_user_id = ? THEN 1 ELSE 0 END AS assignedToMe
       FROM tasks t
       WHERE t.project_id = ? AND t.area_id IS NULL
@@ -90,6 +94,7 @@ export function readAuthorizedProjectTasksPage(
         request.actorUserId, project.id, request.limit + 1, request.offset,
       ) as TaskRow[];
     const pageRows = rows.slice(0, request.limit);
+    if (pageRows.some(row => row.status !== "open" && row.status !== "completed")) return null;
     const revision = createHash("sha256").update("lumi:r2d:project-tasks:v1\0")
       .update(JSON.stringify([
         request.restoreGeneration, project.id, project.areaId, project.areaKind,
@@ -100,6 +105,7 @@ export function readAuthorizedProjectTasksPage(
       tasks: pageRows.map(row => ({
         id: row.id, title: row.title, projectId: project.id, areaId: project.areaId,
         effectiveAreaId: project.areaId, areaKind: project.areaKind,
+        status: row.status as "open" | "completed",
         ...(project.areaKind === "shared" ? { assignedToMe: row.assignedToMe === 1 } : {}),
       })),
       hasMore: rows.length > request.limit, revision,

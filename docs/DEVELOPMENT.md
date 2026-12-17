@@ -126,7 +126,9 @@ The [PR Checks workflow](../.github/workflows/pr-checks.yml) covers pull request
 - **Merges to `main` — `Main Regression` (post-merge release blocker).** On every push to `main` (and manual dispatch), run deployment script validation, `pnpm typecheck`, the complete `pnpm test` suite, `pnpm build`, and the Next-router HTTP smoke. Do not require this post-merge job as a PR status check. Failures must be investigated and fixed through a normal PR; no production release while the intended `main` commit has a failing or missing regression result.
 - **Before production — `Browser E2E` (exact-SHA manual release gate).** Run the complete browser suite only on the exact SHA being deployed, in addition to unit/build validation. A matching green E2E run is mandatory; it is not a merge prerequisite. Out-of-cycle full E2E requires explicit prior approval from the project owner. Targeted Playwright scenarios and path-scoped focused browser CI (such as IndexedDB) remain allowed for PR validation.
 
-The `PR Checks` concurrency group cancels superseded CI runs when the same PR receives a new push; it does not cancel the separate `main` regression. The existing change-scoped [R2d project read regressions](../.github/workflows/r2d-project-reads.yml) and [Focused IndexedDB browser](../.github/workflows/target-sync-indexeddb.yml) continue to run when their relevant paths change, and must be respected if they fail. The workflow intentionally does not introduce an ESLint invocation: this repository currently has no configured `lint` script or ESLint dependency. Patch whitespace, TypeScript and build checks remain enforced; adding ESLint is a separate toolchain change.
+**Draft PRs** run only `PR Checks`. Every other PR-triggered workflow (focused, scoped and acceptance browser suites, the R2d project read and C-3b focused unit regressions, and the Playwright config-impact dispatcher, whose `scope` job gates all its calls) adds `ready_for_review` to its event types and skips its jobs while the PR is a draft, so marking a PR ready starts them, also for a config-only change without a new push, and every later push repeats them (owner decision 2026-12-17; guarded by `tests/pr-draft-browser-gate.test.mjs`). Mark a PR ready before relying on browser coverage.
+
+The `PR Checks` concurrency group cancels superseded CI runs when the same PR receives a new push; it does not cancel the separate `main` regression. The existing change-scoped [R2d project read regressions](../.github/workflows/r2d-project-reads.yml) and [Focused IndexedDB browser](../.github/workflows/target-sync-indexeddb.yml) continue to run on non-draft PRs when their relevant paths change, and must be respected if they fail. The workflow intentionally does not introduce an ESLint invocation: this repository currently has no configured `lint` script or ESLint dependency. Patch whitespace, TypeScript and build checks remain enforced; adding ESLint is a separate toolchain change.
 
 If GitHub branch protection is unavailable or not enforced, manually verify (1) current PR head and `main` SHAs; (2) successful `PR Checks` for the latest integrated PR; (3) relevant focused security/integration/browser checks; (4) an immediate documented code review on the exact head SHA, with no actionable findings and all previous review threads resolved; and (5) a compare-and-swap head guard before merge. Configure rulesets, when available, to require only the stable `PR Checks` status on PRs, not `Main Regression` or `Browser E2E`. Existing protection requirements remain binding until they are explicitly changed by an authorized administrator. Never bypass a failing check or weaken an assertion to expedite a merge.
 
@@ -137,6 +139,21 @@ Outside the mandatory pre-deployment release gate, a full browser E2E run requir
 The [Browser E2E workflow](../.github/workflows/browser-e2e.yml) runs via **manual `workflow_dispatch` only**, with the exact 40-character `target_sha` required for **all** invocations. It is **mandatory immediately before deploying a release to the server**, not before each PR merge. Once all intended changes are merged into `main`, identify the exact 40-character SHA of `origin/main` that will be deployed. Dispatch the workflow on `main` with this explicit input: `gh workflow run browser-e2e.yml --ref main -f target_sha=<40-character-SHA>`. The job checks out **the input SHA**, verifies the actual checked-out `HEAD`, and records that SHA in the job summary and the workflow run name. Inspect the completed run, its `target_sha` label and successful `Verify exact E2E target SHA` step; verify the recorded checkout SHA is **identical** to the deployment target. Do not infer the tested SHA solely from GitHub Actions `head_sha`: that field identifies the dispatch ref, which may have advanced before or during the run. The pre-deployment check must complete successfully for all steps: locked dependency install, deployment-script syntax, `pnpm typecheck`, `pnpm test`, `pnpm build`, Chromium installation, and the entire `pnpm test:e2e` suite.
 
 The workflow uses Node.js 22, pnpm 10, and the locked Playwright Chromium version. The CI E2E server binds to `127.0.0.1:3100` with temporary SQLite data, throwaway credentials, and loopback mock CalDAV; no production secrets or database are used. The production build is reused with `E2E_SKIP_BUILD=1` only after a successful build in the same job. Tests remain sequential because they share one seeded instance; do not enable parallel workers without redesigning fixtures. On failure, use the workflow logs and the `lumi-playwright-*` trace artifact (retained seven days).
+
+**E-2/F-1 targeted push browser acceptance:** use two separate Playwright invocations, each with a fresh isolated harness (the same environment/profile as the corresponding steps in `.github/workflows/r3-personal-acceptance-browser.yml`, including `LUMI_TARGET_PUSH_E2E=true`):
+
+```sh
+pnpm exec playwright test e2e/target-push-delivery.spec.ts --grep-invert 'F-1:' --project=desktop --output=test-results/e2-push
+pnpm exec playwright test e2e/target-push-delivery.spec.ts --grep 'F-1:' --project=desktop --output=test-results/f1-planning
+```
+
+**#529 quick completion and When popover targeted browser acceptance:** one Playwright invocation in the personal acceptance environment (`LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true`, personal-v1 profile, `E2E_SKIP_BUILD=1` after one `pnpm build` with `NEXT_PUBLIC_LUMI_DESIGN_V1_PREVIEW=1`; the step in `.github/workflows/r3-personal-acceptance-browser.yml` is the reference). It covers D1 to D5 at 390 and 1280 px (including the touch-device swipe) and pixel contrast plus screenshots of the popover and the project circle in Night and Light. It seeds its own rows directly in the isolated store and never touches production state:
+
+```sh
+pnpm exec playwright test e2e/target-personal-defer-complete.spec.ts --project=desktop --output=test-results/defer-complete
+```
+
+Do not run the entire file in a single invocation: F-1 and E-2 advance the shared fixed server clock across multiple days, together exceeding the seven-day owner-session lifetime. The split preserves both the real session boundary and full coverage without extending authentication or weakening assertions.
 
 **Production deployment entrypoint:** After confirming the successful exact-SHA release E2E gate, use [deployment/DEPLOY.md](../deployment/DEPLOY.md) to run the **reviewed target commit's** `deployment/deploy-safe.sh` through the pinned-SHA launcher. Do not invoke the existing on-disk `/opt/ai-executive/deployment/deploy-safe.sh`: its older contents may omit a first-rollout initialization (including the owner-session revocation cutoff), even though it later fast-forwards the checkout.
 
@@ -167,6 +184,28 @@ Targeted `pnpm test:e2e -g "part of its name"` scenarios remain available locall
 6. Merge individual PRs only after their **clean current-head review**, all earlier comments/threads resolved, successful **PR Checks**, and relevant combined validation. If the repository enforces separate GitHub reviewer approvals, obey that protection until the owner changes it. The full Browser E2E suite is required later, before a server deployment, on the exact intended release commit. Delete temporary integration branches and worktrees only after the work is safely merged.
 
 If infrastructure provides preview deployments, configure one isolated preview per PR. Use preview-specific environment values and test data, and put its URL plus any setup steps in the PR. A preview must not share a writable production database, storage bucket/prefix, scheduled-job identity, or notification credentials.
+
+## Implementation in ChatGPT chat mode
+
+Owner decision 2026-12-17 ([AGENTS.md](../AGENTS.md#implementation-in-chatgpt-chat-mode-owner-decision-2026-12-17)): the owner may give an implementation brief to ChatGPT in chat mode, which has no local environment and does not watch CI by itself.
+
+1. **Brief.** The coordinator (Claude) writes the brief with milestone, scope, base SHA, branch `codex/<topic>` and the "work through the GitHub API" section.
+2. **Implementer.** ChatGPT creates the branch from the base SHA through the API, commits in logical steps, opens a **draft** PR right away (description starting with `Milestone:` and `Acceptance step / synthetic:`), and pushes.
+3. **CI rounds.** Draft PRs run only `PR Checks` (typecheck, selected unit tests, build); every other PR-triggered workflow (browser suites, focused security/ACL regressions, the config-impact dispatcher) skips drafts and starts on `ready_for_review` and on every later push (`tests/pr-draft-browser-gate.test.mjs` guards this). The owner pastes the standard message below after each CI round; the implementer reads Actions results and logs, fixes, pushes, and marks the PR **ready for review** only when CI is green and no finding is open.
+4. **Coordinator.** Claude watches the ready PR, performs the whole-diff review, runs the two independent testers and targeted browser checks, fixes small findings itself and returns larger ones as one consolidated PR review (the owner relays one standard message). Merge only on the owner's instruction; the release gates before deployment are unchanged.
+
+Standard message for each CI or review round:
+
+```text
+Pokračuj na svém otevřeném PR (Kocooour/AI-executive):
+1. Přes GitHub API načti stav posledního head: PR Checks a ostatní check-runs. Pokud něco běží, napiš jen „CI ještě běží“ a skonči.
+2. Pokud je něco červené: přečti log neúspěšného jobu, najdi příčinu, oprav ji commitem a pushni. Testy neoslabuj, kontroly nevypínej. Do PR napiš jednu větu, co jsi opravil.
+3. Pokud jsou v PR nové komentáře nebo review s nálezy: oprav je, pushni a na každý komentář odpověz, čím je vyřešený.
+4. Pokud je všechno zelené a žádný nález nezbývá: přepni PR na „ready for review“ a napiš „PR #N je připravený pro koordinátora“.
+Odpověz stručně: stav CI, co jsi udělal, SHA posledního commitu.
+```
+
+The implementer never weakens tests, disables checks or edits workflows to get green, and never runs the full `Browser E2E` release gate.
 
 ## A/B feature experiments
 

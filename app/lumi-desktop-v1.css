@@ -10,8 +10,8 @@
     bottom: calc(28px + env(safe-area-inset-bottom));
     display: grid;
     place-items: center;
-    width: 58px;
-    height: 58px;
+    width: 56px;
+    height: 56px;
     border: 1px solid var(--v1-accent);
     border-radius: 18px;
     background: var(--v1-accent);
@@ -98,5 +98,17 @@
 @media (prefers-reduced-motion: reduce) {
   .appShell[data-design-system="lumi-v1"] .desktopCaptureFab {
     transition: none;
+  }
+}
+
+/* Night retains all existing FAB placement, inspector and modal exclusions. */
+@media (min-width: 701px) {
+  html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .desktopCaptureFab {
+    width: 56px;
+    height: 56px;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .desktopCaptureFab:hover {
+    background: color-mix(in srgb, var(--accent) 88%, var(--text));
   }
 }

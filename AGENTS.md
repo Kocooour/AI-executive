@@ -13,6 +13,10 @@ Use the following four-role workflow for every development iteration, including 
    - Tester B covers regressions, edge cases, security implications, data integrity, and failure recovery.
 4. The primary strong model reviews both test reports, reproduces material findings when possible, coordinates fixes, and performs the final verification.
 
+### Implementation in ChatGPT chat mode (owner decision 2026-12-17)
+
+When the owner delegates implementation to ChatGPT in chat mode (no local checkout, no autonomous loop), the implementer works only through the GitHub API: it reads and edits files, creates commits on its own `codex/*` branch, opens a **draft** PR immediately and uses GitHub Actions as its test runner. The owner relays one standard "continue" message per CI round (template in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md#implementation-in-chatgpt-chat-mode)). Draft PRs run only `PR Checks`; every other PR-triggered workflow (browser suites, focused security/ACL regressions, the config-impact dispatcher) runs once the PR is marked ready for review, so browser and security coverage is always present on the ready head. The implementer marks the PR ready only when CI on its head is green and no review finding is open. The primary model (Claude) then owns the final whole-diff review, the two independent testers, browser verification and the merge on the owner's instruction; it may fix small findings itself (tests, copy, styles, roughly 20 lines) to avoid extra relay rounds and returns larger findings to the implementer as one consolidated PR review. A whole-diff review is required on the ready head and after every later push; pushes while the PR is still a draft are work in progress, not review rounds.
+
 Do not treat an implementation as complete before both independent testers have reported, unless agent tooling is unavailable or a higher-priority safety/system constraint prevents delegation. If that happens, state the limitation explicitly in the final response and perform equivalent local checks.
 
 ## Parallel development and testing

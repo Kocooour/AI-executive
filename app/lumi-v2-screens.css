@@ -1,0 +1,176 @@
+/* #527: presentation only. Never infer a completed state from list membership. */
+.authShell, .offlinePage {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100dvh;
+  justify-items: center;
+  font-family: var(--font-sans);
+}
+html[data-theme="night"] :is(.authShell,.offlinePage,.v2GlobalErrorBody) {
+  background: var(--v2-app-gradient);
+}
+.authCard { max-width: 420px; }
+.authCard label, .offlinePage p { color: var(--muted); }
+.authCard input { border-color: var(--control-border); }
+.authCard button:not(.secondaryAction), .offlinePage a, .offlinePage button, .v2GlobalError button {
+  background: var(--v1-accent);
+  color: var(--v1-on-accent);
+  border: 1px solid var(--v1-accent);
+  font: inherit;
+  font-weight: 650;
+  min-height: 44px;
+}
+.authCard .secondaryAction {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+}
+:is(.authCard,.offlinePage,.v2GlobalError) :is(a,button,input):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.v2GlobalErrorBody { margin: 0; background: var(--app-bg); color: var(--text); font-family: var(--font-sans); }
+.v2GlobalError {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px;
+  font-family: var(--font-sans);
+}
+.v2GlobalError button { padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+/* These are decorative identity marks; names remain the existing localized labels. */
+.brandMark, .authMark {
+  background: var(--v1-accent);
+  color: var(--v1-on-accent);
+}
+.v2LumiSpark { display: inline-grid; place-items: center; font-size: 24px; line-height: 1; }
+.authMark .v2LumiSpark { font-size: 32px; }
+.aiButton .v2LumiSpark { font-size: 22px; color: var(--text); }
+/* A decorative top rule, not a gradient fill. Preserve modal geometry and focus. */
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.undo,.tabNotice,[data-testid="target-private-task-created"],.inspectorDetail) {
+  background-image: var(--v2-rainbow-border);
+  background-repeat: no-repeat;
+  background-size: 100% 2px;
+  background-position: top left;
+}
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail) {
+  background-color: var(--surface-raised);
+  color: var(--text);
+}
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail)
+  :is(input,textarea,select) { border-color: var(--control-border); color: var(--text); }
+.appShell[data-design-system="lumi-v1"] :is(.captureModal,.confirmDialog,.assistantPanel,.mobileApprovalSheet,.mobileMore,.deferPopover,.inspectorDetail)
+  :is(button,input,textarea,select,summary):focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.v2TaskStatus { display: flex; align-items: center; gap: 8px; }
+.v2TaskStatusSquare {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 23px;
+  width: 23px;
+  height: 23px;
+  border: 2px solid var(--v1-neutral-stroke);
+  border-radius: 5px;
+}
+[data-task-status="completed"] > .v2TaskStatusSquare {
+  border-color: var(--v1-completed-fill);
+  background: var(--v1-completed-fill);
+  color: var(--v2-completed-check);
+}
+[data-task-status="completed"] > .v2TaskStatusSquare::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.targetDetailContent > [data-task-status="completed"] { color: var(--v1-completed-text); }
+html[data-theme="night"] :is(.entityIcon.projectIcon,.entityIcon.areaIcon,.entityIcon.noteIcon,.calmEmpty > span,.installStatus.installed) {
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+/* C6: the existing proposal stays distinguishable from ordinary chat and identity.
+   This changes neither proposal creation nor the existing confirmation path. */
+.appShell[data-design-system="lumi-v1"] .aiProposal {
+  border: 1px dashed var(--v1-proposal-stroke);
+  background: var(--v1-proposal-surface);
+  color: var(--v1-on-proposal);
+}
+html[data-theme="night"] .appShell[data-design-system="lumi-v1"] .aiProposal {
+  background: var(--v2-proposal-gradient);
+}
+.appShell[data-design-system="lumi-v1"] .proposalOrigin {
+  color: var(--v1-on-proposal);
+}
+.appShell[data-design-system="lumi-v1"] .aiProposal.resolved { opacity: 1; }
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) {
+  background-color: var(--surface-raised);
+  color: var(--text);
+  border: 1px solid var(--control-border);
+}
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) button {
+  color: var(--text);
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  min-height: 44px;
+  font: inherit;
+}
+.appShell[data-design-system="lumi-v1"] :is(.undo,.tabNotice,[data-testid="target-private-task-created"]) button:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.appShell[data-design-system="lumi-v1"] .mobileMore .mobileMoreHeader {
+  background-image: var(--v2-rainbow-border);
+  background-size: 100% 2px;
+  background-repeat: no-repeat;
+  background-position: top left;
+}
+.appShell[data-design-system="lumi-v1"] .captureModal :is(input,textarea,select) {
+  font: inherit;
+  background: var(--input-bg);
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+  min-height: 44px;
+}
+.appShell[data-design-system="lumi-v1"] .captureModal form button:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 1px solid var(--accent);
+  min-height: 44px;
+  font: inherit;
+  border-radius: 10px;
+}
+.offlinePage button { padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+body:has(> :is(.authShell,.offlinePage)) { padding-bottom: 0; }
+
+/* CI #531: the 3px focus ring with a 2px offset needs a clear band
+   outside the field. The implicit label used to touch the input, so the
+   upper ring crossed the label's painted glyphs in both themes. */
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-capture"],[data-testid="target-private-note-areas"]) > label,
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-form"],[data-testid="target-private-create-form"]) label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-form"],[data-testid="target-private-create-form"]) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-block: 12px;
+}
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-capture"],[data-testid="target-private-note-areas"]) > label {
+  margin-block: 12px;
+}
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-form"],[data-testid="target-private-create-form"]) > p {
+  margin: 0;
+}
+.appShell[data-design-system="lumi-v1"] :is([data-testid="target-private-task-capture"],[data-testid="target-private-note-areas"]) :is(input,textarea,select) {
+  width: 100%;
+  min-width: 0;
+}

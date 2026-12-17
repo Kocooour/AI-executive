@@ -9,6 +9,8 @@ on:
       - ".github/workflows/global-index-preview-browser.yml"
       - "app/target-staging/global-index/preview/**"
       - "app/ui/target-staging-global-index-preview.tsx"
+      - "app/ui/target-staging-note-preview.tsx"
+      - "app/ui/target-staging-project-tasks-preview.tsx"
       - "lib/target-staging-global-index-client.ts"
       - "lib/target-staging-global-index-lifecycle.ts"
       - "e2e/global-index-preview-ui09a.spec.ts"
@@ -16,6 +18,8 @@ on:
       - "lib/target-staging-index-detail-links.ts"
       - "e2e/auth.setup.ts"
       - "playwright.config.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +31,7 @@ concurrency:
 
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Global index privacy preview (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 25

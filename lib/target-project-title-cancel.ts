@@ -10,7 +10,7 @@ import {verifiedActor,type TargetStagingReadCredential} from "./target-task-auth
 import {isTargetStagingSessionTokenHash,lookupLiveTargetStagingSession} from "./target-staging-durable-session";
 import {withPinnedTargetStagingWrite} from "./target-staging-pinned-write";
 import type {TargetStagingReadStore} from "./target-task-staging-reader";
-import {TARGET_STORE_SCHEMA_VERSION,TARGET_STAGING_AUDIT_MAX_EVENTS,
+import {hasTargetInboxSchema,TARGET_STAGING_AUDIT_MAX_EVENTS,
   TARGET_STAGING_PROJECT_TITLE_CANCEL_PREFIX} from "./target-store-bootstrap";
 
 const BINDING=/^[A-Za-z0-9_-]{43}$/;
@@ -58,7 +58,7 @@ export function cancelTargetProjectTitle(
       return {ok:false,reason:"resync_required"};
     const version=db.prepare("SELECT value FROM metadata WHERE key='schema_version'")
       .get() as {value:string}|undefined;
-    if(version?.value!==String(TARGET_STORE_SCHEMA_VERSION))return failed();
+    if(!hasTargetInboxSchema(version?.value))return failed();
     const page=readAuthorizedProjectTasksPage(db,{
       actorUserId:actor,projectId:request.projectId,limit:1,offset:0,
       restoreGeneration:request.restoreGeneration.toLowerCase(),

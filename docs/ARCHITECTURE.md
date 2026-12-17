@@ -23,7 +23,7 @@ oprávnění a není alternativou k serverové ACL. Neotevíratelné ID se nepl�
 První zapnutí při revizi nastavení 0 a výchozím UTC uloží zónu prohlížeče
 přes stávající revizně chráněný PATCH; pozdější zapnutí volbu nemění.
 E-2 vault `target_push_subscriptions` v aplikační SQLite zůstává mimo
-backup/export; target schéma zůstává v27. Existující plánovač přebírá
+backup/export; target schéma zůstává v27 (v28 viz „Cílové schéma v28 — Někdy a dokončení projektu“ níže). Existující plánovač přebírá
 legacy task attention i bez VAPID (žádné duplicitní upozornění), ale
 odesílá jen s platnými samostatnými klíči; legacy reminders se nemění.
 Před odhlášením E-3 ověří serverový stav konkrétního endpointu a případně
@@ -573,9 +573,9 @@ openssl rand -base64 48
 unset AI_EXECUTIVE_PASSWORD
 ```
 
-Store the printed `scrypt:<salt>:<hash>` value as `AI_EXECUTIVE_PASSWORD_HASH`, the random value as `AI_EXECUTIVE_SESSION_SECRET`, and set `AI_EXECUTIVE_AUTH_ENABLED=true` in the required root-managed service environment. The colon-separated form avoids dotenv expansion; legacy dollar-separated hashes remain accepted for migration. If a proxy reconstructs a different request URL, add the exact comma-separated browser origin to `AI_EXECUTIVE_ALLOWED_ORIGINS`. Authentication protects every data, backup, notification and AI API with an opaque 7-day HttpOnly, Secure, SameSite=Strict session cookie. Sign-out clears the current browser cookie; rotate the session secret to revoke all existing sessions. Use `https://vm13861.tail412944.ts.net:8443` on iPhone. On a Mac SSH tunnel, consistently open `http://localhost:3000` (do not switch between `localhost` and `127.0.0.1`) and verify that a reload keeps the session. The plaintext tailnet IP is intentionally unsuitable for secure sign-in.
+Store the printed `scrypt:<salt>:<hash>` value as `AI_EXECUTIVE_PASSWORD_HASH`, the random value as `AI_EXECUTIVE_SESSION_SECRET`, and set `AI_EXECUTIVE_AUTH_ENABLED=true` in the required root-managed service environment. The colon-separated form avoids dotenv expansion; legacy dollar-separated hashes remain accepted for migration. If a proxy reconstructs a different request URL, add the exact comma-separated browser origin to `AI_EXECUTIVE_ALLOWED_ORIGINS`. Authentication protects every data, backup, notification and AI API with an opaque 7-day HttpOnly, Secure, SameSite=Strict session cookie. Sign-out clears the current browser cookie; rotate the session secret to revoke all existing sessions. Use `https://<server>.<tailnet>.ts.net:8443` on iPhone. On a Mac SSH tunnel, consistently open `http://localhost:3000` (do not switch between `localhost` and `127.0.0.1`) and verify that a reload keeps the session. The plaintext tailnet IP is intentionally unsuitable for secure sign-in.
 
-Passkeys are optional and keep password sign-in as recovery. Set `AI_EXECUTIVE_PASSKEY_ORIGINS` to an exact comma-separated allowlist such as `https://vm13861.tail412944.ts.net:8443,http://localhost:3000`. Each hostname is a separate WebAuthn RP ID; an iCloud-synced passkey is shared across devices only when they use the same HTTPS hostname. Registration requires an existing authenticated owner session, user verification, and a one-time five-minute challenge. Credentials, counters, and metadata are stored in SQLite; private keys never leave the authenticator.
+Passkeys are optional and keep password sign-in as recovery. Set `AI_EXECUTIVE_PASSKEY_ORIGINS` to an exact comma-separated allowlist such as `https://<server>.<tailnet>.ts.net:8443,http://localhost:3000`. Each hostname is a separate WebAuthn RP ID; an iCloud-synced passkey is shared across devices only when they use the same HTTPS hostname. Registration requires an existing authenticated owner session, user verification, and a one-time five-minute challenge. Credentials, counters, and metadata are stored in SQLite; private keys never leave the authenticator.
 
 ## AI provider
 
@@ -1005,7 +1005,7 @@ Target-staging write and POST-shaped preflight/receipt handlers use
 This validates the browser-supplied `Origin` as an exact canonical HTTP(S)
 origin equal to the internal `request.url` origin **or** to one of the exact
 comma-separated entries in `AI_EXECUTIVE_ALLOWED_ORIGINS`. In production,
-the browser may use `https://vm13861.tail412944.ts.net` while Next sees a
+the browser may use `https://<server>.<tailnet>.ts.net` while Next sees a
 loopback `http://127.0.0.1:3000` URL. This is expected; **target writes
 respect the same configured public-origin allowlist as legacy**.
 
@@ -1024,3 +1024,16 @@ loopback request URL plus an allowed public `Origin`. The opt-in
 `Personal acceptance on the real isolated store` browser job exercises a
 real task CREATE through a loopback reverse proxy preserving Host/Origin
 while adding no forwarded-host metadata.
+
+### Cílové schéma v28 — Někdy a dokončení projektu (#529)
+
+Aditivní změna cílového úložiště (`lib/target-project-status-schema.ts`), identická pro čerstvou bootstrap a pro explicitní upgrade v27 → v28 (`lib/target-project-status-schema-upgrade.ts`, v řetězu skriptu `scripts/target-staging-upgrade-inbox.mjs --apply`; nikdy při startu ani z HTTP požadavku, bez produkčního běhu):
+
+- `projects.status` (`open|completed`) a `projects.completed_at_ms` s triggery soudržnosti a přírůstkem `revision` při změně stavu (change log a synchronizace tedy projekt hlásí automaticky).
+- `personal_task_someday(user_id, task_id, revision)`: osobní stav Někdy, vzájemně se vylučující s řádkem v `personal_task_plans`, stejné ACL guardy a úklid při ztrátě oprávnění, změna zvyšuje `personal_plan_epochs` o jedna za řádek. Na rozdíl od dne přežívá dokončení úkolu (Undo jej tak obnoví).
+- `project_status_receipts` a `project_status_receipt_tasks`: neměnný, ohraničený (8192) ledger bez obsahu; druhá tabulka je přesná množina úkolů dokončených jednou akcí (nejvýše 200) pro Undo vše-nebo-nic. Journal má druh `project_status`.
+- Zápis: `lib/target-project-status-writer.ts` (příkaz `…/project-status/command`, default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED`): ACL projektu i každého dotčeného úkolu v jedné `BEGIN IMMEDIATE`, CAS projektu, digest množiny otevřených úkolů, idempotence, atomický zápis. Přidání úkolu do dokončeného projektu jej znovu otevře ve stejné transakci (`reopenCompletedProjectForTask`; stejné právo zápisu jako vložení úkolu, jinak se zápis zamítne celý).
+- Čtení: `…/task-temporal/planning` (`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED`) vrací jen počty zátěže po dnech (vlastní práce podle vlastního Kdy, cizí a nepřidělené sdílené úkoly jen podle společného termínu) a seznam vlastního Někdy; seznam projektů nese `status` a `writable`.
+- Preflight kontroluje soudržnost stavu projektu, ACL a vyloučení Někdy vůči dni, ohraničení a vazby receiptů.
+
+**Rychlé akce mimo Můj plán (#532, bez změny schématu, route i příznaků):** Domů (seznamy i Pozornost), Nadcházející a úkoly v detailu projektu používají stejné transporty jako Můj plán (`…/task-temporal/status` preflight + jeden `PATCH`, receipt; `…/personal-when/command` preflight + jeden `PATCH`) a jeho brány (`statusWrite`, `whenWrite`). Stav zápisu drží jeden controller v kontejneru seznamu (`app/ui/target-task-quick-actions.tsx`), ne řádek; nejistý výsledek drží přesný příkaz a další klepnutí ho pošle znovu se stejným `commandId`. Aditivní změna čtecího kontraktu: `GET /api/target-staging/projects/[projectId]/tasks` vrací u každého úkolu navíc `status` (`open`/`completed`), allowlistovaný v čtecím podprocesu i klientském parseru; nic dalšího se nevydává. Kde DTO neobsahuje Kdy a termín (detail projektu), klient je před otevřením okna Kdy přečte stejným preflightem `GET …/personal-when/command` (hlavička `x-lumi-task-due-on`). Ovladače se zobrazují jen u vlastních soukromých úkolů a u sdílených úkolů přidělených aktérovi (řešitel je invariantem úložiště editor/admin); server každý zápis ověřuje znovu.

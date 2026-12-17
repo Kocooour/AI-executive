@@ -199,3 +199,58 @@ test("invalid generation, wrong Area, read-only credentials and revoked durable 
   assert.equal(state(fx,"bob","p-bob").whenOn,"2026-11-04");
   assert.equal(receipts(fx).length,1);
 });
+
+// v28 (#529): the actor-private Someday state.
+const someday=(fx,who,id)=>fx.db.prepare(
+  "SELECT revision FROM personal_task_someday WHERE user_id=? AND task_id=?").get(who,id);
+function somedayCommand(fx,token,who,taskId,wantSomeday,whenOn=null){
+  const c=command(fx,token,who,taskId,whenOn);
+  c.expectedPlanRevision=state(fx,who,taskId)?.revision??someday(fx,who,taskId)?.revision??null;
+  if(wantSomeday)c.someday=true;
+  return c;
+}
+test("Someday: none, day and Someday are three distinct private states with exact epoch accounting",()=>{
+  const fx=fixture(),token=fx.authority.issueWritable("alice").sessionToken;
+  const dueBefore=fx.db.prepare("SELECT due_on AS d,revision FROM tasks WHERE id='p-alice'").get();
+  const e0=epoch(fx,"alice");
+  const toSomeday=somedayCommand(fx,token,"alice","p-alice",true);
+  assert.equal(validTargetStagingPersonalWhenCommand(toSomeday),true);
+  assert.deepEqual(fx.authority.changePersonalWhen(token,toSomeday),{ok:true});
+  assert.equal(state(fx,"alice","p-alice"),undefined,"no fake date");
+  assert.equal(someday(fx,"alice","p-alice").revision,0);
+  assert.equal(epoch(fx,"alice"),e0+1);
+  assert.deepEqual(fx.authority.changePersonalWhen(token,toSomeday),{ok:true,replayed:true});
+  assert.deepEqual(fx.authority.changePersonalWhen(token,somedayCommand(fx,token,"alice","p-alice",true)),denied("unchanged"));
+  // Someday -> day is two row operations and one atomic transaction.
+  const toDay=somedayCommand(fx,token,"alice","p-alice",false,"2026-12-12");
+  assert.deepEqual(fx.authority.changePersonalWhen(token,toDay),{ok:true});
+  assert.equal(someday(fx,"alice","p-alice"),undefined);
+  assert.equal(state(fx,"alice","p-alice").whenOn,"2026-12-12");
+  assert.equal(epoch(fx,"alice"),e0+3);
+  // day -> Someday
+  assert.deepEqual(fx.authority.changePersonalWhen(token,somedayCommand(fx,token,"alice","p-alice",true)),{ok:true});
+  assert.equal(state(fx,"alice","p-alice"),undefined);
+  assert.equal(epoch(fx,"alice"),e0+5);
+  // Someday -> none (Odebrat Kdy)
+  assert.deepEqual(fx.authority.changePersonalWhen(token,somedayCommand(fx,token,"alice","p-alice",false)),{ok:true});
+  assert.equal(someday(fx,"alice","p-alice"),undefined);
+  assert.equal(epoch(fx,"alice"),e0+6);
+  assert.deepEqual({...fx.db.prepare("SELECT due_on AS d,revision FROM tasks WHERE id='p-alice'").get()},{...dueBefore},
+    "Someday never touches the shared deadline or the task revision");
+  assert.equal(inspectIsolatedTargetStore({...fx.store,mode:"r2-model"}).ok,true);
+});
+test("Someday: strict command, stale CAS, ACL and no leakage between actors",()=>{
+  const fx=fixture(),token=fx.authority.issueWritable("alice").sessionToken;
+  const c=somedayCommand(fx,token,"alice","p-alice",true);
+  for(const bad of [{someday:false},{whenOn:"2026-12-12"},{someday:"yes"}])
+    assert.equal(validTargetStagingPersonalWhenCommand({...c,...bad}),false);
+  assert.deepEqual(fx.authority.changePersonalWhen(token,{...c,expectedPrivateEpoch:99}),denied("stale_revision"));
+  // A foreign private task and a viewer-only shared task cannot be marked Someday.
+  const bob=somedayCommand(fx,token,"alice","p-alice",true);
+  assert.notDeepEqual(fx.authority.changePersonalWhen(token,{...bob,taskId:"p-bob"}),{ok:true});
+  assert.equal(someday(fx,"alice","p-bob"),undefined);
+  assert.equal(someday(fx,"bob","p-bob"),undefined);
+  assert.deepEqual(fx.authority.changePersonalWhen(token,c),{ok:true});
+  assert.equal(someday(fx,"bob","p-alice"),undefined);
+  assert.equal(epoch(fx,"bob"),0,"another actor's private epoch never moves");
+});

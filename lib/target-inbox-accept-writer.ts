@@ -12,6 +12,8 @@
  * target metadata (v27) because the v27 C-3a receipts cannot represent
  * compound task relocation + triage revisions. Do not reuse those receipts.
  */
+import {projectAutoReopenedBy,reopenCompletedProjectForTask} from "./target-project-status-core";
+import {readPersonalSomeday} from "./target-personal-someday";
 import {createHash} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
 import type {TargetStagingReadStore} from "./target-task-staging-reader";
@@ -70,7 +72,9 @@ export type InboxAcceptUndoCommand={
   expectedPrivateEpoch:number;expectedPlanRevision:number|null;
 };
 export type InboxAcceptResult=
-  |{ok:true;replayed?:true}
+  /** `projectReopened`: this Accept moved the task into a COMPLETED project, which it reopened
+   * atomically (UX-UI point 9 / D5: the user is told, never a silent reopen). */
+  |{ok:true;replayed?:true;projectReopened?:true}
   |{ok:false;reason:"invalid_request"|"unavailable"|"stale_revision"|
       "session_revoked"|"resync_required"|"idempotency_conflict"|"write_failed"};
 type TaskRow={
@@ -90,7 +94,9 @@ type Receipt={
   v:1;kind:"accept";actor:string;taskId:string;digest:string;
   commandId:string;restoreGeneration:string;
   before:{projectId:string|null;areaId:string|null;effectiveAreaId:string;whenOn:string|null;
-    planRevision:number|null;taskRevision:number;triageRevision:number};
+    planRevision:number|null;taskRevision:number;triageRevision:number;
+    /** v28: a Someday row cleared by dating the task; Undo restores it. */
+    somedayCleared?:true};
   after:{projectId:string|null;areaId:string|null;effectiveAreaId:string;whenOn:string|null;
     planRevision:number|null;taskRevision:number;triageRevision:number;
     triagedAtMs:number};
@@ -284,7 +290,10 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
   const keyId=receiptKey(ACCEPT,actor,c.commandId),digest=acceptDigest(c);
   const existing=readReceipt(db,keyId);
   if(existing)return existing.actor===actor&&existing.taskId===c.taskId&&
-      existing.digest===digest?{ok:true,replayed:true}:bad("idempotency_conflict");
+      existing.digest===digest
+      ?{ok:true,replayed:true,...(acceptReopenedProject(db,actor,existing.after.projectId,c.commandId)
+        ?{projectReopened:true as const}:{})}
+      :bad("idempotency_conflict");
   if(db.prepare("SELECT 1 FROM metadata WHERE key=?").get(keyId))
     return bad("idempotency_conflict");
   if(!checkCapacity(db,"accept"))return bad("write_failed");
@@ -367,6 +376,19 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
         task.project_id,task.area_id);
     if(moved.changes!==1)return bad("stale_revision");
   }
+  let projectReopened=false;
+  if(relocated&&nextProject!==null){
+    // Owner decision 2026-12-06: moving a task into a COMPLETED project reopens
+    // it atomically; Undo of the accept leaves the project open.
+    const reopened=reopenCompletedProjectForTask(db,actor,nextProject,
+      "task:"+c.commandId.toLowerCase(),Date.now());
+    if(reopened==="denied")return bad("unavailable");
+    projectReopened=reopened==="reopened";
+  }
+  // v28: dating a Someday task clears Someday (exclusive states); Undo restores it.
+  const somedayCleared=planning&&nextWhen!==null&&readPersonalSomeday(db,actor,c.taskId)!==null;
+  if(somedayCleared&&db.prepare("DELETE FROM personal_task_someday WHERE user_id=? AND task_id=?")
+    .run(actor,c.taskId).changes!==1)return bad("write_failed");
   if(planning){
     if(!plan){
       const inserted=db.prepare(`INSERT INTO personal_task_plans
@@ -397,12 +419,13 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
      after.project_id!==nextProject||after.area_id!==nextArea||
      (afterPlan?.when_on??null)!==nextWhen||
      (afterPlan?.revision??null)!==expectedPlanRevision||
-     afterEpoch!==snapshot.personalPlanEpoch+(planning?1:0))
+     afterEpoch!==snapshot.personalPlanEpoch+(planning?1:0)+(somedayCleared?1:0))
     return bad("write_failed");
   storeReceipt(db,keyId,{
     v:1,kind:"accept",actor,taskId:c.taskId,digest,
     commandId:c.commandId.toLowerCase(),
-    restoreGeneration:c.restoreGeneration.toLowerCase(),before,
+    restoreGeneration:c.restoreGeneration.toLowerCase(),
+    before:somedayCleared?{...before,somedayCleared:true as const}:before,
     after:{projectId:nextProject,areaId:nextArea,
       effectiveAreaId:action.effectiveAreaId==="unchanged"
         ?snapshot.snapshot.currentAreaId:action.effectiveAreaId,
@@ -411,7 +434,11 @@ function acceptLocked(db:DatabaseSync,actor:string,hash:string,
       taskRevision:after.revision,triageRevision:after.triage_revision,
       triagedAtMs:now},committedAtMs:now,
   } satisfies Receipt);
-  return {ok:true};
+  return projectReopened?{ok:true,projectReopened:true}:{ok:true};
+}
+/** A replayed Accept reports the same reopen as the original (its auto-reopen receipt is immutable). */
+function acceptReopenedProject(db:DatabaseSync,actor:string,projectId:string|null,commandId:string):boolean{
+  return projectAutoReopenedBy(db,actor,projectId,"task:"+commandId.toLowerCase());
 }
 
 /** Internal core; called exclusively under pinned BEGIN IMMEDIATE. */
@@ -491,6 +518,9 @@ function undoLocked(db:DatabaseSync,actor:string,c:InboxAcceptUndoCommand):Inbox
         WHERE user_id=? AND task_id=? AND revision=? AND when_on=?`)
         .run(actor,c.taskId,original.after.planRevision,original.after.whenOn);
       if(removed.changes!==1)return bad("stale_revision");
+      if(original.before.somedayCleared===true&&
+        db.prepare("INSERT INTO personal_task_someday(user_id,task_id) VALUES (?,?)")
+          .run(actor,c.taskId).changes!==1)return bad("write_failed");
     }else{
       if(!plan||original.after.planRevision===null)return bad("stale_revision");
       const restored=db.prepare(`UPDATE personal_task_plans SET when_on=?
@@ -519,7 +549,8 @@ function undoLocked(db:DatabaseSync,actor:string,c:InboxAcceptUndoCommand):Inbox
      after.area_id!==original.before.areaId||
      (afterPlan?.when_on??null)!==original.before.whenOn||
      (afterPlan?.revision??null)!==expectedRevertedPlanRevision||
-     currentPrivateEpoch(db,actor)!==epoch+(planning?1:0))
+     currentPrivateEpoch(db,actor)!==epoch+(planning?1:0)+
+       (original.before.somedayCleared===true?1:0))
     return bad("write_failed");
   storeReceipt(db,undoKey,{
     v:1,kind:"undo",actor,taskId:c.taskId,
@@ -542,6 +573,9 @@ export type InboxAcceptReceiptView={
   status:"committed"|"undone"|"not_recorded"|"conflict"|"cancelled"|"undo_cancelled";
   next:{expectedTaskRevision:number;expectedTriageRevision:number;
     expectedPrivateEpoch:number;expectedPlanRevision:number|null}|null;
+  /** #533: only on "committed": that Accept reopened a completed project (immutable auto-reopen
+   * receipt), so a client that confirms an uncertain Accept late still shows the notice. */
+  projectReopened?:true;
 };
 export function readInboxAcceptReceiptInSnapshot(
   db:DatabaseSync,actor:string,
@@ -603,7 +637,8 @@ export function readInboxAcceptReceiptInSnapshot(
           expectedTriageRevision:row.triage_revision,
           expectedPrivateEpoch:epoch,
           expectedPlanRevision:plan?.revision??null}:null;
-    return {status:"committed",next};
+    return acceptReopenedProject(db,actor,old.after.projectId,command.commandId)
+      ?{status:"committed",next,projectReopened:true}:{status:"committed",next};
   }catch{return null;}
 }
 

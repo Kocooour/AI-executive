@@ -7,12 +7,15 @@ import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import type {Page} from "@playwright/test";
 import {settingsSections} from "./helpers";
+import {localDay} from "./target-when-helpers";
 
 test.skip(process.env.LUMI_TARGET_INBOX_C3B_E2E!=="true",
   "C-3b acceptance requires explicit isolated test opt-in");
 const store=JSON.parse(process.env.LUMI_E2E_TARGET_STORE||"null") as {
   directory:string;restoreGeneration:string;ownerUserId:string;
   seed:{createAreaTitle:string;c3bProjects:Record<string,{
+    projectId:string;projectTitle:string;taskId:string;taskTitle:string}>;
+    c3bCompletedProjects:Record<string,{
     projectId:string;projectTitle:string;taskId:string;taskTitle:string}>};
 }|null;
 const readTask=(id:string)=>{
@@ -216,12 +219,8 @@ for(const width of [390,1280]){
     const accepted=readTask(seeded.taskId);
     expect(accepted.task?.projectId).toBe(seeded.projectId);
     expect(accepted.task?.areaId).toBeNull();
-    const parts=new Intl.DateTimeFormat("en-GB",{
-      timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
-    }).formatToParts(new Date());
-    const field=(name:string)=>parts.find(p=>p.type===name)?.value;
-    const date=field("year")+"-"+field("month")+"-"+field("day");
-    expect(accepted.whenOn).toBe(date);
+    // #534: the browser's (Europe/Prague) day, shared with the When helpers.
+    expect(accepted.whenOn).toBe(localDay(0));
     await expect.poll(async()=>Number((await count(page).textContent())?.trim()))
       .toBe(before-1);
 
@@ -411,4 +410,32 @@ test("C-3b 390px: stale Accept 409 plus pinned cancellation unlocks Inbox",async
   await page.unroute("**/api/target-staging/inbox/c3b/accept");
   await locateRow(page,seeded.taskId);
   expect(readTask(seeded.taskId).task?.triageState).toBe("unprocessed");
+});
+
+test("C-3b: Accept into a completed project reopens it and tells the user (#533 P2-9)",async({page})=>{
+  test.setTimeout(90_000);
+  if(!store)throw Error("C-3b needs isolated store");
+  const width=Number(process.env.LUMI_TARGET_C3B_VIEWPORT||390);
+  await page.setViewportSize({width,height:844});
+  const seeded=store.seed.c3bCompletedProjects[String(width)];
+  const projectStatus=()=>{
+    const db=new DatabaseSync(path.join(store.directory,"lumi-target.sqlite"),{readOnly:true,timeout:2000});
+    try{return (db.prepare("SELECT status FROM projects WHERE id=?").get(seeded.projectId) as {status:string}).status;}
+    finally{db.close();}
+  };
+  expect(projectStatus()).toBe("completed");
+  await openInbox(page);
+  const suggestion=await locateRow(page,seeded.taskId);
+  await expect(suggestion).toContainText(seeded.projectTitle,{timeout:25000});
+  const accepted=page.waitForResponse(r=>r.request().method()==="POST"&&
+    new URL(r.url()).pathname==="/api/target-staging/inbox/c3b/accept");
+  await suggestion.getByRole("button",{name:"Přijmout"}).click();
+  const reply=await accepted;
+  expect(await reply.json()).toEqual({ok:true,projectReopened:true});
+  const committed=page.getByTestId("target-c3b-committed");
+  await expect(committed).toBeVisible({timeout:25000});
+  await expect(committed.getByTestId("target-c3b-project-reopened"))
+    .toHaveText("Projekt byl znovu otevřen, protože do něj přibyl úkol.");
+  expect(projectStatus()).toBe("open");
+  expect(readTask(seeded.taskId).task?.projectId).toBe(seeded.projectId);
 });

@@ -7,6 +7,7 @@
  * Synthetic data, default-off: only LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true runs it. */
 import {test,expect} from "./fixtures";
 import {signIn} from "./helpers";
+import {pickWhenDay,localDay} from "./target-when-helpers";
 import {createHash} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import { request as upstreamRequest } from "node:http";
@@ -249,8 +250,8 @@ for(const width of [390,1280]){
     await closeDetail();
     await expect(today.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
 
-    // 4. When = tomorrow (My Plan button) moves it from today's list into tomorrow's.
-    await page.getByRole("button",{name:"Naplánovat osobně na zítřek: "+taskTitle}).click();
+    // 4. When = tomorrow (My Plan When popover, #529) moves it from today's list into tomorrow's.
+    await pickWhenDay(page,page.getByTestId("target-my-plan"),taskTitle,localDay(1));
     await expect(tomorrow.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
     await expect(today.locator('[data-detail-row="task:'+taskId+'"]')).toHaveCount(0);
 
@@ -393,7 +394,10 @@ for(const width of [390,1280]){
     await openMyPlan();
     await expect(planRow(seed.taskTitle)).toHaveCount(1);
     await page.getByRole("button",{name:"Dokončit úkol: "+seed.taskTitle}).click();
-    await expect(planRow(seed.taskTitle)).toHaveCount(0);
+    // D1 (#529): the completed row lingers briefly as a non-actionable check; it is no longer an
+    // open, completable row.
+    await expect(page.getByRole("button",{name:"Dokončit úkol: "+seed.taskTitle})).toHaveCount(0);
+    await expect(page.locator('li:not([data-lingering="true"]) [data-detail-row^="task:"]').filter({hasText:seed.taskTitle})).toHaveCount(0);
     await page.getByRole("button",{name:"Vrátit dokončení (Undo)"}).click();
     await expect(page.getByRole("status").filter({hasText:"Obnovení potvrzeno."})).toBeVisible();
     // The original personal day is atomically restored by My Plan Undo.
@@ -406,11 +410,31 @@ for(const width of [390,1280]){
     await expect(detail.getByText("Dokončeno",{exact:true})).toHaveCount(0);
     // Regression: detail completion must bind the actor's real planned day,
     // and its Undo must restore that day through the real status route.
-    await detail.getByTestId("target-detail-edit-status-toggle").click();
-    await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Stav úkolu je uložen.");
+    // Delay the real post-commit GET, never its writer or response data.
+    // The previous status must be concealed while receipt feedback survives.
+    const committedDetail=async(action:string,message:string,oldStatus:string,newStatus:string)=>{
+      let release!:()=>void;
+      const gate=new Promise<void>(resolve=>{release=resolve;});
+      await page.route(url=>url.pathname==="/api/target-staging/task-temporal/detail"&&
+        url.searchParams.get("taskId")===seed.taskId,async route=>{await gate;await route.continue();},{times:1});
+      try{
+        await detail.getByTestId(action).click();
+        await expect(detail.getByTestId("target-detail-edit-status")).toContainText(message);
+        await expect(detail.getByTestId("target-detail-edit-checking")).toHaveText("Ověřuji, zda můžete úkol upravit…");
+        await expect(detail.getByText(oldStatus,{exact:true})).toHaveCount(0);
+        await expect(detail.getByTestId("target-detail-edit-status-toggle")).toHaveCount(0);
+        if(action==="target-detail-edit-status-toggle"){
+          await expect(detail.getByTestId("target-detail-edit-undo")).toBeVisible();
+          await expect(detail.getByTestId("target-detail-edit-undo")).toBeDisabled();
+        }
+      }finally{release();}
+      await expect(detail.getByText(newStatus,{exact:true})).toBeVisible();
+      await expect(detail.getByTestId("target-detail-edit-status-toggle")).toBeEnabled();
+      await expect(detail.getByTestId("target-detail-edit-status")).toContainText(message);
+    };
+    await committedDetail("target-detail-edit-status-toggle","Stav úkolu je uložen.","Otevřeno","Dokončeno");
     await expect(detail.getByTestId("target-detail-edit-undo")).toBeVisible();
-    await detail.getByTestId("target-detail-edit-undo").click();
-    await expect(detail.getByTestId("target-detail-edit-status")).toContainText("Úkol je znovu otevřen.");
+    await committedDetail("target-detail-edit-undo","Úkol je znovu otevřen.","Dokončeno","Otevřeno");
     await closeDetail();
     await openMyPlan();
     await expect(planRow(seed.taskTitle)).toHaveCount(1);

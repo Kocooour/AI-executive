@@ -7,12 +7,17 @@
 import {createHash} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
 import {eligibleGlobalTaskAreas,type TargetGlobalTaskScope} from "./target-global-task-read-model";
+import {hasProjectStatusSchema} from "./target-project-status-core";
 import {isReadableStagingProjectId} from "./target-project-id";
 import type {HomeSummaryAreaEpoch} from "./target-my-plan-home-summary";
 import type {TargetReadLinearization} from "./target-task-read-model";
 
 export type TargetGlobalProject={
   id:string;title:string;areaId:string;areaKind:"private"|"shared";
+  /** v28 completion state (a v27 store has none: always "open"). */
+  status:"open"|"completed";
+  /** The actor may complete/reopen it (private owner, shared editor or admin). */
+  writable:boolean;
 };
 export type TargetGlobalProjectPage={
   scope:TargetGlobalTaskScope;projects:TargetGlobalProject[];
@@ -21,7 +26,7 @@ export type TargetGlobalProjectPage={
   linearization:TargetReadLinearization;
   areaEpochs:HomeSummaryAreaEpoch[];
 };
-type Row=TargetGlobalProject;
+type Row=Omit<TargetGlobalProject,"writable">;
 const ACTOR=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Mirror the existing target project-index policy. Malformed IDs must be
@@ -50,8 +55,9 @@ export function readAuthorizedGlobalProjectPage(
     // change is therefore reflected in the global revision and live guard.
     const areaEpochs=eligibleGlobalTaskAreas(db,request.actorUserId,request.scope);
     if(!areaEpochs)return null;
+    const statusColumn=hasProjectStatusSchema(db)?"p.status":"'open'";
     const rows=db.prepare(`SELECT p.id AS id,p.title AS title,
-      a.id AS areaId,a.kind AS areaKind
+      a.id AS areaId,a.kind AS areaKind,${statusColumn} AS status
       FROM projects p JOIN areas a ON a.id=p.area_id
       JOIN workspaces w ON w.id=a.workspace_id
       JOIN identities actor ON actor.id=?
@@ -75,7 +81,8 @@ export function readAuthorizedGlobalProjectPage(
       typeof r.title!=="string"||typeof r.areaId!=="string"||
       !areaById.has(r.areaId)||
       (r.areaKind!=="private"&&r.areaKind!=="shared")||
-      areaById.get(r.areaId)?.areaKind!==r.areaKind))return null;
+      areaById.get(r.areaId)?.areaKind!==r.areaKind||
+      (r.status!=="open"&&r.status!=="completed")))return null;
     const revision=createHash("sha256")
       .update("lumi:r2d:global-project-index:v1\0")
       .update(JSON.stringify([
@@ -89,6 +96,8 @@ export function readAuthorizedGlobalProjectPage(
       scope:request.scope,
       projects:rows.slice(0,request.limit).map(r=>({
         id:r.id,title:r.title,areaId:r.areaId,areaKind:r.areaKind,
+        status:r.status,
+        writable:["private-owner","editor","admin"].includes(String(areaById.get(r.areaId)?.access)),
       })),
       hasMore:rows.length>request.limit,
       revision:revision.digest("hex"),

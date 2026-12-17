@@ -57,3 +57,39 @@ export function validateNativeBackEvidence(
     throw Error("Unexplained native cache miss for the returned top-level loader");
   return "not_restored";
 }
+
+/** A session body parsed and validated by the real client is stronger than
+ * HTTP status alone. Chromium can report a late ERR_ABORTED even when the
+ * application consumed the body. This exception is diagnostic-only.
+ * Strict C17 (default) requires CDP loadingFinished in addition to the
+ * correlated validated-body mark; never certify an aborted request. */
+export type NativeSessionRead={
+  path:string;method:string;requestOrder:number;startedWallMs:number;
+  witness:string|null;status?:number;responseOrder?:number;finishedOrder?:number;
+  failed?:boolean;failureReason?:string;cancelled?:boolean;
+  fromServiceWorker?:boolean;fromDiskCache?:boolean;fromPrefetchCache?:boolean;cacheServed?:boolean;
+};
+export type NativeParsedMark={name:string;at:number};
+export function nativeParsedSessionProof(
+  read:NativeSessionRead, marks:readonly NativeParsedMark[], backReadMark:number|null,
+  {strict=true}:{strict?:boolean}={}
+):{parsedAt:number;transport:"completed"|"late-abort"}|null{
+  if(backReadMark===null||!Number.isSafeInteger(backReadMark)||backReadMark<0||
+    !Number.isSafeInteger(read.requestOrder)||read.requestOrder<=backReadMark||
+    read.path!=="/api/target-staging/session"||read.method!=="GET"||read.status!==200||
+    !Number.isSafeInteger(read.responseOrder)||read.responseOrder!<=read.requestOrder||
+    !Number.isFinite(read.startedWallMs)||
+    read.fromServiceWorker!==false||read.fromDiskCache!==false||
+    read.fromPrefetchCache!==false||read.cacheServed===true||
+    !read.witness||!/^[a-f0-9-]{36}$/.test(read.witness))return null;
+  const parsed=marks.find(mark=>mark.name==="lumi-e2e:session-parsed:"+read.witness&&
+    Number.isFinite(mark.at)&&mark.at>=read.startedWallMs);
+  if(!parsed)return null;
+  if(!read.failed&&!read.cancelled&&!read.failureReason&&
+    Number.isSafeInteger(read.finishedOrder)&&read.finishedOrder!>read.responseOrder!)
+    return {parsedAt:parsed.at,transport:"completed"};
+  if(strict===false&&read.failed===true&&read.cancelled===true&&read.failureReason==="net::ERR_ABORTED"&&
+    read.finishedOrder===undefined)
+    return {parsedAt:parsed.at,transport:"late-abort"};
+  return null;
+}

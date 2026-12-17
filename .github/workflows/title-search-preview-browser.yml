@@ -11,6 +11,8 @@ on:
       - "e2e/title-search-ui09b.spec.ts"
       - "e2e/title-search-ui09b-default-off.spec.ts"
       - ".github/workflows/title-search-preview-browser.yml"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -21,6 +23,7 @@ concurrency:
 
 jobs:
   scoped-browser:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Scoped title-search Chromium
     runs-on: ubuntu-24.04
     timeout-minutes: 25

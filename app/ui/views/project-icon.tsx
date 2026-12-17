@@ -40,3 +40,12 @@ export function ViewIcon({ name }: { name: string }) {
     default: return <>{viewIcons[name]}</>;
   }
 }
+
+/** A capture action must not depend on a font containing the fullwidth plus. */
+export function CapturePlusIcon({size=24}:{size?:number}={}){
+  return <svg data-capture-plus="" aria-hidden="true" focusable="false"
+    viewBox="0 0 24 24" width={size} height={size}
+    style={{display:"inline-block",verticalAlign:"middle",flexShrink:0}} fill="currentColor">
+    <path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/>
+  </svg>;
+}

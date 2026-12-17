@@ -7,7 +7,7 @@ import {TARGET_PERSONAL_V1_PROFILE,TARGET_PERSONAL_V1_EXCLUDED,
   TARGET_PERSONAL_V1_EXCLUDED_PREFIXES,TARGET_PERSONAL_V1_REQUIRED_SETTINGS,
   TARGET_PERSONAL_V1_NOT_SETTINGS,targetPersonalV1Env}
   from "../lib/target-personal-profile.ts";
-import {targetUiConfig,targetHomeSummaryEnabled,targetHomeAttentionEnabled,targetInboxUiEnabled} from "../lib/target-ui-config.ts";
+import {targetUiConfig,targetPlanningUiConfig,targetHomeSummaryEnabled,targetHomeAttentionEnabled,targetInboxUiEnabled} from "../lib/target-ui-config.ts";
 import {targetMainTitleSearchEnabled} from "../lib/target-main-title-search-ui.ts";
 import {targetPrivateNoteAreaUiEnabled} from "../lib/target-private-note-area-ui-gate.ts";
 import {targetPrivateNoteCreateUiEnabled} from "../lib/target-private-note-create-ui-gate.ts";
@@ -142,7 +142,7 @@ test("the profile switches every myPlan/scopes/details/edits field on",()=>{
   assert.deepEqual(config.myPlan,{enabled:true,statusWrite:true,whenWrite:true});
   assert.deepEqual(config.scopes,{enabled:true,projects:true,notes:true});
   assert.deepEqual(config.details,{task:true,project:true,note:true});
-  assert.deepEqual(config.edits,{taskTitle:true,taskStatus:true,taskWhen:true,taskDelete:true,noteEdit:true,noteDelete:true});
+  assert.deepEqual(config.edits,{taskTitle:true,taskStatus:true,taskWhen:true,taskDueOn:true,taskDelete:true,noteEdit:true,noteDelete:true});
   assert.deepEqual(config.creates,{projects:true,projectTasks:true});
 });
 
@@ -162,7 +162,7 @@ test("the other UI gates evaluate enabled under the profile",()=>{
 });
 
 test("removing any single profile flag turns at least one gate or route off (no dead flags)",()=>{
-  const gates=e=>JSON.stringify([targetUiConfig(e),targetMainTitleSearchEnabled(e),
+  const gates=e=>JSON.stringify([targetUiConfig(e),targetPlanningUiConfig(e),targetMainTitleSearchEnabled(e),
     targetPrivateNoteAreaUiEnabled(e),targetPrivateNoteCreateUiEnabled(e),
     targetPrivateTaskCreateUiEnabled(e),targetPrivateProjectCreateUiEnabled(e),
     targetProjectTaskCreateUiEnabled(e),targetProjectTitleEditUiEnabled(e),targetNoteEditUiEnabled(e),

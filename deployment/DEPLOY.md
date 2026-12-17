@@ -14,6 +14,14 @@ TARGET_SHA=<reviewed-40-character-main-sha>
 sudo bash -c 'set -Eeuo pipefail; cd /opt/ai-executive; target="$1"; [[ "$target" =~ ^[0-9a-f]{40}$ ]]; git fetch --no-tags origin main; test "$(git rev-parse FETCH_HEAD)" = "$target"; git show "$target:deployment/deploy-safe.sh" | bash -s -- "$target"' _ "$TARGET_SHA"
 ```
 
+The public HTTPS check uses the server's own Tailscale name: before any
+service, repository or data change the script reads `tailscale status --json`
+and checks `https://<Self.DNSName>:8443`. If the name cannot be read or is not
+a `*.ts.net` name within 15 seconds, the deployment stops with the service
+unchanged. This also applies to `--recover-stopped` and
+`--recover-first-consent`: Tailscale must be running and logged in before a
+deployment or recovery. No host name is stored in this public repository.
+
 The launcher first checks that `origin/main` matches the **exact SHA**. The
 pinned script then performs its normal root-owned deployment lock, clean/main
 worktree and ancestry checks, consistent backup, stop/build, first-time owner
@@ -273,7 +281,7 @@ Before approving a release, inspect the effective **root-owned service
 environment** (locate its EnvironmentFile via `sudo systemctl cat ai-executive`).
 Confirm that `AI_EXECUTIVE_ALLOWED_ORIGINS` contains the exact public
 scheme, host and optional port used by the browser, e.g.
-`https://vm13861.tail412944.ts.net`, comma-separated if multiple origins
+`https://<server>.<tailnet>.ts.net`, comma-separated if multiple origins
 are intentionally supported. Do not use `*`, URL prefixes or paths, and
 do not base the decision on `X-Forwarded-Host` or other forwarded headers.
 Check the setting without printing unrelated secrets from the environment.
@@ -653,3 +661,59 @@ After deploy, the owner checks on iPhone (installed PWA) and Mac:
 
 The urgent quiet-hours exception remains unavailable (follow-up #513);
 project attention and migration of legacy subscriptions are out of scope.
+
+
+## F-1 — target task planning and date-only deadline
+
+Before the first F-1 deploy, add (or replace the existing false assignment) exactly once in the root-owned `/etc/ai-executive/ai-executive.env`:
+
+```dotenv
+AI_EXECUTIVE_TARGET_STAGING_HTTP_TEMPORAL_DUE_ON_WRITE_ENABLED=true
+```
+
+This completes the updated personal-v1 profile. The previous profile is partial and deploy-safe refuses it before stopping the service. No schema migration, new service, or new VAPID keys are required. The existing detail-edit and HTTP gates remain mandatory; the server preflight and write ACL still decide who can edit deadlines. A shared deadline is visible to authorized Area readers. Personal When remains actor-private.
+
+Run the exact-SHA release gates above before deploying. F-1 acceptance (#518) includes the isolated browser test at 390/1280 and the owner iPhone/Mac check; do not mark F-1 or E complete on a green unit suite alone.
+
+### Schema upgrade v27 → v28 (project completion and personal Someday, issue #529)
+
+Project completion, the actor-private Someday state and the project status
+receipt ledger need the target schema v28. As with v27 the application
+**never** migrates on startup or from an HTTP request. The existing explicit
+\`scripts/target-staging-upgrade-inbox.mjs --apply\` now chains the
+idempotent v26 to v27 and v27 to v28 steps (same arguments), and \`--check\`
+requires the current v28 schema. The upgrade is additive (no data rewrite) and
+is verified on synthetic stores in CI. **Owner decision 2026-12-06:** once
+#533 is merged, the next deploy of \`main\` with the \`personal-v1\` profile
+migrates the production target store to v28 automatically, the same way v27
+was applied: \`deploy-safe.sh\` runs \`scripts/target-staging-upgrade-inbox.mjs
+--apply\` and then \`--check\` with the service stopped, after the verified
+archive and before any new-code start. No separate opt-in flag exists for it.
+The normal deploy gates still apply: the deploy is owner-run, only after a
+full Browser E2E on the exact deployment SHA and a verified backup. Code built
+before v28 does not read v28, so a return to earlier code is only possible by
+an owner-approved restore of \`target/\` from the verified pre-upgrade backup
+(\`deploy-safe.sh\` says so if a personal-v1 activation fails after the
+upgrade was attempted). The flags
+\`AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED\`,
+\`AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED\` and
+\`AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED\` belong to the reviewed
+\`personal-v1\` profile; they take effect with that deployment and upgrade.
+
+**Operator env change BEFORE the first #529 deploy (owner-approved env change):**
+the previous profile is now partial, and `deploy-safe.sh` stops in pre-flight
+(`target profile: invalid; check names: …`) before backup or service stop. Set
+these three lines exactly once in the root-owned `/etc/ai-executive/ai-executive.env`
+(replace any existing false assignment; do not append duplicate keys):
+
+```dotenv
+AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED=true
+AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED=true
+AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED=true
+```
+
+Check them without printing other settings:
+`sudo grep -n -E 'PROJECT_STATUS_WRITE_ENABLED|DEFER_LOAD_ENABLED|PROJECT_COMPLETE_ENABLED' /etc/ai-executive/ai-executive.env | cat -A`
+must show three lines ending in `=true$`. **Release gates:** run both
+`browser-e2e.yml` and `r3-personal-acceptance-browser.yml` with the exact
+`target_sha` (see the E-3 section) before the pinned-target launcher.

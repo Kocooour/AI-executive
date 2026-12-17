@@ -5,7 +5,7 @@ import {createGlobalIndexReadSession}
 
 const cursor1="aA.bA",cursor2="bB.cC";
 const project=id=>({kind:"project",item:{
-  id,title:"Project "+id,areaId:"private-a",areaKind:"private",
+  id,title:"Project "+id,areaId:"private-a",areaKind:"private",status:"open",writable:true,
 }});
 const task=(id,areaKind="private")=>({kind:"task",item:{
   id,title:"Task "+id,projectId:null,areaId:areaKind+"-a",areaKind,
