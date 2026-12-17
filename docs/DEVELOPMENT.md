@@ -126,6 +126,8 @@ The [PR Checks workflow](../.github/workflows/pr-checks.yml) covers pull request
 - **Merges to `main` — `Main Regression` (post-merge release blocker).** On every push to `main` (and manual dispatch), run deployment script validation, `pnpm typecheck`, the complete `pnpm test` suite, `pnpm build`, and the Next-router HTTP smoke. Do not require this post-merge job as a PR status check. Failures must be investigated and fixed through a normal PR; no production release while the intended `main` commit has a failing or missing regression result.
 - **Before production — `Browser E2E` (exact-SHA manual release gate).** Run the complete browser suite only on the exact SHA being deployed, in addition to unit/build validation. A matching green E2E run is mandatory; it is not a merge prerequisite. Out-of-cycle full E2E requires explicit prior approval from the project owner. Targeted Playwright scenarios and path-scoped focused browser CI (such as IndexedDB) remain allowed for PR validation.
 
+**Draft PRs** run only `PR Checks`. Every PR-triggered browser workflow (focused, scoped and acceptance suites, including reusable calls from the Playwright config-impact dispatcher) adds `ready_for_review` to its event types and skips its jobs while the PR is a draft, so marking a PR ready starts them and every later push repeats them (owner decision 2026-12-17; guarded by `tests/pr-draft-browser-gate.test.mjs`). Mark a PR ready before relying on browser coverage.
+
 The `PR Checks` concurrency group cancels superseded CI runs when the same PR receives a new push; it does not cancel the separate `main` regression. The existing change-scoped [R2d project read regressions](../.github/workflows/r2d-project-reads.yml) and [Focused IndexedDB browser](../.github/workflows/target-sync-indexeddb.yml) continue to run when their relevant paths change, and must be respected if they fail. The workflow intentionally does not introduce an ESLint invocation: this repository currently has no configured `lint` script or ESLint dependency. Patch whitespace, TypeScript and build checks remain enforced; adding ESLint is a separate toolchain change.
 
 If GitHub branch protection is unavailable or not enforced, manually verify (1) current PR head and `main` SHAs; (2) successful `PR Checks` for the latest integrated PR; (3) relevant focused security/integration/browser checks; (4) an immediate documented code review on the exact head SHA, with no actionable findings and all previous review threads resolved; and (5) a compare-and-swap head guard before merge. Configure rulesets, when available, to require only the stable `PR Checks` status on PRs, not `Main Regression` or `Browser E2E`. Existing protection requirements remain binding until they are explicitly changed by an authorized administrator. Never bypass a failing check or weaken an assertion to expedite a merge.
@@ -182,6 +184,28 @@ Targeted `pnpm test:e2e -g "part of its name"` scenarios remain available locall
 6. Merge individual PRs only after their **clean current-head review**, all earlier comments/threads resolved, successful **PR Checks**, and relevant combined validation. If the repository enforces separate GitHub reviewer approvals, obey that protection until the owner changes it. The full Browser E2E suite is required later, before a server deployment, on the exact intended release commit. Delete temporary integration branches and worktrees only after the work is safely merged.
 
 If infrastructure provides preview deployments, configure one isolated preview per PR. Use preview-specific environment values and test data, and put its URL plus any setup steps in the PR. A preview must not share a writable production database, storage bucket/prefix, scheduled-job identity, or notification credentials.
+
+## Implementation in ChatGPT chat mode
+
+Owner decision 2026-12-17 ([AGENTS.md](../AGENTS.md#implementation-in-chatgpt-chat-mode-owner-decision-2026-12-17)): the owner may give an implementation brief to ChatGPT in chat mode, which has no local environment and does not watch CI by itself.
+
+1. **Brief.** The coordinator (Claude) writes the brief with milestone, scope, base SHA, branch `codex/<topic>` and the "work through the GitHub API" section.
+2. **Implementer.** ChatGPT creates the branch from the base SHA through the API, commits in logical steps, opens a **draft** PR right away (description starting with `Milestone:` and `Acceptance step / synthetic:`), and pushes.
+3. **CI rounds.** Draft PRs run only `PR Checks` (typecheck, selected unit tests, build); every PR-triggered browser workflow skips drafts and starts on `ready_for_review` and on every later push (`tests/pr-draft-browser-gate.test.mjs` guards this). The owner pastes the standard message below after each CI round; the implementer reads Actions results and logs, fixes, pushes, and marks the PR **ready for review** only when CI is green and no finding is open.
+4. **Coordinator.** Claude watches the ready PR, performs the whole-diff review, runs the two independent testers and targeted browser checks, fixes small findings itself and returns larger ones as one consolidated PR review (the owner relays one standard message). Merge only on the owner's instruction; the release gates before deployment are unchanged.
+
+Standard message for each CI or review round:
+
+```text
+Pokračuj na svém otevřeném PR (Kocooour/AI-executive):
+1. Přes GitHub API načti stav posledního head: PR Checks a ostatní check-runs. Pokud něco běží, napiš jen „CI ještě běží“ a skonči.
+2. Pokud je něco červené: přečti log neúspěšného jobu, najdi příčinu, oprav ji commitem a pushni. Testy neoslabuj, kontroly nevypínej. Do PR napiš jednu větu, co jsi opravil.
+3. Pokud jsou v PR nové komentáře nebo review s nálezy: oprav je, pushni a na každý komentář odpověz, čím je vyřešený.
+4. Pokud je všechno zelené a žádný nález nezbývá: přepni PR na „ready for review“ a napiš „PR #N je připravený pro koordinátora“.
+Odpověz stručně: stav CI, co jsi udělal, SHA posledního commitu.
+```
+
+The implementer never weakens tests, disables checks or edits workflows to get green, and never runs the full `Browser E2E` release gate.
 
 ## A/B feature experiments
 

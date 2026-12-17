@@ -36,6 +36,8 @@ on:
       - "scripts/hash-password.mjs"
       - "scripts/verify-release0-c16-pair.mjs"
       - "tests/release0-c16-pair-selection.test.mjs"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -47,6 +49,7 @@ concurrency:
 
 jobs:
   serial-session:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: C16 logout to next test (Chromium, workers=1)
     runs-on: ubuntu-24.04
     timeout-minutes: 55

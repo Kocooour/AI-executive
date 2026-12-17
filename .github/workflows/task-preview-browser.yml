@@ -12,6 +12,8 @@ on:
       - "lib/target-staging-task-preview-client.ts"
       - "e2e/task-preview-ui09f*.spec.ts"
       - ".github/workflows/task-preview-browser.yml"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -22,6 +24,7 @@ concurrency:
 
 jobs:
   scoped-task-browser:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Scoped task-preview Chromium
     runs-on: ubuntu-24.04
     timeout-minutes: 30

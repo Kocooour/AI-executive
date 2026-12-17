@@ -62,6 +62,8 @@ on:
       - "app/api/auth/**"
       - "scripts/hash-password.mjs"
       - "tests/ts-loader.mjs"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
     inputs:
       target_sha:
@@ -72,6 +74,7 @@ permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
     # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole

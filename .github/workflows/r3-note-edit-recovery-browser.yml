@@ -27,6 +27,8 @@ on:
       - "e2e/target-note-edit-recovery.spec.ts"
       - "e2e/fixtures.ts"
       - "e2e/auth.setup.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +40,7 @@ concurrency:
 
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Note edit recovery (${{ matrix.profile }}, Chromium)
     runs-on: ubuntu-24.04
     strategy:

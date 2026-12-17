@@ -13,11 +13,14 @@ on:
       - "lib/target-detail-route.ts"
       - "lib/target-ui-config.ts"
       - "e2e/target-private-task-create.spec.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Task Quick Capture (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
