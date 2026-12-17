@@ -23,7 +23,13 @@
 .targetWhenGlyphs{font-size:0.6875rem;line-height:12px;min-height:12px;color:var(--muted)}
 .targetWhen .targetWhenDay[data-past=true]{color:var(--muted)}
 .targetWhen .targetWhenDay[data-selected=true]{background:var(--accent-soft);color:var(--on-accent-soft);border:2px solid var(--accent)}
-.targetWhen .targetWhenDay[data-after-due=true]{border-style:dashed;border-color:var(--warning)}
+.targetWhen .targetWhenDay[data-after-due=true]:not([data-selected=true]):not([data-lumi=true]){background:var(--surface-subtle)}
+.targetWhenAfterDueKey{display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:var(--surface-subtle);border:1px solid var(--line-strong)}
+.targetWhenHandle{display:none}
+@media (max-width:700px){
+  .targetWhenHandle{display:grid;place-items:center;min-height:18px;margin:-6px 0 -4px;touch-action:none;user-select:none;cursor:grab}
+  .targetWhenHandle::before{content:"";width:36px;height:4px;border-radius:99px;background:var(--muted)}
+}
 .targetWhen .targetWhenDay[data-lumi=true]{border:2px solid var(--proposal);background:var(--accent-soft);color:var(--on-accent-soft)}
 .targetWhen .targetWhenDay[aria-current=date] .targetWhenNum{text-decoration:underline;text-underline-offset:3px}
 .targetWhenLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:0.75rem;line-height:16px;color:var(--muted)}

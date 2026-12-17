@@ -925,7 +925,9 @@ export function TargetStagingMyPlanPreview({
     </header>}
     <div className="stagingMyPlanToolbar">
       <label>{copy.toolbarDay}
-        <input type="date" disabled={anyPending} value={date??""}
+        <span className="targetPlanDateEditor">
+        <span className="targetPlanDateDisplay" aria-hidden="true">{date?shortDay(date,language)+" "+date.slice(0,4):""}</span>
+        <input type="date" lang={language==="cs"?"cs-CZ":"en-GB"} aria-label={copy.toolbarDay+(date?": "+shortDay(date,language)+" "+date.slice(0,4):"")} disabled={anyPending} value={date??""}
           onChange={event=>{
             const chosen=event.target.value;
             if(!validMyPlanDate(chosen))return;
@@ -934,6 +936,7 @@ export function TargetStagingMyPlanPreview({
             setFollowToday(false); // A manual date remains pinned at midnight.
             if(chosen!==date){invalidate("stale",true);setDate(chosen);}
           }}/>
+        </span>
       </label>
       {controlledFilter===undefined&&<label>{copy.toolbarWork}
         <select value={areaFilter} disabled={anyPending}

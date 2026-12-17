@@ -43,7 +43,7 @@ const isSignedOut=(reason:C2Failure)=>reason==="signed-out";
 function Why({task,language}:{task:C2Task;language:Language}){
   return <details className="targetOverviewWhy">
     <summary>{language==="cs"?"Proč?":"Why?"}</summary>
-    <p>{language==="cs"?"Zobrazeno podle cílových dat, ke kterým máte přístup.":"Shown from target records you can access."}</p>
+    <p>{language==="cs"?"Zobrazeny jsou položky, ke kterým máte přístup.":"Shows items you can access."}</p>
     {task.whenOn&&<p>{language==="cs"?"Osobní plán (When): ":"Personal plan (When): "}{dateLabel(task.whenOn,language)}</p>}
     {task.dueOn&&<p>{language==="cs"?"Termín: ":"Due date: "}{dateLabel(task.dueOn,language)}</p>}
     <p>{language==="cs"
@@ -273,8 +273,8 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     data-target-source="authorized">
     {kind==="home"&&state.summary&&<>
       <p className="targetOverviewSubtle">{language==="cs"
-        ?"Souhrn vašich aktuálně dostupných cílových dat. Počty znamenají celkový počet, ne naléhavost."
-        :"Summary of target records currently accessible to you. Counts are totals, not urgency."}</p>
+        ?"Přehled úkolů a projektů – čísla ukazují počet, ne naléhavost."
+        :"Overview of tasks and projects – numbers show counts, not urgency."}</p>
       <div className="targetOverviewTotals">
         <div><strong>{state.summary.counts.tasks}{state.summary.truncated.tasks?"+":""}</strong>
           <span>{language==="cs"?"úkolů celkem":"tasks in total"}</span></div>

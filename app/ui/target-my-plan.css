@@ -96,3 +96,12 @@
   .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 3rem; }
   .v2PlanTitleAccent { font-size: 2.625rem; }
 }
+
+/* #542: localized read presentation; native date control remains the editor. */
+.targetPlanDateEditor{position:relative;display:grid;min-width:0}
+.targetPlanDateEditor input{width:100%;box-sizing:border-box}
+.targetPlanDateDisplay{position:absolute;inset:0 2.5rem 0 0.75rem;display:flex;align-items:center;pointer-events:none;color:var(--text);font-size:0.9375rem;font-weight:400;z-index:1;white-space:nowrap}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor:not(:focus-within) input{color:transparent}
+.targetPlanDateEditor:not(:focus-within) input::-webkit-datetime-edit{color:transparent}
+.targetPlanDateEditor:focus-within .targetPlanDateDisplay{visibility:hidden}
+@media (forced-colors:active){.targetPlanDateEditor:not(:focus-within) input{forced-color-adjust:none;color:transparent}}

@@ -1,4 +1,5 @@
 "use client";
+import {useEffect,useRef,useState} from "react";
 import type { LumiApp } from "../use-lumi-app";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
@@ -18,9 +19,24 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
     workspaceName,
     workspaces,
   } = app;
+  const header=useRef<HTMLElement|null>(null);
+  const [scrolled,setScrolled]=useState(false);
+  useEffect(()=>{
+    const update=()=>{
+      const el=header.current;
+      if(!el)return;
+      let offset=window.scrollY;
+      for(let parent=el.parentElement;parent;parent=parent.parentElement)offset=Math.max(offset,parent.scrollTop);
+      setScrolled(offset>1);
+    };
+    update();
+    window.addEventListener("scroll",update,true);
+    window.addEventListener("resize",update);
+    return()=>{window.removeEventListener("scroll",update,true);window.removeEventListener("resize",update);};
+  },[]);
   return (
     <>
-        <header className="topbar">
+        <header ref={header} className="topbar" data-scrolled={scrolled?"true":undefined}>
           <button
             className="mobileWorkspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}

@@ -119,3 +119,5 @@ html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-v
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+.targetDetailStatus.srOnly{min-height:0}

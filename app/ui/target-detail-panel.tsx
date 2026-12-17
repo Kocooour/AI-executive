@@ -452,7 +452,7 @@ function DetailBody({route,language,gates,edits,noteEdit,projectEdit,createTask,
   const body=<>
     {gateView}
     {!gateView&&<>
-      <p role="status" className="targetDetailStatus">
+      <p role="status" className={state.kind==="ready"&&!refreshingTask?"targetDetailStatus srOnly":"targetDetailStatus"}>
         {state.kind==="loading"||state.kind==="idle"||refreshingTask?copy.loading
           :state.kind==="error"&&state.reason==="hidden"?copy.hidden
           :state.kind==="ready"?copy.loaded:""}
