@@ -17,8 +17,9 @@
 .targetScopeOption[aria-checked="true"] .targetScopeDot{background:var(--scope-color);}
 .targetScopeOption:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
 @media (max-width:700px){
-  .targetScopeSwitcher{display:flex;width:100%;}
-  .targetScopeOption{padding:8px 8px;}
+  .targetScopeSwitcher{display:flex;flex-wrap:wrap;width:100%;min-width:0;}
+  .targetScopeOption{flex:1 1 auto;max-width:100%;padding:8px 8px;}
+  .targetScopeOption > span:nth-child(2){min-width:0;overflow-wrap:anywhere;white-space:normal;}
 }
 .targetScopeList{display:grid;gap:14px;padding:4px 0 24px;}
 .targetScopeList p{margin:0;line-height:1.5;}

@@ -31,6 +31,11 @@
   .targetWhenHandle::before{content:"";width:36px;height:4px;border-radius:99px;background:var(--muted)}
 }
 .targetWhen .targetWhenDay[data-lumi=true]{border:2px solid var(--proposal);background:var(--accent-soft);color:var(--on-accent-soft)}
+/* Forced colors replace the background tint; preserve a non-color cue, even on selected days. */
+@media (forced-colors:active){
+  .targetWhen .targetWhenDay[data-after-due=true],
+  .targetWhenAfterDueKey{border-style:dashed;border-color:CanvasText}
+}
 .targetWhen .targetWhenDay[aria-current=date] .targetWhenNum{text-decoration:underline;text-underline-offset:3px}
 .targetWhenLegend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:0;padding:0;list-style:none;font-size:0.75rem;line-height:1rem;color:var(--muted)}
 .targetWhenOverdue,.targetWhenLumi{display:grid;gap:6px;padding:10px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface-subtle)}

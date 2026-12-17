@@ -10,8 +10,12 @@
 .targetMyPlanGate button{font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;
   border:1px solid var(--line,#9da99e);background:var(--surface,#fff);color:inherit;cursor:pointer;}
 @media (max-width:700px){
-  .stagingMyPlanEmbedded .stagingMyPlanToolbar{gap:10px;}
-  .stagingMyPlanEmbedded .stagingMyPlanToolbar label{flex:1 1 140px;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar{gap:10px;display:flex;flex-wrap:wrap;min-width:0;align-items:stretch;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar > label{flex:1 1 12rem;min-width:0;max-width:100%;font-size:0.8125rem;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar > button{flex:1 1 10rem;min-width:0;max-width:100%;font-size:0.9375rem;white-space:normal;overflow-wrap:anywhere;}
+  /* 82px FAB offset + 56px FAB height + 16px clearance, including the PWA inset. */
+  .appShell:has(.stagingMyPlanEmbedded) .appPane .content{padding-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar :is(button,input,select){scroll-margin-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
 }
 
 /* V2: real embedded server-backed My Plan, not the standalone staging page.
