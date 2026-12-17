@@ -16,6 +16,8 @@ on:
       - "e2e/note-leased-client-indexeddb.spec.ts"
       - "e2e/note-session-indexeddb.spec.ts"
       - "e2e/playwright.indexeddb.config.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,7 @@ concurrency:
 
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: IndexedDB regression (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 15

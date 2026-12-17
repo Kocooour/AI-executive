@@ -21,6 +21,8 @@ on:
       - "e2e/backup-restore.spec.ts"
       - "tests/restore-generation-origin.test.mjs"
       - ".github/workflows/release0-backup-restore-browser.yml"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +34,7 @@ concurrency:
 
 jobs:
   restore-browser:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: C9 restore three repeats and serial integration (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 95

@@ -15,11 +15,14 @@ on:
       - "app/api/target-staging/inbox/c3b/**"
       - "tests/target-inbox-accept-writer.test.mjs"
       - "tests/target-inbox-c3b-http.test.mjs"
+    # Drafts run only PR Checks; this regression starts on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   security:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:

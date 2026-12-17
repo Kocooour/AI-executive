@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "playwright.config.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 concurrency:
@@ -10,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   scope:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Classify shared Playwright config change (fail closed)
     runs-on: ubuntu-24.04
     outputs:
