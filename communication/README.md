@@ -1,0 +1,8 @@
+# Communication phase 1 — draft candidate
+No routes are mounted, no server listens on import, no credentials or deployment changes. This is a private-interface adapter, **not** a public application endpoint. Review the wire contract and identities before implementing the approved wiring.
+
+Bridge initiates mTLS POST to /v1/inbound and /v1/reply. TLS peer identity is mapped outside the payload. Body uses an opaque conversation and actor label, never a transport address. Inbound actor mapping, workspace ACL, PACT and independent approval stay in the trusted backend; `authorizeInbound` must resolve the real context, `authorizeReply` must independently enforce recipient and group data visibility. `dispatch` must not store audio/transcript in long-term memory by default or grant tool access. Replay claim must be durable, bounded, atomic and namespaced. All three are required integration gates, not implemented policy callbacks. The draft intentionally does not hook into existing application services or add approval routes.
+
+The notification adapter sends only one candidate type with fixed time-sensitive priority to the private ingress. Sequence allocation is trusted, durable, monotonic and separate from model output; 2xx does not prove delivery. No arbitrary HA service calls or general write credential. Actual event type, sequence persistence, ingress identity, limits, authorization, and routing require owner approval. Focus read is not added; use existing authorized state read only if separately approved.
+
+Run isolated tests: `node --test tests/communication-phase1.test.mjs`. Real devices, TLS isolation, durable storage integration, full backend authorization and audio adapters are not exercised by these tests. No phase 2 functionality.
