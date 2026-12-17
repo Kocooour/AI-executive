@@ -22,11 +22,14 @@ on:
       - "e2e/target-when-helpers.ts"
       - "e2e/target-personal-store-setup.mjs"
       - "playwright.config.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: C-3b ${{ matrix.viewport }}px real SQLite + mocked OpenAI
     runs-on: ubuntu-24.04
     strategy:
