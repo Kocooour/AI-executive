@@ -16,6 +16,8 @@ on:
       - "e2e/mobile-navigation-v1.spec.ts"
       - "e2e/fixtures.ts"
       - "e2e/auth.setup.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +29,7 @@ concurrency:
 
 jobs:
   preview-chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Mobile More preview (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 20

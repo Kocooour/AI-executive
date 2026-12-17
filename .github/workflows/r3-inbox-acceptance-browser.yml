@@ -21,11 +21,14 @@ on:
       - "e2e/auth.setup.ts"
       - "lib/target-personal-profile.ts"
       - "scripts/target-staging-*.mjs"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Inbox Process/Undo/receipt (390/1280 real SQLite)
     runs-on: ubuntu-24.04
     timeout-minutes: 30

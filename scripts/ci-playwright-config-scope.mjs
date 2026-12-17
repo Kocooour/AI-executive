@@ -105,7 +105,11 @@ export function workflowPathFilters(text) {
     if (!m) break;
     paths.push(m[2]);
   }
-  // Any further pull_request key (branches, paths-ignore, types) is not modelled.
+  // The draft gate (owner decision 2026-12-17) only adds ready_for_review to the default event types;
+  // every job also skips drafts, so the path filter keeps its meaning. Exactly this form is modelled.
+  if (lines[i] === "    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).") i++;
+  if (lines[i] === "    types: [opened, synchronize, reopened, ready_for_review]") i++;
+  // Any further pull_request key (branches, paths-ignore, other types) is not modelled.
   if (!paths.length || /^    \S/.test(lines[i] ?? "")) return null;
   return paths;
 }

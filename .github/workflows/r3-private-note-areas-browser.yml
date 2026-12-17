@@ -21,6 +21,8 @@ on:
       - "e2e/target-private-note-areas.spec.ts"
       - "e2e/auth.setup.ts"
       - "e2e/fixtures.ts"
+    # Drafts run only PR Checks; browser suites start on ready_for_review (owner decision 2026-12-17).
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,6 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   chromium:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Private note Area chooser (Chromium)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
