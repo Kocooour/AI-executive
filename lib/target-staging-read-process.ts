@@ -217,9 +217,15 @@ export function createStagingReadRunner(
         }
         let bytes = 0;
         const chunks: Buffer[] = [];
-        let stderr = "";
+        const stderrChunks: Buffer[] = [];
+        let stderrBytes = 0;
         child.stderr?.on("data", (chunk: Buffer) => {
-          if (stderr.length < 2048) stderr += chunk.toString("utf8").slice(0, 2048 - stderr.length);
+          const take = Math.min(chunk.length, 2048 - stderrBytes);
+          if(take>0){
+            // Copy only the bounded prefix, not the backing buffer of a large chunk.
+            stderrChunks.push(Buffer.from(chunk.subarray(0,take)));
+            stderrBytes += take;
+          }
         });
         let failureReason: "timeout" | "output_limit" | "child_error" | null = null;
         const timer = setTimeout(() => {
@@ -239,7 +245,7 @@ export function createStagingReadRunner(
         child.on("close", (code, signal) => {
           clearTimeout(timer);
           if (failureReason !== null || code !== 0) {
-            logStagingFailure("read_child", failureReason ?? "nonzero_exit", undefined, {code, signal, stderr});
+            logStagingFailure("read_child", failureReason ?? "nonzero_exit", undefined, {code, signal, stderr:Buffer.concat(stderrChunks,stderrBytes).toString("utf8")});
             return resolve(null);
           }
           try {

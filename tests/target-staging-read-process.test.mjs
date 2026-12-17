@@ -331,3 +331,19 @@ test("three-window My Plan child accepts full 100-row buckets but remains bounde
   assert.equal(await unaffected,null);
   assert.deepEqual(children[2].kills,["SIGKILL"]);
 });
+
+test("read runner captures at most 2048 stderr bytes across chunks",async()=>{
+  const logged=[];
+  const old=console.error;
+  console.error=line=>logged.push(line);
+  try{
+    let child;
+    const run=createStagingReadRunner(()=>{child=fakeChild();return child;});
+    const result=run(config,"target-staging-detail-child.mjs",[]);
+    child.stderr.write(Buffer.from("ě".repeat(1024),"utf8"));
+    child.stderr.write("\nTypeError [ERR_INVALID_ARG_TYPE]: private token");
+    child.emit("close",1,null);
+    assert.equal(await result,null);
+    assert.equal(logged[0],"[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=1 signal=none child_code=none");
+  }finally{console.error=old;}
+});

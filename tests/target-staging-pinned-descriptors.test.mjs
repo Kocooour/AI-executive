@@ -210,3 +210,23 @@ test("real SQLite fd recycling and Bob's durable-session HTTP list remain availa
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("child diagnostics expose only first bounded Node code and allowlisted class, not message or stack",()=>{
+  const lines=[];
+  const old=console.error;
+  console.error=line=>lines.push(line);
+  try{
+    const log=stderr=>logStagingFailure("read_child","nonzero_exit",undefined,{code:1,signal:null,stderr});
+    log("ExperimentalWarning: /private/path\nTypeError [ERR_INVALID_ARG_TYPE]: /private/token=supersecret ERR_SECOND_CODE\n    at /private/stack");
+    log("UnknownError: token=supersecret ERR_"+ "A".repeat(61)+"\n  at /private/path");
+    log("ě".repeat(1024)+"\nRangeError [ERR_OUT_OF_RANGE]: private token");
+    for(const name of ["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"])
+      log(name+": /private/token=supersecret");
+  }finally{console.error=old;}
+  const base="[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=1 signal=none child_code=none";
+  assert.equal(lines[0],base+" node_code=ERR_INVALID_ARG_TYPE error_class=TypeError");
+  assert.equal(lines[1],base);
+  assert.equal(lines[2],base);
+  assert.deepEqual(lines.slice(3),["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"].map(name=>base+" error_class="+name));
+  assert.ok(lines.every(line=>!(/private|supersecret|stack|token|ERR_SECOND_CODE/.test(line))));
+});
