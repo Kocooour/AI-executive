@@ -1,13 +1,14 @@
-// Owner decision 2026-12-17: draft PRs run only the fast `PR Checks`; every PR-triggered browser
-// suite starts once the PR is marked ready for review (and on every push after that). The full
-// release gate (browser-e2e.yml) and the config-impact dispatcher keep their own triggers.
+// Owner decision 2026-12-17: draft PRs run only the fast `PR Checks`; every other PR-triggered
+// workflow (browser suites, focused regressions and the Playwright config-impact dispatcher) starts
+// once the PR is marked ready for review and on every push after that. Only `pr-checks.yml` is exempt.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
 const directory = ".github/workflows";
-const exempt = new Set(["browser-e2e.yml", "playwright-config-impact-browser.yml", "pr-checks.yml"]);
+const exempt = new Set(["pr-checks.yml"]);
+const dispatcherName = "playwright-config-impact-browser.yml";
 const gate = "github.event_name != 'pull_request' || !github.event.pull_request.draft";
 
 function prBlock(yaml) {
@@ -35,12 +36,15 @@ function jobs(yaml) {
   return out;
 }
 
+// The complete inventory of PR-triggered workflows, not only browser ones.
 const browserWorkflows = readdirSync(directory).filter(name => name.endsWith(".yml") && !exempt.has(name))
   .map(name => ({ name, yaml: readFileSync(path.join(directory, name), "utf8") }))
-  .filter(({ yaml }) => prBlock(yaml) !== null && /playwright|chromium/i.test(yaml));
+  .filter(({ yaml }) => prBlock(yaml) !== null);
 
-test("every PR-triggered browser workflow also runs when a draft becomes ready for review", () => {
-  assert.ok(browserWorkflows.length >= 20, "found " + browserWorkflows.length);
+test("every PR-triggered workflow except PR Checks also runs when a draft becomes ready for review", () => {
+  assert.ok(browserWorkflows.length >= 25, "found " + browserWorkflows.length);
+  for (const required of [dispatcherName, "r2d-project-reads.yml", "c3b-focused-unit.yml", "r3-personal-acceptance-browser.yml"])
+    assert.ok(browserWorkflows.some(w => w.name === required), "inventory lacks " + required);
   for (const { name, yaml } of browserWorkflows)
     assert.match(prBlock(yaml), /^    types: \[opened, synchronize, reopened, ready_for_review\]$/m, name);
 });
@@ -48,6 +52,12 @@ test("every PR-triggered browser workflow also runs when a draft becomes ready f
 test("every job of those workflows skips draft PRs (PR Checks still run on drafts)", () => {
   for (const { name, yaml } of browserWorkflows) {
     for (const [job, body] of jobs(yaml)) {
+      // Dispatcher jobs other than `scope` all need `scope`: a skipped scope skips them, and the
+      // ready_for_review run re-classifies the same SHA (config-only change, no new push needed).
+      if (name === dispatcherName && job !== "scope") {
+        assert.match(body, /^    needs:\s*scope\s*$/m, `${name} › ${job} must depend on the gated scope job`);
+        continue;
+      }
       const condition = body.match(/^    if:\s*(.+)$/m)?.[1] ?? "";
       const dispatchOnly = /^github\.event_name == 'workflow_dispatch'$/.test(condition.trim());
       assert.ok(dispatchOnly || condition.includes(gate), `${name} › ${job} lacks the draft gate`);
