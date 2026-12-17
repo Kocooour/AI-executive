@@ -56,8 +56,61 @@ async function askOpenAI(prompt: string): Promise<ServerAIResult | null> {
   return { message, provider: "openai" };
 }
 
+const CZ_WEEKDAYS = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
+
+/** Deterministic 14-day calendar: local models miscount weekdays on their own. */
+export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Prague"): string {
+  const parts = (date: Date) => {
+    const f = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    return f.format(date);
+  };
+  const today = parts(now);
+  const [y, m, d] = today.split("-").map(Number);
+  const days: string[] = [];
+  for (let i = 0; i < 14; i++) {
+    const day = new Date(Date.UTC(y, m - 1, d + i));
+    days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
+  }
+  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Data počítej jen podle tohoto kalendáře.`;
+}
+
+const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
+
+/**
+ * Local OpenAI-compatible chat completions endpoint (mlx_lm.server on the
+ * home server). Configured only by env; no addresses live in this repo.
+ */
+async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
+  const baseUrl = process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, "");
+  if (!baseUrl) return null;
+  const response = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      // "default_model" = the model the server was started with; never ask it to load another.
+      model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
+      messages: [
+        { role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}` },
+        { role: "user", content: prompt },
+      ],
+      temperature: 0.2,
+      max_tokens: 1200,
+      chat_template_kwargs: { enable_thinking: false },
+    }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!response.ok) throw new Error(`Local model returned ${response.status}`);
+  const data = await response.json();
+  const content = data?.choices?.[0]?.message?.content;
+  const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
+  if (!message) throw new Error("Local model returned an empty response");
+  return { message, provider: "local" };
+}
+
 export async function completeServerAI(prompt: string): Promise<ServerAIResult | null> {
   const preferred = (process.env.AI_PROVIDER || "hermes").toLowerCase();
+  // Local mode keeps private context on the home server: no cloud fallback.
+  if (preferred === "local") return askLocalModel(prompt);
   const providers = preferred === "openai"
     ? [askOpenAI, askHermes]
     : [askHermes, askOpenAI];

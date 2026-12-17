@@ -591,6 +591,14 @@ an external model. Every mutation remains a proposal with confirmation and
 guarded Undo. For broader read-only answers, set
 `AI_PROVIDER=hermes`, `HERMES_AI_ENABLED=true`, `HERMES_BRIDGE_URL` and
 `HERMES_BRIDGE_TOKEN`, or configure `OPENAI_API_KEY` and `OPENAI_MODEL`.
+For a home-server model, set `AI_PROVIDER=local` and `LOCAL_AI_BASE_URL`
+(an OpenAI-compatible `/v1` endpoint such as `mlx_lm.server`; optional
+`LOCAL_AI_MODEL`, default `default_model` = the model the server started with).
+Local mode never falls back to OpenAI or Hermes; an unreachable model returns
+an error and the deterministic planner keeps working. The request carries a
+server-computed 14-day Czech calendar because local models miscount weekdays.
+The Inbox suggestion path (`completeInboxOpenAIOnly`) stays OpenAI-only and is
+unaffected; without `OPENAI_API_KEY` it falls back to its deterministic rules.
 Provider secrets remain server-side. The current Hermes bridge invokes the
 Hermes agent CLI, so enable it only with a dedicated read-only profile; provider
 output never bypasses the application's proposal/confirmation boundary.
