@@ -594,8 +594,13 @@ guarded Undo. For broader read-only answers, set
 For a home-server model, set `AI_PROVIDER=local` and `LOCAL_AI_BASE_URL`
 (an OpenAI-compatible `/v1` endpoint such as `mlx_lm.server`; optional
 `LOCAL_AI_MODEL`, default `default_model` = the model the server started with).
-Local mode never falls back to OpenAI or Hermes; an unreachable model returns
-an error and the deterministic planner keeps working. The request carries a
+Local mode never falls back to OpenAI or Hermes and never follows redirects;
+an unreachable, truncated (`finish_reason` other than `stop`) or unfinished
+(`<think>` left open) answer becomes a fixed "local model unavailable" reply
+without endpoint details, and the deterministic planner keeps working.
+`AI_PROVIDER` is trimmed and case-insensitive; any value other than empty,
+`hermes`, `openai` or `local` fails closed before a request. In production the
+endpoint must be the approved private address of the home server (tailnet). The request carries a
 server-computed 14-day Czech calendar because local models miscount weekdays.
 The Inbox suggestion path (`completeInboxOpenAIOnly`) stays OpenAI-only and is
 unaffected; without `OPENAI_API_KEY` it falls back to its deterministic rules.

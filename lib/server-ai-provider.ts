@@ -75,6 +75,10 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
 }
 
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
+const THINK_TAG = /<\/?think>/;
+
+export const LOCAL_AI_UNAVAILABLE =
+  "Lokální model je teď nedostupný. Umím dál bezpečně připravit úkol, přesunout ho, dokončit ho nebo vytvořit dnešní přehled.";
 
 /**
  * Local OpenAI-compatible chat completions endpoint (mlx_lm.server on the
@@ -98,19 +102,37 @@ async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
       chat_template_kwargs: { enable_thinking: false },
     }),
     signal: AbortSignal.timeout(90_000),
+    // A redirect could carry the private prompt to another origin: never follow it.
+    redirect: "error",
   });
   if (!response.ok) throw new Error(`Local model returned ${response.status}`);
   const data = await response.json();
-  const content = data?.choices?.[0]?.message?.content;
+  const choice = data?.choices?.[0];
+  // "length" = cut off by max_tokens; the text may be an unfinished thought.
+  if (choice?.finish_reason !== "stop") throw new Error("Local model returned an incomplete response");
+  const content = choice?.message?.content;
   const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
+  if (THINK_TAG.test(message)) throw new Error("Local model returned an incomplete response");
   if (!message) throw new Error("Local model returned an empty response");
   return { message, provider: "local" };
 }
 
 export async function completeServerAI(prompt: string): Promise<ServerAIResult | null> {
-  const preferred = (process.env.AI_PROVIDER || "hermes").toLowerCase();
+  const preferred = (process.env.AI_PROVIDER?.trim() || "hermes").toLowerCase();
+  // Fail closed: a typo must not silently route private context to a cloud provider.
+  if (!["hermes", "openai", "local"].includes(preferred)) {
+    throw new Error("AI provider configuration is invalid");
+  }
   // Local mode keeps private context on the home server: no cloud fallback.
-  if (preferred === "local") return askLocalModel(prompt);
+  if (preferred === "local") {
+    try {
+      return await askLocalModel(prompt);
+    } catch (error) {
+      // Message only: no URL, no response body.
+      console.error("Local AI request failed", error instanceof Error ? error.message : typeof error);
+      return { message: LOCAL_AI_UNAVAILABLE, provider: "local" };
+    }
+  }
   const providers = preferred === "openai"
     ? [askOpenAI, askHermes]
     : [askHermes, askOpenAI];
