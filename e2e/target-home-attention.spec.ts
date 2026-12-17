@@ -198,8 +198,9 @@ for(const width of [390,1280]){
     }finally{releaseRead();await page.unroute(readPattern,holdRead);}
     await panel(page).getByRole("button",{name:"Méně upozornění"}).click();
     await expect(items(page)).toHaveCount(5);
-    // The When window keeps the card list as is: no attention GET may begin until it
-    // closes; the actual session poll and overview revalidation still run.
+    // The verified 60-second session poll is an ACL tick, not an ordinary
+    // invalidation: it must read even under the picker. Count it separately;
+    // no routine attention GET may begin until the picker closes.
     const firstRow=row(page,titles[0]);
     let attentionPatches=0;
     const countWindowPatch=(request:import("@playwright/test").Request)=>{
@@ -207,22 +208,30 @@ for(const width of [390,1280]){
     };
     page.on("request",countWindowPatch);
     let pop=await openWhenWindow(page,firstRow);
-    let pickerReads=0;
+    const pickerReads:import("@playwright/test").Request[]=[];
+    let verifiedTick=false;
     const countRead=(request:import("@playwright/test").Request)=>{
-      if(request.method()==="GET"&&isPath(request.url(),attentionPath))pickerReads++;
+      if(request.method()==="GET"&&isPath(request.url(),attentionPath))pickerReads.push(request);
     };
-    page.on("request",countRead);
+    const witnessTick=(response:import("@playwright/test").Response)=>{
+      if(isPath(response.url(),session)&&response.status()===200)verifiedTick=true;
+    };
+    page.on("request",countRead);page.on("response",witnessTick);
     try{
+      const aclRead=page.waitForResponse(r=>verifiedTick&&isPath(r.url(),attentionPath)&&
+        r.request().method()==="GET"&&r.status()===200);
       await poll(page);
+      const aclRequest=(await aclRead).request();
       await expect(pop).toBeVisible();
       await expect(items(page)).toHaveCount(5);
-      expect(pickerReads).toBe(0);
+      expect(pickerReads).toContain(aclRequest);
+      expect(pickerReads.filter(request=>request!==aclRequest)).toHaveLength(0);
       const refreshed=page.waitForResponse(r=>isPath(r.url(),attentionPath)&&r.status()===200);
       await page.keyboard.press("Escape");
       await refreshed;
       await expect(pop).toHaveCount(0);
       await expect(firstRow.getByRole("button",{name:/^Odložit/})).toBeFocused();
-    }finally{page.off("request",countRead);}
+    }finally{page.off("request",countRead);page.off("response",witnessTick);}
     // A day click saves When and closes the window. A day after the deadline keeps its confirmation
     // step: Zrušit closes only that step, the window stays open.
     pop=await openWhenWindow(page,firstRow);

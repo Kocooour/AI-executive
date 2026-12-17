@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {deferAttentionReadForInteraction,shouldDeferAttentionRefresh} from "../lib/target-attention-read-interaction.ts";
 import {
   HOME_ATTENTION_LIMIT, HOME_ATTENTION_PHASE_MS, readHomeAttention, readMoreHomeAttention, changeHomeAttention, undoHomeAttention,
 } from "../lib/target-home-attention-actions.ts";
@@ -308,4 +309,25 @@ test("Privacy boundary cancels an in-flight command and never starts a receipt o
   assert.notEqual((await pending).status,"ok");
   assert.equal(committed,false);
   assert.deepEqual(calls,["GET","PATCH"]);
+});
+
+test("ACL tick before opening the picker keeps its read; routine work is deferred",()=>{
+  assert.equal(shouldDeferAttentionRefresh(true,false),false);
+  const acl=new AbortController();
+  assert.equal(deferAttentionReadForInteraction(acl,true),true);
+  assert.equal(acl.signal.aborted,false);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(false,false),false);
+});
+
+test("ACL tick after opening the picker bypasses deferred routine work",()=>{
+  const routine=new AbortController();
+  assert.equal(deferAttentionReadForInteraction(routine,false),true);
+  assert.equal(routine.signal.aborted,true);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(true,true),false);
+  const acl=new AbortController();
+  assert.equal(acl.signal.aborted,false);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(false,false),false);
 });

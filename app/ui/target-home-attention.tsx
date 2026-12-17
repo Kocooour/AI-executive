@@ -21,7 +21,7 @@ import {prepareConfirmedWhenUndo,type ConfirmedWhen} from "../../lib/target-stag
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
 import {tomorrowMorning,validSnoozeTime} from "../../lib/target-attention-snooze-time";
-import {createAttentionSnapshotFence,deferAttentionReadForInteraction} from "../../lib/target-attention-read-interaction";
+import {createAttentionSnapshotFence,deferAttentionReadForInteraction,shouldDeferAttentionRefresh} from "../../lib/target-attention-read-interaction";
 import type {WhenChoice} from "./target-when-popover";
 import "./target-home-attention.css";
 
@@ -108,7 +108,12 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   // A refresh counter is not a loading-state transition. Keep the verified
   // snapshot and keyed DOM until the fresh read completes.
   const reload=useCallback((forceAcl=false)=>{
+    const interacting=actionRef.current!==null||pickerRef.current!==null;
+    if(shouldDeferAttentionRefresh(forceAcl,interacting)){refreshPending.current=true;return;}
     if(!forceAcl&&aclRead.current&&readRef.current){refreshPending.current=true;return;}
+    // A verified tick has a security read even under an editor. The usual
+    // post-interaction refresh is still coalesced until the editor/action ends.
+    if(forceAcl&&interacting)refreshPending.current=true;
     snapshotFence.current.invalidate();
     moreRef.current?.abort();
     readRef.current?.abort();
@@ -130,7 +135,7 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const conceal=()=>{
     snapshotFence.current.invalidate();moreRef.current?.abort();moreRef.current=null;
     readRef.current?.abort();actionRef.current?.abort();actionRef.current=null;
-    refreshPending.current=false;focusPending.current=false;focusedBeforeSwap.current=null;pickerRef.current=null;
+    refreshPending.current=false;aclRead.current=false;focusPending.current=false;focusedBeforeSwap.current=null;pickerRef.current=null;
     setHidden(true);setState({kind:"loading"});setUndo(null);setNotice("");
     setBusy(false);setPicker(null);setExpanded(false);setCustom("");
     quick?.conceal();
@@ -140,12 +145,12 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
     ready(result){if(result==="unavailable"){conceal();markHidden();return;}
       setHidden(false);reload();},
   });
-  // Routine verified polls and data invalidation never cancel a write or
-  // discard its confirmed Undo. Defer read until the command/receipt settles.
+  // Routine data invalidation never cancels a write or discards its
+  // confirmed Undo. Defer until the editor or command/receipt settles.
   const revalidate=useCallback(()=>{
     if(actionRef.current||pickerRef.current!==null){
-      // A verified same-actor tick is not a privacy boundary. Preserve the
-      // editor and action witness, coalesce a fresh read when they settle.
+      // Keep ordinary invalidations separate from the mandatory ACL tick.
+      // Preserve the editor and coalesce a fresh read when it settles.
       refreshPending.current=true;return;
     }
     reload();

@@ -11,3 +11,9 @@ export function createAttentionSnapshotFence(){
   let epoch=0;
   return {invalidate:()=>{epoch++;},capture:()=>epoch,isCurrent:(value:number)=>value===epoch};
 }
+
+/** Ordinary invalidation/retry must wait for an editor or command, unlike
+ * the verified 60-second ACL tick. The caller coalesces deferred requests. */
+export function shouldDeferAttentionRefresh(forceAcl:boolean,interacting:boolean):boolean{
+  return !forceAcl&&interacting;
+}
