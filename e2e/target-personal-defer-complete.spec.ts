@@ -7,7 +7,7 @@ import type {Locator,Page,TestInfo} from "@playwright/test";
 import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
-import {clickWhenDay,daysBetween,localDay,mondayOf,openWhen} from "./target-when-helpers";
+import {clickWhenDay,localDay,monthGrid,openWhen,revealWhenDay} from "./target-when-helpers";
 import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
@@ -173,7 +173,7 @@ for(const width of [390,1280]){
     expect(net.count("/task-temporal/status")).toBe(before+1);
   });
 
-  test(`D2 When popover: icon on hover and focus, 35 days, two actions, Dál/Zpět, Esc returns focus at ${width}px`,async({page})=>{
+  test(`D2 When popover: icon on hover and focus, calendar month, two actions, previous/next month, Esc returns focus at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 Kdy "+t+" "+width,due=localDay(20);
     task("d2:"+t+width,title,due,localDay(0));
@@ -194,18 +194,40 @@ for(const width of [390,1280]){
     await trigger.click();clicks++;
     const pop=page.getByTestId("target-when-popover");
     await expect(pop).toBeVisible();
-    await expect(pop.locator(".targetWhenDay")).toHaveCount(35);
+    const calendar=monthGrid(localDay(0));
+    await expect(pop.locator(".targetWhenDay")).toHaveCount(calendar.count);
     const first=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
     // #534: today, Monday and tomorrow are the BROWSER's (Europe/Prague) calendar days.
-    expect(first).toBe(mondayOf(localDay(0)));
-    await expect(pop.locator('[data-day="'+localDay(1)+'"]')).toHaveAttribute("aria-label",/Zítra/);
-    await expect(pop.locator('[data-day="'+due+'"]')).toHaveAttribute("aria-label",/Termín/);
-    await pop.getByTestId("target-when-next").click();
-    const next=await pop.locator(".targetWhenDay").first().getAttribute("data-day");
-    const gap=daysBetween(first!,next!);
-    expect(gap).toBe(35);
-    await pop.getByRole("button",{name:"Zpět o 5 týdnů"}).click();
+    expect(first).toBe(calendar.monday);
+    const prev=pop.getByRole("button",{name:"Předchozí měsíc",exact:true});
+    const next=pop.getByRole("button",{name:"Další měsíc",exact:true});
+    await expect(prev).toBeDisabled();
+    for(const nav of [prev,next]){
+      const box=await nav.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(44);expect(box!.height).toBeGreaterThanOrEqual(44);
+    }
+    const adjacent=pop.locator('[data-other-month="true"]');
+    for(const cell of await adjacent.all())await expect(cell).toBeDisabled();
+    await expect(await revealWhenDay(pop,localDay(1))).toHaveAttribute("aria-label",/Zítra/);
+    await expect(await revealWhenDay(pop,due)).toHaveAttribute("aria-label",/Termín/);
+    await revealWhenDay(pop,localDay(0));
+    await next.click();
+    await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",calendar.nextFirst.slice(0,7));
+    await expect(pop.locator(".targetWhenDay")).toHaveCount(monthGrid(calendar.nextFirst).count);
+    expect(await pop.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(monthGrid(calendar.nextFirst).monday);
+    await prev.click();
     expect(await pop.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(first);
+    await expect(prev).toBeDisabled();
+    const day0=await revealWhenDay(pop,localDay(0));
+    await expect(day0).toBeEnabled();
+    await day0.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(day0).toBeFocused();
+    await page.keyboard.press("PageDown");
+    await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",calendar.nextFirst.slice(0,7));
+    await expect(pop.locator('.targetWhenDay[tabindex="0"]')).toBeFocused();
+    await page.keyboard.press("PageUp");
+    await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",localDay(0).slice(0,7));
+    await expect(pop.locator('.targetWhenDay[tabindex="0"]')).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(pop).toHaveCount(0);
     await expect(trigger).toBeFocused();
@@ -308,7 +330,7 @@ for(const width of [390,1280]){
     await expect(reason).toContainText(shortCs(localDay(2)));
     await expect(reason).toContainText("bez kalendáře");
     await expect(reason).not.toContainText("čerstvého kalendáře");
-    await expect(pop.locator('[data-day="'+localDay(2)+'"]')).toHaveAttribute("data-lumi","true");
+    await expect(await revealWhenDay(pop,localDay(2))).toHaveAttribute("data-lumi","true");
     expect(net.count("/personal-when/command")).toBe(0);
     expect(plan(id)).toBeNull(); // never applied on its own
     expect(bodies.join("")).not.toContain("tajemství");
@@ -881,22 +903,29 @@ for(const width of [390,1280]){
       await page.evaluate(async()=>{await Promise.all(["400 16px Figtree","600 15px Figtree","700 16px Figtree"].map(f=>document.fonts.load(f,"0123456789 Někdy")));await document.fonts.ready;});
       await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
       await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
-      await measure("popover day number",pop.locator('[data-day="'+localDay(4)+'"]'),4.5);
-      const afterDue=pop.locator('[data-day="'+localDay(11)+'"]');
+      await measure("popover day number",await revealWhenDay(pop,localDay(4)),4.5);
+      const afterDue=await revealWhenDay(pop,localDay(11));
       await expect(afterDue).toHaveAttribute("aria-label",/po termínu/i);
       await expect(afterDue).toHaveCSS("border-top-style","solid");
       await expect(afterDue.locator(".targetWhenGlyphs")).not.toContainText("!");
       await expect(pop.locator(".targetWhenLegend")).toContainText("Po termínu");
       await measure("popover day after deadline",afterDue,4.5);
+      await revealWhenDay(pop,localDay(1));
       await measure("popover selected day",pop.locator('[data-selected="true"]'),4.5);
-      await measure("popover Lumi day",pop.locator('[data-lumi="true"]'),4.5);
+      // The exact suggestion is printed by the real provider; find its enabled marked day by month.
+      let lumi=pop.locator('[data-lumi="true"]:not([data-other-month="true"])');
+      if(await lumi.count()===0){
+        await revealWhenDay(pop,localDay(0));
+        for(let i=0;i<4&&await lumi.count()===0;i++)await pop.getByTestId("target-when-next").click();
+      }
+      await measure("popover Lumi day",lumi,4.5);
       await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);
       await measure("popover navigation",pop.getByTestId("target-when-next"),4.5);
       await measure("popover navigation contour",pop.getByTestId("target-when-next"),3,"border");
       await measure("popover Someday",pop.getByTestId("target-when-someday"),4.5);
       const dayCell=pop.locator('[data-day="'+localDay(5)+'"]');
       // real keyboard focus (arrow keys from the grid), so :focus-visible applies
-      await pop.locator('[data-day="'+localDay(4)+'"]').focus();
+      await (await revealWhenDay(pop,localDay(4))).focus();
       await page.keyboard.press("ArrowRight");
       await expect(dayCell).toBeFocused();
       await measure("popover day focus contour",dayCell,3,"focus");

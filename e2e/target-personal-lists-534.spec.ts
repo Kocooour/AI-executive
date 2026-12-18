@@ -14,7 +14,7 @@ import {test,expect} from "./fixtures";
 import type {Page} from "@playwright/test";
 import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
-import {clickWhenDay,freezeBrowserClock,localDay,mondayOf,openWhen,resetBrowserClock} from "./target-when-helpers";
+import {clickWhenDay,freezeBrowserClock,localDay,monthGrid,openWhen,resetBrowserClock,revealWhenDay} from "./target-when-helpers";
 import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
@@ -281,10 +281,10 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     // Planned for the browser's today: shown in "Dnes a dřívější".
     await expect(page.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();
     const popover=await openWhen(page,root,title);
-    expect(await popover.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(mondayOf(localDay(0)));
+    expect(await popover.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(monthGrid(localDay(0)).monday);
     await expect(popover.locator('[data-day="'+localDay(0)+'"]')).toHaveAttribute("aria-current","date");
-    await expect(popover.locator('[data-day="'+localDay(1)+'"]')).toHaveAttribute("aria-label",/Zítra/);
     await expect(popover.locator('[data-day="'+utcDay+'"]')).toBeDisabled(); // the UTC day is already past here
+    await expect(await revealWhenDay(popover,localDay(1))).toHaveAttribute("aria-label",/Zítra/);
     await clickWhenDay(popover,localDay(3));
     await expect.poll(()=>withDb(db=>(db.prepare("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id=?")
       .get(id,store!.ownerUserId) as {d?:string}|undefined)?.d??null)).toBe(localDay(3));
