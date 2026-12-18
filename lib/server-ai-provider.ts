@@ -117,6 +117,18 @@ async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
   return { message, provider: "local" };
 }
 
+/** Maps a local-model failure to a fixed diagnostic code; never returns error text. */
+function localFailureCode(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  if (error.message === "Local model returned an empty response") return "empty";
+  if (error.message === "Local model returned an incomplete response") return "incomplete";
+  const status = /^Local model returned (\d{3})$/.exec(error.message);
+  if (status) return `http_${status[1]}`;
+  if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
+  if (error.name === "SyntaxError") return "invalid_json";
+  return "request_failed";
+}
+
 export async function completeServerAI(prompt: string): Promise<ServerAIResult | null> {
   const preferred = (process.env.AI_PROVIDER?.trim() || "hermes").toLowerCase();
   // Fail closed: a typo must not silently route private context to a cloud provider.
@@ -128,8 +140,8 @@ export async function completeServerAI(prompt: string): Promise<ServerAIResult |
     try {
       return await askLocalModel(prompt);
     } catch (error) {
-      // Message only: no URL, no response body.
-      console.error("Local AI request failed", error instanceof Error ? error.message : typeof error);
+      // Closed set of codes only: fetch/JSON errors can echo the URL or the response body.
+      console.error("Local AI request failed", localFailureCode(error));
       return { message: LOCAL_AI_UNAVAILABLE, provider: "local" };
     }
   }

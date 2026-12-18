@@ -113,3 +113,31 @@ test("a redirect from the local endpoint is not followed (real HTTP)",async()=>{
     assert.equal(elsewhere,0,"the private prompt must not reach the redirect target");
   }finally{local.close();other.close();}
 });
+
+test("local failures log only a fixed code, never response text or the URL",async()=>{
+  const CANARY="CANARY-7f3a";
+  const cases=[
+    {name:"invalid JSON",env:{LOCAL_AI_BASE_URL:"http://local.test/v1"},
+      fetch:async()=>new Response(`Private prompt: ${CANARY}`,{status:200}),code:"invalid_json"},
+    {name:"invalid URL",env:{LOCAL_AI_BASE_URL:`not-a-url-with-${CANARY}`},fetch:null,code:"request_failed"},
+    {name:"HTTP status",env:{LOCAL_AI_BASE_URL:"http://local.test/v1"},
+      fetch:async()=>new Response(CANARY,{status:503}),code:"http_503"},
+  ];
+  for(const c of cases){
+    await withEnv({AI_PROVIDER:"local",OPENAI_API_KEY:"k",HERMES_AI_ENABLED:"true",HERMES_BRIDGE_TOKEN:"t",...c.env},async()=>{
+      const urls=[];
+      const realFetch=globalThis.fetch;
+      globalThis.fetch=async(url,options)=>{urls.push(String(url));return c.fetch?c.fetch(url,options):realFetch(url,options);};
+      const logged=[];
+      const oldError=console.error;
+      console.error=(...args)=>logged.push(args);
+      let result;
+      try{ result=await completeServerAI(`secret ${CANARY}`); }finally{ console.error=oldError; }
+      assert.deepEqual(result,{message:LOCAL_AI_UNAVAILABLE,provider:"local"},c.name);
+      assert.deepEqual(logged,[["Local AI request failed",c.code]],c.name);
+      assert.ok(!JSON.stringify(logged).includes(CANARY),c.name);
+      assert.ok(urls.every(u=>!/openai|hermes/i.test(u)),`${c.name}: no cloud request`);
+      assert.ok(urls.length<=1,c.name);
+    });
+  }
+});
