@@ -37,6 +37,7 @@ function TargetChat({app}:{app:LumiApp}){
       onRefusal:code=>{void runtime?.reportRefusal(code);},
     });
   },[app.authState]);
+  // Refusals and conceal are also enforced inside the runtime before any late reply.
   useEffect(()=>{
     if(outcome!=="ok")session?.clear();
   },[session,outcome]);
