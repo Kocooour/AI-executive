@@ -33,6 +33,7 @@ import { DesktopCaptureFab } from "./views/desktop-capture-fab";
 import { CaptureDialog } from "./views/capture-dialog";
 import { DetailPanel } from "./views/detail-panel";
 import { AssistantPanel } from "./views/assistant-panel";
+import { TargetAssistantPanel } from "./views/target-assistant-panel";
 import { ConfirmDialog } from "./views/confirm-dialog";
 import { DeferPopover } from "./views/defer-popover";
 import { HeldBack } from "./views/held-back";
@@ -66,7 +67,7 @@ export type TargetEditsProps = TargetUiEdits;
 export type TargetCreatesProps = { projects:boolean; projectTasks:boolean };
 export type TargetMyPlanProps = { enabled: boolean; statusWrite: boolean; whenWrite: boolean };
 
-export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = false, targetInboxRead = false, targetInboxC3b = false, targetMyPlan, targetScopes, targetDetails, targetEdits, targetCreates, targetNoteEdit = false, targetProjectEdit = false, targetPrivateNoteAreas = false, targetPrivateNoteCreate = false, targetPrivateTaskCreate = false, targetSearch = false, humanWikiSourceStatusEnabled = false, targetPlanning }: { targetPlanning?: { deferLoad: boolean; projectComplete: boolean }; targetHomeSummary?:boolean; targetHomeAttention?:boolean; targetInboxRead?:boolean; targetInboxC3b?:boolean; targetMyPlan?: TargetMyPlanProps; targetScopes?: TargetScopesProps; targetDetails?: TargetDetailsProps; targetEdits?: TargetEditsProps; targetCreates?: TargetCreatesProps; targetNoteEdit?: boolean; targetProjectEdit?: boolean; targetPrivateNoteAreas?: boolean; targetPrivateNoteCreate?: boolean; targetPrivateTaskCreate?: boolean; targetSearch?: boolean; humanWikiSourceStatusEnabled?: boolean } = {}) {
+export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false, targetHomeAttention = false, targetInboxRead = false, targetInboxC3b = false, targetMyPlan, targetScopes, targetDetails, targetEdits, targetCreates, targetNoteEdit = false, targetProjectEdit = false, targetPrivateNoteAreas = false, targetPrivateNoteCreate = false, targetPrivateTaskCreate = false, targetSearch = false, humanWikiSourceStatusEnabled = false, targetPlanning }: { targetAssistant?:boolean; targetPlanning?: { deferLoad: boolean; projectComplete: boolean }; targetHomeSummary?:boolean; targetHomeAttention?:boolean; targetInboxRead?:boolean; targetInboxC3b?:boolean; targetMyPlan?: TargetMyPlanProps; targetScopes?: TargetScopesProps; targetDetails?: TargetDetailsProps; targetEdits?: TargetEditsProps; targetCreates?: TargetCreatesProps; targetNoteEdit?: boolean; targetProjectEdit?: boolean; targetPrivateNoteAreas?: boolean; targetPrivateNoteCreate?: boolean; targetPrivateTaskCreate?: boolean; targetSearch?: boolean; humanWikiSourceStatusEnabled?: boolean } = {}) {
   // Owner decision 2026-11-09: with target scopes on, the single global scope governs the
   // sidebar projects, the inspector and quick capture (see docs/R3-FE-04A-DETAILS.md).
   const scopesOn = Boolean(targetScopes?.enabled);
@@ -404,7 +405,8 @@ export function LumiAppRoot({ targetHomeSummary = false, targetHomeAttention = f
             onClose={closeAreaChooser} onCreated={createdPrivateNote}/>)}
       {!(scopesOn && targetView) && <DetailPanel app={app} />}
       {detailPanel && <PlanningReadContext.Provider value={Boolean(targetPlanning?.deferLoad)}><TargetDetailPanel route={detailRoute} language={language} gates={detailGates} edits={targetEdits} noteEdit={targetNoteEdit && detailGates.note} projectEdit={targetProjectEdit && detailGates.project} createTask={Boolean(targetCreates?.projectTasks && detailGates.project && detailGates.task)} onPrivateCapture={targetCapture?()=>openAreaChooser(true):undefined} quickActions={{statusWrite:Boolean(targetMyPlan?.statusWrite),whenWrite:Boolean(targetMyPlan?.whenWrite)}} /></PlanningReadContext.Provider>}
-      <AssistantPanel app={app} />
+      {(scopesOn||targetMyPlan?.enabled||targetAssistant||app.legacyWritesDisabled)
+        ? <TargetAssistantPanel app={app} enabled={targetAssistant} /> : <AssistantPanel app={app} />}
       <DeferPopover app={app} />
       <ConfirmDialog app={app} />
       <OfflineRecoveryDialog app={app} />

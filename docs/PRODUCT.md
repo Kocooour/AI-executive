@@ -19,7 +19,7 @@
 | **LUMI-FR-003** | Attention: vysvětlitelné signály, stabilní pořadí, snooze/dismiss, životní cyklus | Částečně dodáno; kalendářová rizika zůstávají cíl | Home, oznámení |
 | **LUMI-FR-004** | Plan: proveditelný plán, oddělení dostupných a neověřených časových bloků | Existuje omezené ICS plánování; cílové UX je širší | Today, Calendar |
 | **LUMI-FR-005** | Act: návrh → konkrétní schválení → provedení → audit → bezpečné Undo | Základ pro úkoly existuje; externí zápisy jsou cíl | Approval desktop/mobile |
-| **LUMI-FR-006** | Lumi Chat: stejné entity a oprávnění jako UI, nikoli druhý zdroj pravdy | Externí read/planning API; plný chat v aplikaci je cíl | Lumi Chat |
+| **LUMI-FR-006** | Lumi Chat: stejné entity a oprávnění jako UI, nikoli druhý zdroj pravdy | Externí read/planning API; #549 přidává read-only chat nad autorizovanými cílovými úkoly a projekty, výhradně lokální model (v implementaci, čeká na akceptaci); zápisy mimo rozsah | Lumi Chat |
 | **LUMI-FR-007** | Kontext a evidence: potvrzované tvrzení po tvrzení, relace a původ | Částečný Graph v2; úplná spolehlivost/export je cíl | Notes, Project detail |
 | **LUMI-FR-008** | Globální hledání v přístupných datech s přiznáním chybějících konektorů | Částečně; externí soubory/e-maily jsou cíl | Global search |
 | **LUMI-FR-009** | Omezená, deduplikovaná a respektující soukromí proaktivita | Základ notifikací existuje; kompletní kontrakt je cíl | Notifications |
