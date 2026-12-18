@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {deferAttentionReadForInteraction,shouldDeferAttentionRefresh} from "../lib/target-attention-read-interaction.ts";
 import {
   HOME_ATTENTION_LIMIT, HOME_ATTENTION_PHASE_MS, readHomeAttention, readMoreHomeAttention, changeHomeAttention, undoHomeAttention,
 } from "../lib/target-home-attention-actions.ts";
@@ -165,6 +166,22 @@ test("Expired snooze replacement expects two lifecycle epoch increments before U
   assert.equal((await undoHomeAttention({command:original,expectedHideEpoch:hidden.expectedAttentionEpoch},signal(),good.fetcher)).status,"ok");
 });
 
+test("Undo of a confirmed snooze restores its exact occurrence",async()=>{
+  const command={commandId:"223e4567-e89b-42d3-a456-426614174001",taskId:"task-1",
+    ruleId:"deadline_overdue",occurrenceOn:"2026-11-01",action:"snooze",
+    snoozedUntilMs:1794100000000,expectedRevision:preview().expectedRevision,
+    expectedAttentionEpoch:4,expectedStateRevision:null,writeAreaId:"area-private",
+    restoreGeneration:preview().restoreGeneration};
+  const current={expectedAttentionEpoch:5,expectedStateRevision:0,lifecycle:"snoozed",snoozedUntilMs:command.snoozedUntilMs};
+  const good=recorder(()=>json(preview(current)),()=>json({ok:true}));
+  assert.deepEqual(await undoHomeAttention({command,expectedHideEpoch:5},signal(),good.fetcher),{status:"ok"});
+  assert.equal(good.calls[1].body.action,"restore");
+  assert.equal(good.calls[1].body.taskId,command.taskId);
+  const stale=recorder(()=>json(preview({...current,snoozedUntilMs:command.snoozedUntilMs+1})));
+  assert.equal((await undoHomeAttention({command,expectedHideEpoch:5},signal(),stale.fetcher)).status,"conflict");
+  assert.equal(stale.calls.length,1);
+});
+
 test("Home explanation is required for requested language and bound to exact ordered candidates",async()=>{
   const data=page();
   const key=data.items[0].attentionKey;
@@ -292,4 +309,25 @@ test("Privacy boundary cancels an in-flight command and never starts a receipt o
   assert.notEqual((await pending).status,"ok");
   assert.equal(committed,false);
   assert.deepEqual(calls,["GET","PATCH"]);
+});
+
+test("ACL tick before opening the picker keeps its read; routine work is deferred",()=>{
+  assert.equal(shouldDeferAttentionRefresh(true,false),false);
+  const acl=new AbortController();
+  assert.equal(deferAttentionReadForInteraction(acl,true),true);
+  assert.equal(acl.signal.aborted,false);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(false,false),false);
+});
+
+test("ACL tick after opening the picker bypasses deferred routine work",()=>{
+  const routine=new AbortController();
+  assert.equal(deferAttentionReadForInteraction(routine,false),true);
+  assert.equal(routine.signal.aborted,true);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(true,true),false);
+  const acl=new AbortController();
+  assert.equal(acl.signal.aborted,false);
+  assert.equal(shouldDeferAttentionRefresh(false,true),true);
+  assert.equal(shouldDeferAttentionRefresh(false,false),false);
 });

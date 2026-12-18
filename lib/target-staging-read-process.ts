@@ -209,7 +209,7 @@ export function createStagingReadRunner(
         try {
           child = startChild(process.execPath,
             ["--experimental-loader", loader, script, ...args],
-            { cwd, env: environment, stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+            { cwd, env: environment, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
         } catch (error) {
           logStagingFailure("read_child", "spawn_exception", error);
           resolve(null);
@@ -217,6 +217,16 @@ export function createStagingReadRunner(
         }
         let bytes = 0;
         const chunks: Buffer[] = [];
+        const stderrChunks: Buffer[] = [];
+        let stderrBytes = 0;
+        child.stderr?.on("data", (chunk: Buffer) => {
+          const take = Math.min(chunk.length, 2048 - stderrBytes);
+          if(take>0){
+            // Copy only the bounded prefix, not the backing buffer of a large chunk.
+            stderrChunks.push(Buffer.from(chunk.subarray(0,take)));
+            stderrBytes += take;
+          }
+        });
         let failureReason: "timeout" | "output_limit" | "child_error" | null = null;
         const timer = setTimeout(() => {
           failureReason ??= "timeout";
@@ -232,10 +242,10 @@ export function createStagingReadRunner(
           }
         });
         child.on("error", () => { failureReason ??= "child_error"; });
-        child.on("close", code => {
+        child.on("close", (code, signal) => {
           clearTimeout(timer);
           if (failureReason !== null || code !== 0) {
-            logStagingFailure("read_child", failureReason ?? "nonzero_exit");
+            logStagingFailure("read_child", failureReason ?? "nonzero_exit", undefined, {code, signal, stderr:Buffer.concat(stderrChunks,stderrBytes).toString("utf8")});
             return resolve(null);
           }
           try {

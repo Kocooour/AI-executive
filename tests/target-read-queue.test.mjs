@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import path from "node:path";
 import {test} from "node:test";
-import {queuedTargetFetch,targetReadQueueState} from "../lib/target-read-queue.ts";
+import {queuedTargetFetch,targetReadQueueState,URGENT_CHAIN_HOLD_MS} from "../lib/target-read-queue.ts";
 
 const read=file=>readFileSync(path.join(import.meta.dirname,"..",file),"utf8");
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
+
+test("a routine read inside an idle urgent chain does not deadlock",async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const q=queuedTargetFetch(async()=>new Response("ok"));
+  const response=await withUrgentReadChain(()=>q("/routine"));
+  assert.equal(response.status,200);
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
 
 function slowFetch(){
   let running=0,peak=0;
@@ -256,7 +264,7 @@ test("C-3a: aborted Inbox transport and cancelled chooser wake cannot starve a r
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
 
-test("an Undo chain keeps the slot between its receipt and preflight; queued list refreshes wait, one child at a time",async()=>{
+test("Undo keeps the bounded slot between its receipt and preflight ahead of queued refreshes",async()=>{
   const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
   const f=slowFetch(),q=queuedTargetFetch(f.impl);
   const first=q("/routine-0");
@@ -275,12 +283,12 @@ test("an Undo chain keeps the slot between its receipt and preflight; queued lis
   f.release();
   await new Promise(resolve=>setTimeout(resolve,20));
   assert.equal(f.order.length,3,"exactly one read admitted after the receipt");
-  assert.match(f.order[2],/\/status\?taskId=t1$/,"the preflight, not a queued list refresh");
+  assert.match(f.order[2],/\/status\?taskId=t1$/);
   assert.deepEqual(targetReadQueueState(),{active:1,waiting:4});
   f.release();
   await chain;
   await tick();
-  assert.equal(f.order[3],"/routine-1","the chain ended: routine reads continue in FIFO order");
+  assert.equal(f.order[3],"/routine-1");
   for(let index=0;index<4;index++){f.release();await tick();}
   await Promise.all([first,...routine]);
   assert.deepEqual(f.order.slice(3),["/routine-1","/routine-2","/routine-3","/routine-4"]);
@@ -301,3 +309,40 @@ test("a failing Undo chain releases its hold and routine reads continue",async()
   await Promise.all([first,later]);
   assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
 });
+
+test("a routine read inside a chain after an urgent receipt waits only for the bounded hold",{timeout:3000},async()=>{
+  const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+  const calls=[];
+  const q=queuedTargetFetch(async url=>{calls.push(String(url));return new Response("ok");});
+  await withUrgentReadChain(async()=>{
+    await q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+    const before=performance.now();
+    const routine=q("/inside-chain");
+    await tick();
+    assert.equal(calls.length,1,"routine cannot take the held slot immediately");
+    assert.equal((await routine).status,200);
+    assert.ok(performance.now()-before>=URGENT_CHAIN_HOLD_MS-20);
+    assert.deepEqual(calls,["/api/target-staging/task-temporal/status/receipt","/inside-chain"]);
+  });
+  assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+});
+
+for(const mode of ["abort","error"]){
+  test("Undo "+mode+" closes a held chain and frees routine work",{timeout:3000},async()=>{
+    const {withUrgentReadChain}=await import("../lib/target-read-queue.ts");
+    const controller=new AbortController();
+    const q=queuedTargetFetch(async()=>new Response("ok"));
+    let routine;
+    const chain=withUrgentReadChain(async()=>{
+      await q("/api/target-staging/task-temporal/status/receipt",{method:"POST"});
+      routine=q("/routine-after-"+mode);
+      if(mode==="abort"){
+        controller.abort();
+        await q("/api/target-staging/task-temporal/status",{signal:controller.signal});
+      }else throw new Error("offline");
+    });
+    await assert.rejects(chain);
+    assert.equal((await routine).status,200);
+    assert.deepEqual(targetReadQueueState(),{active:0,waiting:0});
+  });
+}

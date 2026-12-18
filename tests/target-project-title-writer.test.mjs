@@ -170,15 +170,17 @@ async function stopWorkers(workers) {
   await Promise.all(exited);
 }
 
-test('two processes racing the same project CAS commit at most one change',async()=>{
- db.prepare("INSERT INTO projects(id,area_id,title) VALUES ('race',?,'Before')").run(stage.unassignedAreaId);
- const page=readAuthorizedProjectTasksPage(db,{actorUserId:'alice',projectId:'race',limit:1,offset:0,restoreGeneration:stage.restoreGeneration});
- const ready=[path.join(root,'ready1'),path.join(root,'ready2')],go=path.join(root,'go');
- const results=[path.join(root,'result1'),path.join(root,'result2')];
+test('two processes racing the same project CAS commit at most one change', {timeout: 300_000},async()=>{
+ for(let iteration=0;iteration<50;iteration++){
+ const projectId='race-'+iteration;
+ db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,'Before')").run(projectId,stage.unassignedAreaId);
+ const page=readAuthorizedProjectTasksPage(db,{actorUserId:'alice',projectId,limit:1,offset:0,restoreGeneration:stage.restoreGeneration});
+ const ready=[path.join(root,`ready-${iteration}-1`),path.join(root,`ready-${iteration}-2`)],go=path.join(root,`go-${iteration}`);
+ const results=[path.join(root,`result-${iteration}-1`),path.join(root,`result-${iteration}-2`)];
  const workers=[0,1].map(i=>{
-   const input=path.join(root,'input'+i);
-   writeFileSync(input,JSON.stringify({store,command:{projectId:'race',commandId:randomUUID(),title:'After '+i,
-     expectedRevision:page.page.revision,writeAreaId:stage.unassignedAreaId,restoreGeneration:stage.restoreGeneration,principalBinding:proof('alice','race',stage.restoreGeneration)}}));
+   const input=path.join(root,`input-${iteration}-${i}`);
+   writeFileSync(input,JSON.stringify({store,command:{projectId,commandId:randomUUID(),title:'After '+i,
+     expectedRevision:page.page.revision,writeAreaId:stage.unassignedAreaId,restoreGeneration:stage.restoreGeneration,principalBinding:proof('alice',projectId,stage.restoreGeneration)}}));
    const worker=spawn(process.execPath,['--experimental-loader','./tests/ts-loader.mjs','./tests/support/project-title-race-child.mjs',input,ready[i],go,results[i]],{stdio:['ignore','ignore','pipe'],cwd:process.cwd(),
      env:{...process.env,AI_EXECUTIVE_TARGET_STAGING_DIAGNOSTICS:'1'}});
    worker.capturedStderr='';
@@ -192,13 +194,18 @@ test('two processes racing the same project CAS commit at most one change',async
    writeFileSync(go,'go');
    await waitForWorkerMarkers(results, workers, true);
    const outcome=results.map(file=>JSON.parse(readFileSync(file,'utf8')));
-   assert.equal(outcome.filter(result=>result.ok).length,1,JSON.stringify(outcome));
+   // Report only our content-free structured diagnostics; never include Node
+   // warnings, paths or arbitrary child stderr in CI output.
+   const diagnostics=workers.map(worker=>worker.capturedStderr.split(/\r?\n/)
+     .filter(line=>/^\[target-staging\] stage=[a-z_]+ reason=[a-z_]+ error_code=(?:none|SQLITE_BUSY|SQLITE_LOCKED|EACCES|ENOENT|EMFILE|ENFILE|EPERM|ENOSPC)$/.test(line)));
+   assert.equal(outcome.filter(result=>result.ok).length,1,JSON.stringify({outcome,diagnostics}));
    assert.deepEqual(outcome.filter(result=>!result.ok),[{ok:false,reason:'stale_revision'}],
-     JSON.stringify({outcome,diagnostics:workers.map(worker=>worker.capturedStderr)}));
-   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM project_title_audit WHERE project_id='race'").get().n,1);
-   assert.ok(['After 0','After 1'].includes(db.prepare("SELECT title FROM projects WHERE id='race'").get().title),
+     JSON.stringify({outcome,diagnostics}));
+   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM project_title_audit WHERE project_id=?").get(projectId).n,1);
+   assert.ok(['After 0','After 1'].includes(db.prepare("SELECT title FROM projects WHERE id=?").get(projectId).title),
      'the only persisted title is the winner of the one CAS commit');
  } finally {await stopWorkers(workers);}
+ }
 });
 
 

@@ -11,6 +11,17 @@ const sequence=results=>{
 };
 const noSleep=async()=>{};
 
+test("three concurrent Home reads share one retry and network errors can retry",async()=>{
+  let budget=1;
+  const reads=Array.from({length:3},()=>sequence([{ok:false,reason:"offline"},{ok:true}]));
+  const results=await Promise.all(reads.map(s=>readWithTransientRetry(s.read,{
+    alive:()=>true,retryOffline:true,sleep:noSleep,
+    reserveRetry:()=>{if(budget===0)return false;budget--;return true;},
+  })));
+  assert.equal(reads.reduce((sum,s)=>sum+s.calls.n,0),4);
+  assert.equal(results.filter(result=>result.ok).length,1);
+});
+
 test("#533 a transient 409 read_stale_reload (a write committed during the read) is retried, not shown",async()=>{
   const s=sequence([{ok:false,reason:"stale"},{ok:true,page:"fresh"}]);
   const slept=[];

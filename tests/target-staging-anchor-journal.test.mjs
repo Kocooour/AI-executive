@@ -1406,7 +1406,7 @@ test("the serializer enforces the verifier's rules: an invalid record can never 
 // symlink, FIFO, hard-link, mode and owner checks around it are covered above.
 
 // R2c.4a: the post-COMMIT confirm applies the SAME trust rule as the pre-write path (witness included).
-async function confirmAttempt(fx, { fragment = false, restore = null } = {}) {
+async function confirmAttempt(fx, { fragment = false, restore = null, expectedHash = undefined } = {}) {
   // Store with a committed-but-unconfirmed trailing intent n (anchor == witness == n).
   assert.equal(titleWrite(fx, "t1", "warm").ok, true);
   const backup = path.join(root, `${fx.name}.backup.sqlite`);
@@ -1425,7 +1425,7 @@ async function confirmAttempt(fx, { fragment = false, restore = null } = {}) {
     assert.ok(witness);
     db.exec("BEGIN IMMEDIATE");
     const appended = pinned.appendTargetStagingConfirmIfTrusted(db, fd, fx.stage.restoreGeneration,
-      fx.stage.directory, n, () => witness.stillAttached());
+      fx.stage.directory, n, () => witness.stillAttached(), expectedHash);
     db.exec("ROLLBACK");
     return { appended, before, after: readFileSync(fx.journalPath), n };
   } finally { db.close(); if (fd !== null) closeSync(fd); }
@@ -1438,6 +1438,38 @@ test("post-commit confirm: a trusted store gets exactly one confirm n", async ()
   const last = journalLines(fx).at(-1);
   assert.deepEqual([last.t, last.n], ["confirm", r.n]);
   assert.equal(journalState(fx).pending, null);
+});
+
+test("post-commit confirm: a mismatched intent hash cannot confirm a pending write",async()=>{
+  const fx=makeFixture();
+  const r=await confirmAttempt(fx,{expectedHash:"0".repeat(64)});
+  assert.equal(r.appended,false);
+  assert.deepEqual(r.after,r.before);
+  assert.equal(journalState(fx).pending,r.n);
+});
+
+test("post-commit: an already confirmed exact intent is acknowledged without a duplicate",()=>{
+  const fx=makeFixture();
+  assert.equal(titleWrite(fx,"t1","first").ok,true);
+  const first=anchorOf(fx);
+  const fd=journalLib.openTargetStagingJournal(fx.stage.directory,true);
+  assert.notEqual(fd,null);
+  const db=new DatabaseSync(fx.databasePath);
+  try{
+    const scan=journalLib.scanTargetStagingJournalFd(fd,fx.stage.restoreGeneration);
+    const hash=scan.intentHashes.get(first);
+    assert.equal(scan.intentStatuses.get(first),"confirmed");
+    const witness=witnessLib.attachTargetStagingWitness(db,fx.stage.directory,fx.stage.restoreGeneration);
+    assert.ok(witness);
+    db.exec("BEGIN IMMEDIATE");
+    const before=readFileSync(fx.journalPath);
+    const trusted=()=>witness.stillAttached();
+    assert.equal(pinned.appendTargetStagingConfirmIfTrusted(db,fd,fx.stage.restoreGeneration,fx.stage.directory,first,trusted,hash),true);
+    assert.deepEqual(readFileSync(fx.journalPath),before);
+    assert.equal(pinned.appendTargetStagingConfirmIfTrusted(db,fd,fx.stage.restoreGeneration,fx.stage.directory,first,trusted,"0".repeat(64)),false);
+    assert.equal(pinned.appendTargetStagingConfirmIfTrusted(db,fd,fx.stage.restoreGeneration,fx.stage.directory,first,()=>false,hash),false);
+    db.exec("ROLLBACK");
+  }finally{db.close();closeSync(fd);}
 });
 
 test("post-commit confirm: an in-place restored main DB (anchor n-1, witness n) gets no confirm and no change", async () => {

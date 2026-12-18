@@ -99,9 +99,9 @@ export function writeTargetProjectTitle(store: TargetStagingReadStore, access: T
     return confirmed ? {ok:true} : failed();
   // Project title CAS must re-check the current revision after an ordinary
   // competing writer commits, rather than misreporting a stale command as a
-  // transient write failure. Bound this particular admission wait to 1 second
-  // (the generic staging writer retains its 200ms default). A genuinely held
+  // transient write failure. Allow up to five seconds for each bounded
+  // contention phase (the generic writer retains its 200ms default). A held
   // lock beyond the bound still returns write_failed without bypassing ACL or
   // any journal/inode trust check.
-  }, denied, failed, 1_000);
+  }, denied, failed, 5_000);
 }

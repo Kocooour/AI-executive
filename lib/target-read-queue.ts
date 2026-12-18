@@ -16,11 +16,14 @@ type Waiter={resume:()=>void;priority:boolean};
 const waiting:Waiter[]=[];
 const MAX_URGENT_BURST=4;
 let urgentBurst=0;
-/** #534B: open Undo preparations (receipt, then a fresh preflight). Between their two reads the client
- * parses the first answer; without a hold the single slot went to a queued list refresh in that gap and
- * the Undo waited behind it. While a chain is open a free slot is not handed to a ROUTINE read (urgent
- * reads still go first); it never starts a second read child and always ends in `finally`. */
+/** #534B: bridge the receipt/preflight parsing gap, but never hold a free
+ * logical slot indefinitely (including a routine read inside the chain). */
+export const URGENT_CHAIN_HOLD_MS=300;
 let urgentChains=0;
+let hold:ReturnType<typeof setTimeout>|null=null;
+function clearHold():void{
+  if(hold!==null){clearTimeout(hold);hold=null;}
+}
 
 /** Status/When preflights and receipts are read children too. Admit them before routine list
  * refreshes, preserving FIFO within each class and the single physical read slot. */
@@ -40,25 +43,38 @@ function urgentRead(input:Parameters<typeof fetch>[0],init?:RequestInit):boolean
 function abortError(signal:AbortSignal|null|undefined):unknown{
   return signal?.reason??new DOMException("Aborted","AbortError");
 }
-function release():void{
+function admit():void{
+  if(active>=LIMIT)return;
   const urgent=waiting.findIndex(waiter=>waiter.priority);
-  const routine=urgentChains>0&&urgentBurst<MAX_URGENT_BURST?-1:waiting.findIndex(waiter=>!waiter.priority);
-  const index=urgent>=0&&(routine<0||urgentBurst<MAX_URGENT_BURST)?urgent:routine;
-  const next=index<0?undefined:waiting.splice(index,1)[0];
-  if(next)urgentBurst=next.priority?urgentBurst+1:0;
-  else urgentBurst=0;
-  if(next)next.resume(); // the slot passes directly to the chosen waiter
-  else active--;
+  const routine=waiting.findIndex(waiter=>!waiter.priority);
+  if(hold!==null&&urgent<0)return;
+  const index=urgent>=0&&(hold!==null||routine<0||urgentBurst<MAX_URGENT_BURST)?urgent:routine;
+  if(index<0){if(hold===null)urgentBurst=0;return;}
+  clearHold();
+  const next=waiting.splice(index,1)[0];
+  active++;
+  urgentBurst=next.priority?urgentBurst+1:0;
+  next.resume();
+}
+function release(priority:boolean):void{
+  active--;
+  // The slot is free, not occupied by a phantom child. An urgent arrival
+  // can take it immediately; the timer releases routine reads even if the
+  // chain is waiting for one of them. A new routine arrival cannot extend it.
+  if(priority&&urgentChains>0&&urgentBurst<MAX_URGENT_BURST){
+    clearHold();
+    hold=setTimeout(()=>{hold=null;admit();},URGENT_CHAIN_HOLD_MS);
+  }
+  admit();
 }
 
-/** Runs an Undo preparation as one urgent chain (see `urgentChains`). */
+/** Runs an Undo preparation as one urgent chain; always release its bounded hold. */
 export async function withUrgentReadChain<T>(run:()=>Promise<T>):Promise<T>{
   urgentChains++;
   try{return await run();}
   finally{
     urgentChains--;
-    // The slot may have been left free for the chain: hand it to the next waiter now.
-    if(urgentChains===0&&active<LIMIT&&waiting.length){active++;release();}
+    if(urgentChains===0){clearHold();admit();}
   }
 }
 
@@ -66,9 +82,10 @@ export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
   return (async(input:Parameters<typeof fetch>[0],init?:RequestInit)=>{
     const signal=init?.signal;
     if(signal?.aborted)throw abortError(signal);
-    if(active>=LIMIT||(urgentChains>0&&!urgentRead(input,init))){
+    const priority=urgentRead(input,init);
+    if(active>=LIMIT||hold!==null||waiting.length){
       await new Promise<void>((resolve,reject)=>{
-        const waiter:Waiter={priority:urgentRead(input,init),resume:()=>{
+        const waiter:Waiter={priority,resume:()=>{
           signal?.removeEventListener("abort",onAbort);resolve();
         }};
         const onAbort=()=>{
@@ -91,8 +108,12 @@ export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
           }catch{/* instrumentation must never affect queue admission */}
         }
         signal?.addEventListener("abort",onAbort,{once:true});
+        admit();
       });
-    }else active++;
+    }else{
+      active++;
+      urgentBurst=priority?urgentBurst+1:0;
+    }
     try{
       if(signal?.aborted)throw abortError(signal);
       // Abort releases the *logical* queue slot promptly, but a transport
@@ -132,7 +153,7 @@ export function queuedTargetFetch(fetchImpl:typeof fetch=fetch):typeof fetch{
         },()=>{});
         throw error;
       }finally{signal.removeEventListener("abort",onAbort);}
-    }finally{release();}
+    }finally{release(priority);}
   }) as typeof fetch;
 }
 
