@@ -14,6 +14,7 @@ const config = {
 function fakeChild() {
   const child = new EventEmitter();
   child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
   child.kills = [];
   child.kill = signal => {
     child.kills.push(signal);
@@ -26,6 +27,22 @@ function fakeChild() {
   };
   return child;
 }
+
+test("child stderr reports an allowlisted code after a loader warning without private text",async()=>{
+  const logged=[];
+  const original=console.error;
+  console.error=(...args)=>logged.push(args.join(" "));
+  try{
+    let child;
+    const run=createStagingReadRunner(()=>{child=fakeChild();return child;});
+    const result=run(config,"target-staging-detail-child.mjs",[]);
+    child.stderr.write("ExperimentalWarning: loader\nError: SQLITE_BUSY private title user-123 /secret\n");
+    child.emit("close",1,null);
+    assert.equal(await result,null);
+    assert.match(logged[0],/exit_code=1 signal=none child_code=SQLITE_BUSY/);
+    assert.doesNotMatch(logged[0],/private|user-123|secret/);
+  }finally{console.error=original;}
+});
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
@@ -262,10 +279,10 @@ test("child error, timeout, output limit and nonzero exit log distinct sanitized
     assert.deepEqual(timeChildren[0].kills, ["SIGKILL"]);
   } finally { console.error = original; }
   assert.deepEqual(logged, [
-    "[target-staging] stage=read_child reason=child_error error_code=none",
-    "[target-staging] stage=read_child reason=output_limit error_code=none",
-    "[target-staging] stage=read_child reason=nonzero_exit error_code=none",
-    "[target-staging] stage=read_child reason=timeout error_code=none",
+    "[target-staging] stage=read_child reason=child_error error_code=none exit_code=0 signal=none child_code=none",
+    "[target-staging] stage=read_child reason=output_limit error_code=none exit_code=none signal=none child_code=none",
+    "[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=2 signal=none child_code=none",
+    "[target-staging] stage=read_child reason=timeout error_code=none exit_code=none signal=none child_code=none",
   ]);
 });
 
@@ -313,4 +330,20 @@ test("three-window My Plan child accepts full 100-row buckets but remains bounde
   children[2].stdout.write(Buffer.alloc(1024*1024+1));
   assert.equal(await unaffected,null);
   assert.deepEqual(children[2].kills,["SIGKILL"]);
+});
+
+test("read runner captures at most 2048 stderr bytes across chunks",async()=>{
+  const logged=[];
+  const old=console.error;
+  console.error=line=>logged.push(line);
+  try{
+    let child;
+    const run=createStagingReadRunner(()=>{child=fakeChild();return child;});
+    const result=run(config,"target-staging-detail-child.mjs",[]);
+    child.stderr.write(Buffer.from("ě".repeat(1024),"utf8"));
+    child.stderr.write("\nTypeError [ERR_INVALID_ARG_TYPE]: private token");
+    child.emit("close",1,null);
+    assert.equal(await result,null);
+    assert.equal(logged[0],"[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=1 signal=none child_code=none");
+  }finally{console.error=old;}
 });

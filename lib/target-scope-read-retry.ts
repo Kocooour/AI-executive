@@ -23,6 +23,8 @@ export async function readWithTransientRetry<R extends ScopeReadOutcome>(
   options:{
     /** False once the caller's read was superseded, hidden or went offline: stop retrying. */
     alive:()=>boolean;
+    reserveRetry?:()=>boolean;
+    retryOffline?:boolean;
     delays?:readonly number[];
     /** Back-off for a 409 "stale" (may be an ACL change: kept short, see above). */
     staleDelays?:readonly number[];
@@ -35,7 +37,8 @@ export async function readWithTransientRetry<R extends ScopeReadOutcome>(
   let result=await read();
   let staleRetries=0;
   for(let attempt=0;attempt<delays.length;attempt++){
-    if(result.ok===true||!TRANSIENT_SCOPE_READ_FAILURES.has(result.reason)||!options.alive())return result;
+    if(result.ok===true||(!TRANSIENT_SCOPE_READ_FAILURES.has(result.reason)&&!(options.retryOffline&&result.reason==="offline"))||!options.alive())return result;
+    if(options.reserveRetry&&!options.reserveRetry())return result;
     let wait=delays[attempt];
     if(result.reason==="stale"){
       if(staleRetries>=staleDelays.length)return result;

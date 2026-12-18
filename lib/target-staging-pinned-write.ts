@@ -330,11 +330,13 @@ export function trustedTargetStagingTail(
  * store (same verdict as before the write, including the witness, under the generation the intent
  * introduced) whose tail is still the pending intent n. The paths are checked before AND after the
  * verdict. An untrusted store (e.g. restored in place since the COMMIT) is left byte-for-byte
- * untouched, fragment included; the next writer refuses it. Returns whether the confirm was appended.
+ * untouched, fragment included; the next writer refuses it. Returns true only
+ * for a newly appended confirm or the same already-confirmed, witnessed intent.
  */
 export function appendTargetStagingConfirmIfTrusted(
   connection: DatabaseSync, journal: number, generation: string,
   directoryFdPath: string, n: number, pathsStillTrusted: () => boolean,
+  expectedIntentHash?: string,
 ): boolean {
   // The canonical main/witness/journal paths must still name the inodes this connection holds
   // (an atomic rename of an older copy leaves the open connection on the old inode).
@@ -342,7 +344,15 @@ export function appendTargetStagingConfirmIfTrusted(
   const trusted = trustedTargetStagingTail(connection, journal, generation, directoryFdPath, "ok");
   if (!trusted || !pathsStillTrusted()) return false;
   if (trusted.scan.torn) truncateTargetStagingJournal(journal, trusted.scan.completeBytes);
-  if (trusted.scan.state.pending !== n) return false;
+  if (trusted.scan.state.pending !== n) {
+    // A competing writer can resolve our committed intent before we reacquire
+    // the lock. Only acknowledge the exact hash after the full journal/anchor/
+    // witness check, never an aborted or unknown intent or an untrusted path.
+    return expectedIntentHash !== undefined && trusted.anchor >= n &&
+      trusted.scan.intentStatuses.get(n) === "confirmed" &&
+      trusted.scan.intentHashes.get(n) === expectedIntentHash && pathsStillTrusted();
+  }
+  if(expectedIntentHash !== undefined && trusted.scan.intentHashes.get(n) !== expectedIntentHash)return false;
   appendTargetStagingJournalLine(journal, serializeTargetStagingJournalLine({
     n, t: "confirm", k: null, p: null, g: generation, prev: trusted.scan.state.lastHash,
   }).text);
@@ -693,10 +703,15 @@ function runPinnedTargetStagingTransaction<T, C>(
         connection.exec("BEGIN IMMEDIATE");
         transaction = true;
         confirmed = appendTargetStagingConfirmIfTrusted(connection, journal, newGeneration,
-          pinnedFiles.directoryFdPath, n, pathsStillTrusted);
+          pinnedFiles.directoryFdPath, n, pathsStillTrusted, intent.hash);
         connection.exec("ROLLBACK");
         transaction = false;
-      } catch { /* resolved by the next writer */ }
+      } catch (error) {
+        if (process.env.AI_EXECUTIVE_TARGET_STAGING_DIAGNOSTICS === "1")
+          logStagingFailure("postcommit_confirm", "exception", error);
+      }
+      if (!confirmed && process.env.AI_EXECUTIVE_TARGET_STAGING_DIAGNOSTICS === "1")
+        logStagingFailure("postcommit_confirm", "unconfirmed");
       return confirmed;
     };
     const base: TargetStagingPinnedWriteContext = {

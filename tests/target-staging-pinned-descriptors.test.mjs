@@ -8,6 +8,27 @@ import { DatabaseSync } from "node:sqlite";
 import { hasNewPinnedReadDescriptor } from "../lib/target-staging-pinned-write.ts";
 import { logStagingFailure } from "../lib/target-staging-failure-log.ts";
 
+test("child diagnostics contain only allowlisted codes and bounded metadata", () => {
+  const lines = [];
+  const original = console.error;
+  console.error = line => lines.push(line);
+  try {
+    logStagingFailure("read_child", "nonzero_exit", undefined, {
+      code: 7, signal: "SIGTERM", stderr: "SQLITE_BUSY private title user-123 /secret " + "x".repeat(5000),
+    });
+    logStagingFailure("read_child", "nonzero_exit", undefined, {
+      code: null, signal: "private-user", stderr: "ExperimentalWarning: loader /secret\nError: private title user-123 SQLITE_BUSY",
+    });
+    logStagingFailure("read_child", "nonzero_exit", undefined, {
+      code: 1, signal: null, stderr: "x".repeat(2048)+" SQLITE_BUSY private title",
+    });
+  } finally { console.error = original; }
+  assert.match(lines[0], /exit_code=7 signal=SIGTERM child_code=SQLITE_BUSY/);
+  assert.match(lines[1], /exit_code=none signal=none child_code=SQLITE_BUSY/);
+  assert.match(lines[2], /exit_code=1 signal=none child_code=none/);
+  assert.ok(lines.every(line => line.length < 256 && !/private|user-123|secret/.test(line)));
+});
+
 test("read-only SQLite inode proof accepts an unrelated fd number reused by SQLite", () => {
   const pinned = { dev: 7, ino: 321 };
   const before = new Map([[12, { dev: 1, ino: 123 }], [13, pinned]]);
@@ -188,4 +209,27 @@ test("real SQLite fd recycling and Bob's durable-session HTTP list remain availa
     }
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("child diagnostics expose only first bounded Node code and allowlisted class, not message or stack",()=>{
+  const lines=[];
+  const old=console.error;
+  console.error=line=>lines.push(line);
+  try{
+    const log=stderr=>logStagingFailure("read_child","nonzero_exit",undefined,{code:1,signal:null,stderr});
+    log("ExperimentalWarning: /private/path\nTypeError [ERR_INVALID_ARG_TYPE]: /private/token=supersecret ERR_SECOND_CODE\n    at /private/stack");
+    log("UnknownError: token=supersecret ERR_"+ "A".repeat(61)+"\n  at /private/path");
+    log("ě".repeat(1024)+"\nRangeError [ERR_OUT_OF_RANGE]: private token");
+    // A code-shaped token that is not a known Node code is content, never logged.
+    log("Error [ERR_MY_SECRET_TITLE_123]: private");
+    for(const name of ["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"])
+      log(name+": /private/token=supersecret");
+  }finally{console.error=old;}
+  const base="[target-staging] stage=read_child reason=nonzero_exit error_code=none exit_code=1 signal=none child_code=none";
+  assert.equal(lines[0],base+" node_code=ERR_INVALID_ARG_TYPE error_class=TypeError");
+  assert.equal(lines[1],base);
+  assert.equal(lines[2],base);
+  assert.equal(lines[3],base+" error_class=Error");
+  assert.deepEqual(lines.slice(4),["Error","TypeError","RangeError","SyntaxError","ReferenceError","AbortError"].map(name=>base+" error_class="+name));
+  assert.ok(lines.every(line=>!(/private|supersecret|stack|token|ERR_SECOND_CODE|SECRET_TITLE/.test(line))));
 });

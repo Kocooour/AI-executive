@@ -81,10 +81,12 @@ test("C-2 clients request only server-authorized target endpoints and fail close
   assert.equal(home.ok,true);
   assert.equal(seen[1].url,"/api/target-staging/home/summary?scope=my-plan");
   for(const status of [401,403,409,503]){
-    const refused=await fetchC2Day(params,async()=>respond({error:"refused"},status));
+    const refused=await fetchC2Day(params,async()=>respond({error:status===409?"read_stale_reload":"refused"},status));
     assert.equal(refused.ok,false);
     assert.equal(refused.reason,status===401||status===403?"signed-out":status===409?"stale":"unavailable");
   }
+  for(const status of [400,404,429,500])assert.deepEqual(await fetchC2Day(params,async()=>respond({},status)),{ok:false,reason:"invalid-response"});
+  assert.deepEqual(await fetchC2Day(params,async()=>respond({error:"other"},409)),{ok:false,reason:"invalid-response"});
   const invalid=await fetchC2Day(params,async()=>respond(page([task("a",tomorrow)]),200,{"cache-control":"public"}));
   assert.deepEqual(invalid,{ok:false,reason:"invalid-response"});
   const abort=new AbortController();abort.abort();
@@ -167,7 +169,8 @@ test("C-2 overview subscribes to verified ACL ticks and fail-closed wake lifecyc
   assert.doesNotMatch(ui,/setState\(\{status:"error"/);
   assert.match(ui,/const fail=useCallback\(\(next:ViewState\)=>\{\s*setUndoDiscarded\(previous=>previous\|\|Boolean\(hasUndo\?\.\(\)\)\);\s*conceal\?\.\(\);setState\(next\);\s*\}/);
   assert.match(ui,/const sameView=stateRef\.current\.status==="ready"&&stateRef\.current\.base===baseKey/);
-  assert.match(ui,/sameView\s*\?readWithTransientRetry\(request,\{alive:\(\)=>!controller\.signal\.aborted&&document\.visibilityState!=="hidden"&&navigator\.onLine\}\)\s*:request\(\)/);
+  assert.match(ui,/sameView\s*\?readWithTransientRetry\(request,/);
+  assert.match(ui,/reserveRetry:.*retryBudget/);
   assert.match(ui,/useTargetWake\(\{/);
   assert.match(ui,/hide\(reason\)\{/);
   assert.match(ui,/readAbort\.current\?\.abort\(\);moreAbort\.current\?\.abort\(\)/);
