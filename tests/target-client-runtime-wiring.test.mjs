@@ -48,6 +48,9 @@ test("the server page mounts the provider only behind the flag and reads it per 
   assert.match(page,/targetPrivateNoteCreate=\{Boolean\(config\?\.scopes\.notes\)&&targetPrivateNoteCreateUiEnabled\(process\.env\)\}/);
   assert.match(page,/targetPrivateTaskCreate=\{Boolean\(config\?\.scopes\.notes&&config\?\.myPlan\.enabled&&config\?\.details\.task\)&&targetPrivateTaskCreateUiEnabled\(process\.env\)\}/);
   assert.match(page,/targetSearch=\{targetSearch\} humanWikiSourceStatusEnabled=\{humanWikiSourceStatusEnabled\} \/><\/TargetDataProvider>\s*:\s*<LumiAppRoot humanWikiSourceStatusEnabled=\{humanWikiSourceStatusEnabled\} \/>/);
+  // #549: the assistant is another consumer of the already-mounted My Plan runtime.
+  assert.match(page,/const targetAssistant=Boolean\(config\)&&targetAssistantUiEnabled\(process\.env\);/);
+  assert.match(page,/targetAssistant=\{targetAssistant\}/);
   // The page itself never creates a runtime nor fetches.
   assert.doesNotMatch(page,/createTargetClientRuntime|fetch\(|target-client-runtime/);
 });
@@ -127,6 +130,8 @@ test("only the runtime (and its server route) reference the session endpoint; no
     "app/ui/target-private-task-area-chooser.tsx",
     // Completion observer is independently gated and never imported by default shell eagerly.
     "app/ui/target-private-task-created-notice.tsx",
+    // #549: the target-only chat is a generation-bound runtime consumer.
+    "app/ui/views/target-assistant-panel.tsx",
   ].sort());
 });
 

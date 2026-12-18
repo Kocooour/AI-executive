@@ -26,7 +26,8 @@ export default function Page() {
   const targetInboxC3b=targetInbox&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_C3B_ENABLED==="true";
   const targetAssistant=Boolean(config)&&targetAssistantUiEnabled(process.env);
-  const targetData = targetDataNeeded(config)||targetSearch||targetAssistant;
+  // The assistant requires My Plan, so the existing provider mount rule suffices.
+  const targetData = targetDataNeeded(config)||targetSearch;
   // H1-real.9: both server-only opt-ins are required to mount the owner-only
   // Context source status; never expose this feature merely because the
   // read-only API was enabled for private operator or staging use.
@@ -34,6 +35,6 @@ export default function Page() {
     process.env.AI_EXECUTIVE_HUMANWIKI_SOURCE_WITNESS_UI_ENABLED === "true" &&
     process.env.AI_EXECUTIVE_HUMANWIKI_SOURCE_WITNESS_STATUS_ENABLED === "true";
   return targetData
-    ? <TargetDataProvider><LumiAppRoot targetAssistant={targetAssistant} targetHomeSummary={Boolean(config)&&targetHomeSummaryEnabled(process.env)} targetHomeAttention={Boolean(config)&&targetHomeAttentionEnabled(process.env)} targetPlanning={targetPlanningUiConfig(process.env)} targetInboxRead={targetInbox} targetInboxC3b={targetInboxC3b} targetMyPlan={config?.myPlan} targetScopes={config?.scopes} targetDetails={config?.details} targetEdits={config?.edits} targetCreates={config?.creates} targetNoteEdit={Boolean(config?.details.note) && targetNoteEditUiEnabled(process.env)} targetProjectEdit={Boolean(config?.details.project) && targetProjectTitleEditUiEnabled(process.env)} targetPrivateNoteAreas={Boolean(config?.scopes.notes)&&targetPrivateNoteAreaUiEnabled(process.env)} targetPrivateNoteCreate={Boolean(config?.scopes.notes)&&targetPrivateNoteCreateUiEnabled(process.env)} targetPrivateTaskCreate={Boolean(config?.scopes.notes&&config?.myPlan.enabled&&config?.details.task)&&targetPrivateTaskCreateUiEnabled(process.env)} targetSearch={targetSearch} humanWikiSourceStatusEnabled={humanWikiSourceStatusEnabled} /></TargetDataProvider>
+    ? <TargetDataProvider><LumiAppRoot targetHomeSummary={Boolean(config)&&targetHomeSummaryEnabled(process.env)} targetHomeAttention={Boolean(config)&&targetHomeAttentionEnabled(process.env)} targetPlanning={targetPlanningUiConfig(process.env)} targetInboxRead={targetInbox} targetInboxC3b={targetInboxC3b} targetMyPlan={config?.myPlan} targetScopes={config?.scopes} targetDetails={config?.details} targetEdits={config?.edits} targetAssistant={targetAssistant} targetCreates={config?.creates} targetNoteEdit={Boolean(config?.details.note) && targetNoteEditUiEnabled(process.env)} targetProjectEdit={Boolean(config?.details.project) && targetProjectTitleEditUiEnabled(process.env)} targetPrivateNoteAreas={Boolean(config?.scopes.notes)&&targetPrivateNoteAreaUiEnabled(process.env)} targetPrivateNoteCreate={Boolean(config?.scopes.notes)&&targetPrivateNoteCreateUiEnabled(process.env)} targetPrivateTaskCreate={Boolean(config?.scopes.notes&&config?.myPlan.enabled&&config?.details.task)&&targetPrivateTaskCreateUiEnabled(process.env)} targetSearch={targetSearch} humanWikiSourceStatusEnabled={humanWikiSourceStatusEnabled} /></TargetDataProvider>
     : <LumiAppRoot humanWikiSourceStatusEnabled={humanWikiSourceStatusEnabled} />;
 }
