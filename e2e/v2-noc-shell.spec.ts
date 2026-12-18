@@ -17,13 +17,13 @@ const colors = { night: "#140A2A", light: "#FFFFFF" } as const;
 const manifests = { night: "/manifest.webmanifest", light: "/manifest-light.webmanifest" } as const;
 type Theme = keyof typeof colors;
 
-async function expectTheme(page: Page, theme: Theme) {
+async function expectTheme(page: Page, theme: Theme, preference: Theme | "auto" = theme) {
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", colors[theme]);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", manifests[theme]);
-  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(theme);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(preference);
 }
 
 async function openSettings(page: Page, width: number) {
@@ -74,6 +74,7 @@ for (const width of [390, 1280]) {
     expect(await appearance.locator("option").evaluateAll((options) =>
       options.map((option) => ({ value: (option as HTMLOptionElement).value, text: option.textContent })))).toEqual([
       { value: "night", text: "Noc" }, { value: "light", text: "Světlý" },
+      { value: "auto", text: "Podle systému" },
     ]);
     await expect(page.locator(".themeToggle")).toHaveCount(0);
     await appearance.selectOption("light");
@@ -103,6 +104,28 @@ for (const width of [390, 1280]) {
         .toEqual({ ...light, theme_color: undefined, background_color: undefined });
     } finally { await restarted.close(); }
   });
+}
+
+for (const width of [390, 1280]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test("explicit Match system follows live OS changes at " + width + "px from " + scheme, async ({page}) => {
+      await page.setViewportSize({width, height:844});
+      await page.emulateMedia({colorScheme:scheme});
+      await openSettings(page,width);
+      const appearance = page.getByLabel("Vzhled",{exact:true});
+      await appearance.selectOption("auto");
+      await expectTheme(page,scheme === "dark" ? "night" : "light","auto");
+      const next = scheme === "dark" ? "light" : "dark";
+      await page.emulateMedia({colorScheme:next});
+      await expectTheme(page,next === "dark" ? "night" : "light","auto");
+      await page.reload();
+      await expect(appearance).toHaveValue("auto");
+      await expectTheme(page,next === "dark" ? "night" : "light","auto");
+      await appearance.selectOption("light");
+      await page.emulateMedia({colorScheme:"dark"});
+      await expectTheme(page,"light");
+    });
+  }
 }
 
 const fontAssets = ["/fonts/v2/figtree-latin-ext-wght-normal.woff2","/fonts/v2/figtree-latin-wght-normal.woff2","/fonts/v2/source-serif-4-latin-ext-400-normal.woff2","/fonts/v2/source-serif-4-latin-400-normal.woff2"];
