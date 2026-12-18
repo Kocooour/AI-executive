@@ -23,7 +23,7 @@
 .targetWhenGlyphs{font-size:0.6875rem;line-height:0.75rem;min-height:0.75rem;color:var(--muted)}
 .targetWhen .targetWhenDay[data-past=true]{color:var(--muted);opacity:1}
 .targetWhen .targetWhenDay[data-selected=true]{background:var(--accent-soft);color:var(--on-accent-soft);border:2px solid var(--accent)}
-.targetWhen .targetWhenDay[data-after-due=true]:not([data-selected=true]):not([data-lumi=true]){background:color-mix(in srgb,var(--text) 7%,var(--surface-raised))}
+.targetWhen .targetWhenDay[data-after-due=true]:not([data-selected=true]):not([data-lumi=true]):not([data-other-month=true]){background:color-mix(in srgb,var(--text) 7%,var(--surface-raised))}
 .targetWhenAfterDueKey{display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:color-mix(in srgb,var(--text) 7%,var(--surface-raised));border:1px solid var(--line-strong)}
 .targetWhenHandle{display:none}
 @media (max-width:700px){

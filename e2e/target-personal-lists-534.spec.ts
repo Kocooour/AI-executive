@@ -283,7 +283,10 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     const popover=await openWhen(page,root,title);
     expect(await popover.locator(".targetWhenDay").first().getAttribute("data-day")).toBe(monthGrid(localDay(0)).monday);
     await expect(popover.locator('[data-day="'+localDay(0)+'"]')).toHaveAttribute("aria-current","date");
-    await expect(popover.locator('[data-day="'+utcDay+'"]')).toBeDisabled(); // the UTC day is already past here
+    // In a calendar month starting on Monday the preceding UTC day may be outside the grid.
+    const pastCell=popover.locator('[data-day="'+utcDay+'"]');
+    if(utcDay<monthGrid(localDay(0)).monday)await expect(pastCell).toHaveCount(0);
+    else await expect(pastCell).toBeDisabled(); // the UTC day is already past here
     await expect(await revealWhenDay(popover,localDay(1))).toHaveAttribute("aria-label",/Zítra/);
     await clickWhenDay(popover,localDay(3));
     await expect.poll(()=>withDb(db=>(db.prepare("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id=?")

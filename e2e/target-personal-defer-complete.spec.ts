@@ -176,7 +176,9 @@ for(const width of [390,1280]){
   test(`D2 When popover: icon on hover and focus, calendar month, two actions, previous/next month, Esc returns focus at ${width}px`,async({page})=>{
     test.setTimeout(120_000);
     const t=stamp(),title="D2 Kdy "+t+" "+width,due=localDay(20);
-    task("d2:"+t+width,title,due,localDay(0));
+    // A distinct selectable day in the open month even on its last day.
+    const chosen=localDay(3).slice(0,7)===localDay(0).slice(0,7)?localDay(3):localDay(0);
+    task("d2:"+t+width,title,due,chosen===localDay(0)?localDay(-1):localDay(0));
     const net=writes(page);
     const root=await plan_(page,width);
     const row=rowOf(root,title);
@@ -228,15 +230,26 @@ for(const width of [390,1280]){
     await page.keyboard.press("PageUp");
     await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",localDay(0).slice(0,7));
     await expect(pop.locator('.targetWhenDay[tabindex="0"]')).toBeFocused();
+    // Arrow keys cross the calendar boundary, including December/January.
+    const last=new Date(Date.parse(calendar.nextFirst+"T12:00:00Z")-86_400_000).toISOString().slice(0,10);
+    await (await revealWhenDay(pop,last)).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",calendar.nextFirst.slice(0,7));
+    await expect(pop.locator('[data-day="'+calendar.nextFirst+'"]')).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(pop.locator(".targetWhenMonth")).toHaveAttribute("data-month",localDay(0).slice(0,7));
+    await expect(pop.locator('[data-day="'+last+'"]')).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(pop).toHaveCount(0);
     await expect(trigger).toBeFocused();
     // two actions: open + day
     const before=net.count("/personal-when/command");
-    await trigger.click();
-    await clickWhenDay(page.getByTestId("target-when-popover"),localDay(3));
-    clicks=2;
-    await expect.poll(()=>plan("d2:"+t+width)).toBe(localDay(3));
+    clicks=0;
+    await trigger.click();clicks++;
+    const open=page.getByTestId("target-when-popover");
+    await expect(open.locator(".targetWhenMonth")).toHaveAttribute("data-month",chosen.slice(0,7));
+    await open.locator('[data-day="'+chosen+'"]').click();clicks++;
+    await expect.poll(()=>plan("d2:"+t+width)).toBe(chosen);
     expect(clicks).toBe(2);
     expect(net.count("/personal-when/command")).toBe(before+1);
     expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early("d2:"+t+width))?.d).toBe(due);

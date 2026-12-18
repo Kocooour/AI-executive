@@ -250,7 +250,7 @@ for (const width of [390, 1280]) {
       const unavailable: string[]=[];
       const failures: Array<{subject:string;error:string}>=[];
       const scopeNotes=["Area groups have no visible heading in the embedded target plan.",
-        "Navigation controls without borders are identified by their visible labels; decorative icons/dividers are not functional outlines.",
+        "Navigation controls without borders are identified by their visible labels; navigation icons have separate 3:1 pixel witnesses, dividers are not functional outlines.",
         "Unavailable role/flag-specific controls and disabled controls are not simulated.",
         "Only the general Settings panel is part of this vertical slice; other route/state coverage remains governed by #527.",
         "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."];
