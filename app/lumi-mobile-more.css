@@ -96,12 +96,7 @@
     color: var(--muted);
     font-size: 17px;
   }
-  .appShell .mobileMoreItem[data-nav-view="Upcoming"] .mobileMoreItemIcon { color: var(--icon-upcoming); }
-  .appShell .mobileMoreItem[data-nav-view="Projects"] .mobileMoreItemIcon { color: var(--icon-projects); }
-  .appShell .mobileMoreItem[data-nav-view="Areas"] .mobileMoreItemIcon { color: var(--icon-areas); }
-  .appShell .mobileMoreItem[data-nav-view="Notes"] .mobileMoreItemIcon { color: var(--icon-notes); }
-  .appShell .mobileMoreItem[data-nav-view="Search"] .mobileMoreItemIcon { color: var(--icon-search); }
-  .appShell .mobileMoreItem[data-nav-view="Overdue"] .mobileMoreItemIcon { color: var(--danger); }
+  .appShell .mobileMoreItem[aria-current="page"] .mobileMoreItemIcon { color: var(--navigation-active-icon); }
   .appShell .mobileMore .mobileMoreClose:focus-visible,
   .appShell .mobileMore .mobileMoreItem:focus-visible {
     outline: 2px solid var(--focus-ring);

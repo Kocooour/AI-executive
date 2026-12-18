@@ -59,9 +59,10 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
 @media (forced-colors: active) {
   .targetScopeOption[aria-checked="true"] { border: 2px solid Highlight; }
   .targetScopeOption[aria-checked="false"] { border-color: Canvas; }
-  .targetScopeOption[aria-checked="true"] .targetScopeDot {
+  .targetScopeOption .targetScopeDot {
     forced-color-adjust: none;
     border-color: CanvasText;
-    background: CanvasText;
+    background: transparent;
   }
+  .targetScopeOption[aria-checked="true"] .targetScopeDot { background: CanvasText; }
 }

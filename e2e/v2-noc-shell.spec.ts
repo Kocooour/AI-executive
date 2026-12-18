@@ -128,6 +128,33 @@ for (const width of [390, 1280]) {
   }
 }
 
+for (const width of [390,1280]) {
+  test("forced colors preserve the selected scope shape at " + width + "px",async({page})=>{
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({forcedColors:"active"});
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const scope=page.getByTestId("target-scope-switcher");
+    await expect(scope).toBeVisible();
+    for(const value of ["all","shared","personal"]){
+      const option=scope.locator('[data-scope-option="'+value+'"]');
+      await option.click();
+      await expect(option).toHaveAttribute("aria-checked","true");
+      const dots=await scope.locator(".targetScopeOption").evaluateAll(options=>options.map(option=>{
+        const dot=getComputedStyle(option.querySelector(".targetScopeDot")!);
+        return {checked:option.getAttribute("aria-checked")==="true", fill:dot.backgroundColor, stroke:dot.borderTopColor, adjust:dot.forcedColorAdjust};
+      }));
+      expect(dots.filter(dot=>dot.checked)).toHaveLength(1);
+      for(const dot of dots){
+        expect(dot.adjust).toBe("none");
+        if(dot.checked){
+          expect(dot.fill).toBe(dot.stroke);
+          expect(dot.fill).not.toBe("rgba(0, 0, 0, 0)");
+        }else expect(dot.fill).toBe("rgba(0, 0, 0, 0)");
+      }
+    }
+  });
+}
+
 const fontAssets = ["/fonts/v2/figtree-latin-ext-wght-normal.woff2","/fonts/v2/figtree-latin-wght-normal.woff2","/fonts/v2/source-serif-4-latin-ext-400-normal.woff2","/fonts/v2/source-serif-4-latin-400-normal.woff2"];
 
 for (const width of [390, 1280]) {
@@ -338,11 +365,24 @@ for (const width of [390, 1280]) {
       await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
       await switcher.locator('[data-scope-option="personal"]').click();
       await expect(task).toBeVisible();
+      // Measure actual SVG strokes (or the glyph span for text icons). The SVG
+      // itself must be the locator, otherwise the text witness hides aria-hidden descendants.
+      const navIcons=async(subject:string,icons:Locator,active:boolean)=>{
+        const count=await icons.count();
+        expect(count,subject+" has visible icons").toBeGreaterThan(0);
+        const expected=theme==="night"?(active?"rgb(140, 123, 255)":"rgb(201, 191, 230)"):
+          (active?"rgb(15, 85, 199)":"rgb(95, 97, 104)");
+        for(const icon of await icons.all())await expect(icon).toHaveCSS("color",expected);
+        const span=icons.first(),svg=span.locator("svg");
+        await measure(subject,await svg.count()?svg:span,3);
+      };
       if (width === 390) {
         const nav=page.locator(".mobileNav");
         await expect(nav).toBeVisible();
         await measure("mobile current navigation label",nav.locator('button[aria-current="page"] > span:last-child'),4.5);
         await measure("mobile other navigation labels",nav.locator('button:not([aria-current="page"]) > span:last-child'),4.5);
+        await navIcons("mobile active navigation icon",nav.locator("button.active .mobileNavIcon"),true);
+        await navIcons("mobile inactive navigation icon",nav.locator("button:not(.active) .mobileNavIcon"),false);
         await page.locator('[aria-controls="mobile-more-dialog"]').click();
         await expect(page.locator(".mobileMore")).toBeVisible();
         if (theme === "night") await expect(page.locator(".mobileMore")).toHaveCSS("background-color", "rgb(36, 18, 74)");
@@ -350,6 +390,7 @@ for (const width of [390, 1280]) {
         await measure("More title",more.locator("h2"),4.5);
         await measure("More section labels",more.locator("h3:visible"),4.5);
         await measure("More navigation labels",more.locator(".mobileMoreItem > span:nth-child(2):visible"),4.5);
+        await navIcons("More inactive navigation icon",more.locator('.mobileMoreItem:not([aria-current="page"]) .mobileMoreItemIcon'),false);
         await measure("More close glyph",more.locator(".mobileMoreClose > span"),3);
         await page.locator(".mobileMoreClose").click();
       } else {
@@ -360,6 +401,9 @@ for (const width of [390, 1280]) {
         await measure("sidebar workspace label",sidebar.locator(".workspaceButton b:visible"),4.5,"text",false);
         await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
         await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
+        await navIcons("sidebar active navigation icon",sidebar.locator("nav button.active .navLabel > span"),true);
+        await navIcons("sidebar inactive navigation icon",sidebar.locator("nav button:not(.active) .navLabel > span"),false);
+        await navIcons("sidebar system navigation icon",sidebar.locator(".sidebarActions button[data-nav-system]:not(.active) .sidebarSystemIcon"),false);
         await measure("sidebar system navigation",sidebar.locator(".sidebarActions button[data-nav-system]:visible"),4.5);
         // Use the real target index, not the legacy sidebar title class.
         // Search-open fixtures survive preceding acceptance scenarios; a
@@ -442,9 +486,11 @@ for (const width of [390, 1280]) {
         await page.locator('.mobileNav [data-nav-tab="More"]').click();
         const current=page.locator('.mobileMore [data-nav-view="Settings"][aria-current="page"] > span:nth-child(2)');
         await measure("More selected Settings label",current,4.5);
+        await navIcons("More selected Settings icon",page.locator('.mobileMore [data-nav-view="Settings"][aria-current="page"] .mobileMoreItemIcon'),true);
         await page.locator(".mobileMoreClose").click();
       } else {
         await measure("sidebar selected Settings label",page.locator('.sidebarActions [data-nav-system="Settings"].active'),4.5);
+        await navIcons("sidebar selected Settings icon",page.locator('.sidebarActions [data-nav-system="Settings"].active .sidebarSystemIcon'),true);
       }
       await persistV2Evidence(testInfo,"rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
       await persistCoverage(true);
