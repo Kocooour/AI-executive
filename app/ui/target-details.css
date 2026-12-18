@@ -2,17 +2,17 @@
    and the compact target project list in the sidebar. */
 .targetDetail{display:grid;align-content:start;gap:10px;}
 .targetDetail p{margin:0;line-height:1.5;}
-.targetDetailStatus{color:var(--muted,#5f5f62);font-size:14px;min-height:1.5em;}
+.targetDetailStatus{color:var(--muted,#5f5f62);font-size:0.875rem;min-height:1.5em;}
 .targetDetailContent{display:grid;gap:10px;}
 .targetDetailContent h2{margin:0;overflow-wrap:anywhere;}
-.targetDetailContent h3{margin:8px 0 0;font-size:15px;}
-.targetDetailMuted,.targetDetailNote{color:var(--muted,#5f5f62);font-size:14px;}
+.targetDetailContent h3{margin:8px 0 0;font-size:0.9375rem;}
+.targetDetailMuted,.targetDetailNote{color:var(--muted,#5f5f62);font-size:0.875rem;}
 .targetDetailNoteBody{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;}
 .targetDetailTasks{list-style:none;margin:0;padding:6px;display:grid;gap:2px;border-radius:16px;
   background:#DCFCE7;color:#1a1a1a;}
 .targetDetailContent[data-area-kind="shared"] .targetDetailTasks{background:#DBEAFE;}
 .targetDetailTaskRow,.targetDetailTaskText{display:flex;align-items:center;width:100%;min-height:44px;
-  padding:8px 12px;font:inherit;font-size:16px;font-weight:600;line-height:1.35;text-align:left;
+  padding:8px 12px;font:inherit;font-size:1rem;font-weight:600;line-height:1.35;text-align:left;
   overflow-wrap:anywhere;color:inherit;}
 .targetDetailTaskRow{border:0;border-radius:10px;background:transparent;cursor:pointer;}
 .targetDetailTaskRow:hover{background:rgba(0,0,0,.06);}
@@ -33,7 +33,7 @@
 .targetScopeRowButton:hover,.stagingMyPlanOpen:hover{background:rgba(0,0,0,.06);}
 .targetScopeRowButton:focus-visible,.stagingMyPlanOpen:focus-visible{outline:3px solid #2563EB;outline-offset:2px;}
 .targetScopeRowButton[aria-current="true"]{background:rgba(37,99,235,.14);}
-.stagingMyPlanOpen{padding:0;min-height:0;font-size:15px;font-weight:650;}
+.stagingMyPlanOpen{padding:0;min-height:0;font-size:0.9375rem;font-weight:600;}
 .stagingMyPlanOpen{min-height:44px;display:flex;align-items:center;}
 /* Compact target project list in the sidebar. */
 .targetSidebarProjects{display:grid;gap:2px;}
@@ -43,14 +43,14 @@
 .appShell > aside .sidebarProjects.targetSidebarProjects button > span.targetSidebarProjectTitle{
   display:block;flex:1 1 auto;width:auto;min-width:0;color:inherit;overflow:hidden;
   text-overflow:ellipsis;white-space:nowrap;}
-.targetSidebarProjects small,.targetSidebarProjectText{color:var(--muted,#5f5f62);font-size:13px;padding:6px 10px;}
+.targetSidebarProjects small,.targetSidebarProjectText{color:var(--muted,#5f5f62);font-size:0.8125rem;padding:6px 10px;}
 .targetSidebarProjectRow{display:block;min-height:44px;padding:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .targetScopeRow:has(.targetScopeRowButton){padding:0;}
 /* R3-FE-4b: edits inside the authorized detail. */
 .targetDetailEdit{display:grid;gap:10px;padding-top:6px;border-top:1px solid var(--line,#d6dbd6);}
 .targetDetailEditRow{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;}
 .targetDetailEditForm{display:grid;gap:8px;width:100%;}
-.targetDetailEditForm label{display:grid;gap:4px;font-weight:600;font-size:14px;}
+.targetDetailEditForm label{display:grid;gap:4px;font-weight:600;font-size:0.875rem;}
 .targetDetailEditForm input,.targetDetailEditForm textarea,.targetDetailEditConflict textarea{
   font:inherit;font-weight:400;width:100%;box-sizing:border-box;min-height:44px;padding:8px 10px;
   border-radius:10px;border:1px solid var(--line,#9da99e);background:var(--surface,#fff);color:inherit;}
@@ -73,11 +73,11 @@
 @media (max-width:640px){
   .targetDetailEditActions button,.targetDetailEditRow>button{flex:1 1 140px;justify-self:stretch;}
 }
-.targetDetailEditLabel{align-self:center;font-size:14px;font-weight:600;}
+.targetDetailEditLabel{align-self:center;font-size:0.875rem;font-weight:600;}
 
 /* R3-FE-4b: conservative native note editing inside an authorized detail. */
 .targetNoteEdit{display:grid;gap:12px;margin-top:8px;min-width:0;}
-.targetNoteEdit label{display:grid;gap:5px;font-size:14px;font-weight:600;}
+.targetNoteEdit label{display:grid;gap:5px;font-size:0.875rem;font-weight:600;}
 .targetNoteEdit input,.targetNoteEdit textarea{box-sizing:border-box;width:100%;min-width:0;
   padding:10px;border:1px solid var(--line,#9da99e);border-radius:10px;
   background:var(--surface,#fff);color:inherit;font:inherit;line-height:1.4;}
@@ -119,3 +119,5 @@ html[data-theme="night"] .targetDetail :is(button,input,textarea,select):focus-v
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+.targetDetailStatus.srOnly{min-height:0}

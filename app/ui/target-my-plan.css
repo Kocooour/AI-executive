@@ -10,8 +10,12 @@
 .targetMyPlanGate button{font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;
   border:1px solid var(--line,#9da99e);background:var(--surface,#fff);color:inherit;cursor:pointer;}
 @media (max-width:700px){
-  .stagingMyPlanEmbedded .stagingMyPlanToolbar{gap:10px;}
-  .stagingMyPlanEmbedded .stagingMyPlanToolbar label{flex:1 1 140px;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar{gap:10px;display:flex;flex-wrap:wrap;min-width:0;align-items:stretch;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar > label{flex:1 1 12rem;min-width:0;max-width:100%;font-size:0.8125rem;}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar > button{flex:1 1 10rem;min-width:0;max-width:100%;font-size:0.9375rem;white-space:normal;overflow-wrap:anywhere;}
+  /* 82px FAB offset + 56px FAB height + 16px clearance, including the PWA inset. */
+  .appShell:has(.stagingMyPlanEmbedded) .appPane .content{padding-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar :is(button,input,select){scroll-margin-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
 }
 
 /* V2: real embedded server-backed My Plan, not the standalone staging page.
@@ -29,14 +33,14 @@
   background: var(--v1-area-work);
 }
 .stagingMyPlanEmbedded .stagingMyPlanArea li+li { border-color: var(--line); }
-.stagingMyPlanEmbedded .stagingMyPlanDay h2 { font-size: 20px; font-weight: 600; }
+.stagingMyPlanEmbedded .stagingMyPlanDay h2 { font-size: 1.25rem; font-weight: 600; letter-spacing: normal; text-transform: none; }
 .stagingMyPlanEmbedded .stagingMyPlanCount {
   background: var(--surface-raised);
   color: var(--muted);
 }
 .stagingMyPlanEmbedded .stagingMyPlanTask { flex: 1 1 0; min-width: 0; }
-.stagingMyPlanEmbedded .stagingMyPlanTask strong { font-size: 17px; font-weight: 650; }
-.stagingMyPlanEmbedded .stagingMyPlanTask small { color: var(--muted); font-size: 14px; }
+.stagingMyPlanEmbedded .stagingMyPlanTask strong { font-size: 1.0625rem; font-weight: 600; }
+.stagingMyPlanEmbedded .stagingMyPlanTask small { color: var(--muted); font-size: 0.875rem; }
 .stagingMyPlanPreview.stagingMyPlanEmbedded button.stagingMyPlanOpen {
   display: flex; align-items: center; padding: 0; min-height: 44px;
   color: var(--text); background: transparent; border: 0; text-align: left;
@@ -68,7 +72,7 @@
 .stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanWarning {
   color: var(--warning); border-color: var(--v1-attention-orange); background: var(--surface-raised);
 }
-.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 32px; font-weight: 600; }
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 2rem; font-weight: 600; }
 /* The legacy star is decorative, not a deadline or status indicator. Keep
    its shape, but inherit the approved title ink in both themes. */
 .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { color: currentColor; }
@@ -76,7 +80,7 @@
 .v2PlanTitleAccent {
   margin: 4px 0 0;
   font-family: var(--font-accent);
-  font-size: 26px;
+  font-size: 1.625rem;
   font-weight: 400;
   line-height: 1.25;
   color: var(--text);
@@ -93,6 +97,19 @@
 }
 
 @media (min-width: 1024px) {
-  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 48px; }
-  .v2PlanTitleAccent { font-size: 42px; }
+  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 3rem; }
+  .v2PlanTitleAccent { font-size: 2.625rem; }
+}
+
+/* #542: localized read presentation above the native editor. Keep the native
+   value painted and readable too, including when focused and in forced colors. */
+.targetPlanDateEditor{display:grid;min-width:0;gap:0.25rem}
+.targetPlanDateDisplay{min-width:0;color:var(--text);font-size:0.9375rem;font-weight:400;overflow-wrap:anywhere;line-height:1.4}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{
+  width:100%;box-sizing:border-box;font-size:0.9375rem;color:var(--text);background:var(--surface);
+}
+.targetPlanDateEditor:focus-within .targetPlanDateDisplay{visibility:hidden}
+@media (forced-colors:active){
+  .targetPlanDateDisplay{color:CanvasText}
+  .stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{color:FieldText;background:Field}
 }

@@ -825,7 +825,27 @@ test.describe("D2 phone gesture (touch device emulation)",()=>{
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("target-when-popover")).toHaveCount(0);
     // the gesture is never the only way: the labelled button opens the same popover
-    await openWhen(page,row,title);
+    const sheet=await openWhen(page,row,title);
+    const handle=sheet.getByTestId("target-when-handle");
+    await expect(handle).toBeVisible();
+    await expect(handle).toHaveAttribute("aria-hidden","true");
+    const grip=async():Promise<[number,number]>=>{
+      const b=(await handle.boundingBox())!;return [b.x+b.width/2,b.y+b.height/2];
+    };
+    let [gx,gy]=await grip();
+    await touchSwipe(page,[gx,gy],[gx+90,gy+4]);
+    await expect(sheet).toBeVisible();
+    [gx,gy]=await grip();
+    await touchSwipe(page,[gx,gy],[gx+3,gy+25]);
+    await expect(sheet).toBeVisible();
+    const grid=(await sheet.getByTestId("target-when-grid").boundingBox())!;
+    await touchSwipe(page,[grid.x+grid.width/2,grid.y+40],[grid.x+grid.width/2,grid.y+145]);
+    await expect(sheet).toBeVisible();
+    await handle.scrollIntoViewIfNeeded();
+    [gx,gy]=await grip();
+    await touchSwipe(page,[gx,gy],[gx+4,gy+105]);
+    await expect(sheet).toHaveCount(0);
+    expect(net.all().filter(p=>p.includes("personal-when")||p.includes("/status"))).toHaveLength(0);
   });
 });
 
@@ -862,6 +882,12 @@ for(const width of [390,1280]){
       await measure("popover month",pop.locator(".targetWhenMonth"),4.5);
       await measure("popover weekday",pop.locator(".targetWhenWeekdays span").first(),4.5);
       await measure("popover day number",pop.locator('[data-day="'+localDay(4)+'"]'),4.5);
+      const afterDue=pop.locator('[data-day="'+localDay(11)+'"]');
+      await expect(afterDue).toHaveAttribute("aria-label",/po termínu/i);
+      await expect(afterDue).toHaveCSS("border-top-style","solid");
+      await expect(afterDue.locator(".targetWhenGlyphs")).not.toContainText("!");
+      await expect(pop.locator(".targetWhenLegend")).toContainText("Po termínu");
+      await measure("popover day after deadline",afterDue,4.5);
       await measure("popover selected day",pop.locator('[data-selected="true"]'),4.5);
       await measure("popover Lumi day",pop.locator('[data-lumi="true"]'),4.5);
       await measure("popover Lumi reason",pop.getByTestId("target-when-lumi-reason"),4.5);

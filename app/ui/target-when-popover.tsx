@@ -37,6 +37,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   const [place,setPlace]=useState<React.CSSProperties|undefined>(undefined);
   const root=useRef<HTMLDivElement|null>(null);
   const cancelRef=useRef<HTMLButtonElement|null>(null);
+  const sheetDrag=useRef<{id:number;x:number;y:number;horizontal:boolean}|null>(null);
   const days=useMemo(()=>whenGridDays(today,page),[today,page]);
   const firstWeek=weekStart(today);
   const dayRefs=useRef(new Map<string,HTMLButtonElement>());
@@ -52,7 +53,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   // Reset on every open and focus the grid.
   useEffect(()=>{
     if(!open)return;
-    setPage(0);setOverdue(null);wantFocus.current=true;
+    sheetDrag.current=null;setPage(0);setOverdue(null);wantFocus.current=true;
     setFocusDay(whenOn&&whenOn>=today&&whenOn<addDays(firstWeek,35)?whenOn:tomorrow);
   },[open,today,tomorrow,whenOn,firstWeek]);
   useEffect(()=>{
@@ -134,12 +135,33 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     if(day===tomorrow)m.push({glyph:"▶",text:copy.markTomorrow});
     if(whenOn===day)m.push({glyph:"■",text:copy.markCurrent});
     if(dueOn===day)m.push({glyph:"⚑",text:copy.markDue});
-    if(dueOn!==null&&day>dueOn)m.push({glyph:"!",text:copy.markAfterDue});
+    if(dueOn!==null&&day>dueOn)m.push({glyph:"",text:copy.markAfterDue});
     if(lumiDay===day)m.push({glyph:"✦",text:copy.markLumi});
     return m;
   };
   const node=<div ref={root} className="targetWhen" role="dialog" aria-modal="false" aria-label={copy.dialog(title)}
     data-testid="target-when-popover" data-lumi-overlay="when" style={place} onKeyDown={onKeyDown}>
+    <div className="targetWhenHandle" aria-hidden="true" data-testid="target-when-handle"
+      onPointerDown={e=>{
+        if(!e.isPrimary||e.pointerType==="mouse"||!window.matchMedia("(max-width:700px)").matches)return;
+        sheetDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,horizontal:false};
+        e.currentTarget.setPointerCapture(e.pointerId);
+      }}
+      onPointerMove={e=>{
+        const drag=sheetDrag.current;
+        if(!drag||drag.id!==e.pointerId)return;
+        const dx=Math.abs(e.clientX-drag.x),dy=Math.abs(e.clientY-drag.y);
+        if(dx>20&&dx>dy)drag.horizontal=true;
+      }}
+      onPointerUp={e=>{
+        const drag=sheetDrag.current;
+        if(!drag||drag.id!==e.pointerId)return;
+        sheetDrag.current=null;
+        const dx=Math.abs(e.clientX-drag.x),dy=e.clientY-drag.y;
+        if(!drag.horizontal&&dy>=80&&dy>1.5*dx)close();
+      }}
+      onPointerCancel={()=>{sheetDrag.current=null;}}
+      onLostPointerCapture={()=>{sheetDrag.current=null;}}/>
     <div className="targetWhenHead">
       <strong className="targetWhenMonth" aria-live="polite">{monthLabel(days[7]??days[0],language)}</strong>
       <button type="button" className="targetWhenNav" disabled={page===0||busy} onClick={()=>{wantFocus.current=false;setPage(p=>Math.max(0,p-1));}}>{copy.back}</button>
@@ -166,7 +188,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     <ul className="targetWhenLegend" aria-hidden="true">
       <li>● {copy.markToday}</li><li>▶ {copy.markTomorrow}</li><li>■ {copy.markCurrent}</li>
       {dueOn!==null&&<li>⚑ {copy.markDue} {shortDay(dueOn,language)}</li>}
-      {dueOn!==null&&<li>! {copy.markAfterDue}</li>}
+      {dueOn!==null&&<li><span className="targetWhenAfterDueKey"/> {copy.markAfterDue}</li>}
       {lumiDay&&<li>✦ {copy.markLumi}</li>}
     </ul>
     {overdue&&<div className="targetWhenOverdue" role="alert" data-testid="target-when-overdue">

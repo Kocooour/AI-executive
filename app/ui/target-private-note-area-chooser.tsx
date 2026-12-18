@@ -21,19 +21,19 @@ type State=
   |{kind:"ready";generation:string;areas:PrivateNoteAreaChoice[]};
 const copy={
   cs:{title:"Nová soukromá poznámka",close:"Zavřít",checking:"Ověřuji dostupné Oblasti…",
-    select:"Cílová Oblast",choose:"Vyberte soukromou Oblast",
+    select:"Oblast",choose:"Vyberte soukromou Oblast",
     empty:"Nemáte dostupnou soukromou Oblast pro vytvoření poznámky.",
     failed:"Dostupné Oblasti nelze ověřit. Vytvoření poznámky není dovoleno.",
     signedOut:"Přístup se změnil. Oblasti nelze zobrazit.",
     reload:"Zkusit znovu",selected:"Vybraná Oblast",
-    unfinished:"Vytváření poznámek v cílovém režimu zatím není aktivní. Výběr Oblasti je jen bezpečný náhled; nic se neukládá."},
+    unfinished:"Vytváření poznámek zatím není dostupné. Výběr Oblasti je pouze náhled; nic se neukládá."},
   en:{title:"New private note",close:"Close",checking:"Verifying available Areas…",
-    select:"Destination Area",choose:"Choose a private Area",
+    select:"Area",choose:"Choose a private Area",
     empty:"No writable private Area is currently available.",
     failed:"Areas cannot be verified. Note creation is not allowed.",
     signedOut:"Access has changed. Areas cannot be shown.",
     reload:"Try again",selected:"Selected Area",
-    unfinished:"Target note creation is not active yet. This Area selection is a safe preview; nothing is saved."},
+    unfinished:"Note creation is not available yet. Selecting an Area is only a preview; nothing is saved."},
 } as const;
 
 export default function TargetPrivateNoteAreaChooser({

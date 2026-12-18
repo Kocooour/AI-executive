@@ -129,7 +129,7 @@
 .appShell .workspaceMenu small {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--muted);
 }
 /* An option with a tile puts its short description under the name, so neither is squeezed. */
@@ -285,7 +285,21 @@
     min-width: 44px;
     min-height: 44px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
+  }
+  /* Keep the icon and the single-line label inside their own tab at large text sizes. */
+  .appShell .mobileNav[data-design-preview="lumi-v1"] button {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appShell .mobileNav button > span:last-child {
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    text-align: center;
   }
   .appShell .mobileNav button.active {
     background: transparent !important;

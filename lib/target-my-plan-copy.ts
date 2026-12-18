@@ -3,6 +3,8 @@
  * strings, moved verbatim. Both tables must keep identical key sets (tested).
  * English is calm and short, with no technical ids or status codes, and an
  * uncertain outcome never claims success or failure. */
+import {shortDay} from "./target-when-popover-copy";
+
 export type MyPlanLanguage="cs"|"en";
 
 type Reasons=Record<
@@ -154,9 +156,9 @@ const cs:MyPlanCopy={
   completedReloadButton:"Znovu načíst přehled (Undo zůstane)",
   whenReadFailed:"Osobní plán je potvrzený, ale načtení přehledu selhalo. Undo bude dostupné po novém ověření oprávnění.",
   whenReloadButton:"Znovu načíst osobní plán (Undo zůstane)",
-  whenUncertainRead:"Výsledek osobního plánování je nejistý. Znovu se načte pouze autorizovaný přehled, nikoli zápis.",
+  whenUncertainRead:"Změnu plánu se nepodařilo potvrdit. Obnovení přehledu změnu nezopakuje.",
   whenUncertainReadButton:"Znovu ověřit osobní přehled (bez zápisu)",
-  statusUncertainRead:"Výsledek předchozího zápisu není potvrzen. Obnovení přehledu provede pouze nové autorizované čtení, nikdy další zápis.",
+  statusUncertainRead:"Předchozí změna nebyla potvrzena. Obnovení přehledu ji nezopakuje.",
   statusUncertainReadButton:"Znovu ověřit přehled (bez zápisu)",
   whenUncertain:"Předchozí změna osobního plánu nebyla potvrzena. Další změny jsou zablokované a původní požadavek se znovu neodešle.",
   whenUncertainButton:"Ověřit původní osobní potvrzení",
@@ -253,7 +255,7 @@ const en:MyPlanCopy={
   completedReloadButton:"Reload plan (Undo stays)",
   whenReadFailed:"Your personal plan is confirmed, but loading the plan failed. Undo will be available once your access is checked again.",
   whenReloadButton:"Reload personal plan (Undo stays)",
-  whenUncertainRead:"The result of the personal planning is not certain yet. Only the authorized plan will be reloaded, not the change.",
+  whenUncertainRead:"The plan change is not confirmed. Refreshing the plan will not repeat the change.",
   whenUncertainReadButton:"Check personal plan again (no change)",
   statusUncertainRead:"The result of the earlier change is not confirmed. Refreshing only reads the plan again and never repeats the change.",
   statusUncertainReadButton:"Check plan again (no change)",
@@ -285,3 +287,8 @@ const en:MyPlanCopy={
 };
 
 export const myPlanCopy:Record<MyPlanLanguage,MyPlanCopy>={cs,en};
+
+/** Localized calendar day with year, without changing its ISO date value. */
+export function myPlanToolbarDate(day:string,language:MyPlanLanguage):string{
+  return shortDay(day,language)+" "+day.slice(0,4);
+}

@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { handleOverlayKeys } from "../focus";
-import { mobileDesignV1Preview, mobileMoreGroups, mobileV1MoreGroups, mobileV1MoreViews, mobileV1Tabs, mobileViews, moreViews } from "../navigation";
+import { mobileDesignV1Preview, mobileMoreGroups, mobileV1MoreGroups, mobileV1Tabs, mobileViews } from "../navigation";
 import type { LumiApp } from "../use-lumi-app";
 import { CapturePlusIcon, ViewIcon } from "./project-icon";
 import { targetMobileMoreCurrentViews, type ShellNavigationModel } from "../../../lib/target-shell-views";
@@ -28,9 +28,7 @@ export function MobileNav({ app, navigation, targetPlan = false, onTargetCapture
   const personalV1=Boolean(navigation?.personalV1);
   const tabs: readonly string[] = mobileDesignV1Preview ? mobileV1Tabs : mobileViews;
   const groups = mobileDesignV1Preview ? mobileV1MoreGroups : mobileMoreGroups;
-  const secondary = personalV1 && navigation
-    ? [...targetMobileMoreCurrentViews(navigation),"Agents","Settings"]
-    : mobileDesignV1Preview ? mobileV1MoreViews : moreViews;
+  const directCurrent=tabs.some(tab=>tab!=="More"&&(tab==="MyPlanPreview"?view==="Today"&&mobilePlanPreviewActive:view===tab));
   return (
     <>
       <nav className="mobileNav" data-design-preview={mobileDesignV1Preview ? "lumi-v1" : undefined}>
@@ -38,7 +36,7 @@ export function MobileNav({ app, navigation, targetPlan = false, onTargetCapture
           const planPreview = mobileDesignV1Preview && x === "MyPlanPreview";
           const label = planPreview ? (language === "cs" ? "Můj plán" : "My Plan") : tr(x);
           const current = planPreview ? view === "Today" && mobilePlanPreviewActive
-            : x === "More" ? secondary.includes(view) && !(view === "Today" && mobilePlanPreviewActive)
+            : x === "More" ? !directCurrent
             : view === x;
           return (
           <button
@@ -51,6 +49,7 @@ export function MobileNav({ app, navigation, targetPlan = false, onTargetCapture
             data-nav-view={planPreview ? "Today" : x}
             data-nav-tab={planPreview ? "my-plan-preview" : x}
             aria-current={!moreOpen && current ? "page" : undefined}
+            aria-description={x==="More"&&current?tr(view):undefined}
             aria-expanded={x === "More" ? moreOpen : undefined}
             aria-controls={x === "More" ? "mobile-more-dialog" : undefined}
             aria-haspopup={x === "More" ? "dialog" : undefined}

@@ -336,7 +336,9 @@ for(const width of [390,1280]){
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const row=page.locator('[data-detail-row="task:'+id+'"]');
     await expect(plan).toBeVisible();
-    const dateInput=plan.getByLabel("Den",{exact:true});
+    // #542: the date field's accessible name now includes the selected Czech date.
+    const dateInput=plan.getByLabel(/^Den: (po|út|st|čt|pá|so|ne) \d{1,2}\. \d{1,2}\. \d{4}$/);
+    await expect(dateInput).toHaveCount(1);
     await dateInput.fill(day(now+3*DAY));
     await expect(plan.getByRole("region",{name:"Do vybraného dne včetně"})).toBeVisible();
     await expect(row).toHaveCount(0);

@@ -43,7 +43,7 @@ import {
 } from "../../lib/target-staging-my-plan-undo";
 import {scopeFeedbackDecision} from "../../lib/target-my-plan-scope-feedback";
 import {subscribeTargetChange} from "../../lib/target-data-invalidation";
-import {myPlanCopy,type MyPlanCopy,type MyPlanLanguage} from "../../lib/target-my-plan-copy";
+import {myPlanCopy,myPlanToolbarDate,type MyPlanCopy,type MyPlanLanguage} from "../../lib/target-my-plan-copy";
 import {targetAppFetch} from "../../lib/target-app-fetch";
 
 type StatusAction=
@@ -907,6 +907,7 @@ export function TargetStagingMyPlanPreview({
   }
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
+  const formattedDay=date?myPlanToolbarDate(date,language):"";
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
@@ -925,7 +926,9 @@ export function TargetStagingMyPlanPreview({
     </header>}
     <div className="stagingMyPlanToolbar">
       <label>{copy.toolbarDay}
-        <input type="date" disabled={anyPending} value={date??""}
+        <span className={embedded?"targetPlanDateEditor":undefined} style={embedded?undefined:{display:"contents"}}>
+        {embedded&&<span className="targetPlanDateDisplay" aria-hidden="true">{formattedDay}</span>}
+        <input type="date" lang={copy.locale} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
           onChange={event=>{
             const chosen=event.target.value;
             if(!validMyPlanDate(chosen))return;
@@ -934,6 +937,7 @@ export function TargetStagingMyPlanPreview({
             setFollowToday(false); // A manual date remains pinned at midnight.
             if(chosen!==date){invalidate("stale",true);setDate(chosen);}
           }}/>
+        </span>
       </label>
       {controlledFilter===undefined&&<label>{copy.toolbarWork}
         <select value={areaFilter} disabled={anyPending}

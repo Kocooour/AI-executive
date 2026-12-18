@@ -177,6 +177,60 @@ test("#501: dry-run, purge, real restart, login/settings, protected rows, second
   }
 });
 
+test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
+  if(!store)throw new Error("Requires the real isolated target store");
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/?view=MyPlanPreview&scope=personal");
+  const plan=page.getByTestId("target-my-plan");
+  await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
+  const scope=page.getByTestId("target-scope-switcher");
+  const toolbar=plan.locator(".stagingMyPlanToolbar");
+  const fab=page.locator('[data-target-private-capture-fab="mobile"]');
+  await expect(scope).toBeVisible();
+  await expect(toolbar).toBeVisible();
+  await expect(fab).toBeVisible();
+  await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
+  await expect(page.locator("html")).toHaveCSS("font-size","32px");
+  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[toolbar,":scope > label, :scope > button, input, select"]] as const){
+    const bounds=await container.boundingBox();
+    if(!bounds)throw Error("Missing container bounds");
+    expect(bounds.x).toBeGreaterThanOrEqual(-1);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(391);
+    const items=container.locator(children);
+    for(const item of await items.all()){
+      const box=await item.boundingBox();
+      if(!box)throw Error("Missing control bounds");
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x-1);
+      expect(box.x+box.width).toBeLessThanOrEqual(bounds.x+bounds.width+1);
+      expect(await item.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    }
+  }
+  const buttons=toolbar.locator(":scope > button");
+  await expect(buttons).toHaveCount(2);
+  const first=(await buttons.nth(0).boundingBox())!,second=(await buttons.nth(1).boundingBox())!;
+  const bar=(await toolbar.boundingBox())!;
+  expect(first.width).toBeGreaterThanOrEqual(bar.width-2);
+  expect(second.width).toBeGreaterThanOrEqual(bar.width-2);
+  expect(second.y).toBeGreaterThanOrEqual(first.y+first.height);
+  // A fixed FAB must leave each control fully reachable above it when scrolled into view.
+  for(const control of await toolbar.locator("input,select,button").all()){
+    await control.evaluate(el=>el.scrollIntoView({block:"center"}));
+    const box=(await control.boundingBox())!,floating=(await fab.boundingBox())!;
+    expect(box.x+box.width<=floating.x||box.x>=floating.x+floating.width||
+      box.y+box.height<=floating.y||box.y>=floating.y+floating.height).toBe(true);
+    expect(await control.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
+  }
+  const nav=page.locator(".mobileNav");
+  for(const label of await nav.locator("button > span:last-child").all()){
+    await expect(label).toHaveCSS("white-space","nowrap");
+    await expect(label).toHaveCSS("text-overflow","ellipsis");
+    expect(await label.evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
+  }
+});
+
 for(const width of [390,1280]){
   test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
     test.setTimeout(180_000);
@@ -214,6 +268,18 @@ for(const width of [390,1280]){
 
     // 1. The signed-in owner opens My Plan; it renders from the server.
     await openMyPlan();
+    const dateEditor=page.locator(".targetPlanDateEditor input[type=date]");
+    const dateDisplay=page.locator(".targetPlanDateDisplay");
+    const dateValue=await dateEditor.inputValue();
+    const [year,month,day]=dateValue.split("-");
+    const localizedDate=new RegExp("^(po|út|st|čt|pá|so|ne) "+Number(day)+"\\. "+Number(month)+"\\. "+year+"$");
+    await expect(dateDisplay).toHaveText(localizedDate);
+    await expect(dateEditor).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
+    await dateEditor.focus();
+    await expect(dateEditor).toBeFocused();
+    await expect(dateDisplay).toHaveCSS("visibility","hidden");
+    await page.locator(".pageTitleRow h1").focus();
+    await expect(dateDisplay).toHaveCSS("visibility","visible");
     expect(count(calls,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
 
     // 1b. Regression (concurrency): open My Plan and click Quick Capture at once, with no waiting. Every
@@ -264,6 +330,11 @@ for(const width of [390,1280]){
     });
     await page.goto("/?view=Upcoming&scope=personal");
     await expect(page.getByTestId("target-upcoming")).toBeVisible();
+    if(width===390){
+      await expect(page.locator('.mobileNav [aria-current="page"]')).toHaveCount(1);
+      await expect(page.locator('.mobileNav [data-nav-tab="More"]')).toHaveAttribute("aria-current","page");
+      await expect(page.locator(".pageTitleRow h1")).toHaveText("Nadcházející");
+    }
     await expect(page.locator('[data-target-day="'+nextDay+'"] [data-detail-row="task:'+taskId+'"]')).toHaveCount(1);
     await page.locator('[data-target-day="'+nextDay+'"] [data-detail-row="task:'+taskId+'"]').click();
     await expect(detail).toContainText(taskTitle);
@@ -283,6 +354,11 @@ for(const width of [390,1280]){
     await expect(page.getByTestId("target-home")).toBeVisible();
     await expect(page.getByTestId("target-home")).toContainText(taskTitle);
     await expect(page.getByTestId("target-home")).toContainText("úkolů celkem");
+    await expect(page.getByTestId("target-home")).toContainText("Přehled úkolů a projektů – čísla ukazují počet, ne naléhavost.");
+    if(width===390){
+      await expect(page.locator('.mobileNav [data-nav-tab="More"]')).toHaveAttribute("aria-current","page");
+      await expect(page.locator(".pageTitleRow h1")).toHaveText("Domů");
+    }
     await page.reload();
     await expect(page.getByTestId("target-home")).toContainText(taskTitle);
 

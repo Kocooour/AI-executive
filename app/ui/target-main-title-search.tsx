@@ -199,7 +199,7 @@ export default function TargetMainTitleSearch({query,language="cs",details,detai
   },[ready,gate.kind,session,verificationReady]);
 
   return <section className="searchExplorer targetMainSearch" data-testid="target-main-title-search"
-    aria-label={language==="cs"?"Autorizované hledání":"Authorized search"}>
+    aria-label={language==="cs"?"Hledání":"Search"}>
     <p className="targetMainSearchIntro" tabIndex={-1} ref={returnFocusRef}
       data-testid="target-main-search-return">{copy.intro}</p>
     <div className="targetMainSearchActions">
@@ -224,7 +224,7 @@ export default function TargetMainTitleSearch({query,language="cs",details,detai
         {busy?copy.loading:ready?copy.count(ready.items.length):failure?"":copy.idle}
       </p>}
     {failure&&<p role="alert" className="targetMainSearchError">{copy.failures[failure]}</p>}
-    {ready&&<section aria-label={language==="cs"?"Autorizované výsledky":"Authorized results"}>
+    {ready&&<section aria-label={language==="cs"?"Výsledky hledání":"Search results"}>
       {ready.items.length===0?<p className="searchState" role="status">{copy.empty}</p>:
         <ul className="targetMainSearchItems">
           {ready.items.map(item=>{
