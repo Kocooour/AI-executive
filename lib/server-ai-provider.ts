@@ -72,7 +72,8 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
     days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
   }
   // Explicit day ranges instead of "already passed this year": the model applied that rule to relative dates too.
-  const prev = new Date(Date.UTC(y, m - 1, d - 1));
+  // End of the next-year range: the day before today, computed in next year (leap years).
+  const prev = new Date(Date.UTC(y + 1, m - 1, d - 1));
   const yearRule = m === 1 && d === 1
     ? `je v roce ${y}`
     : `od ${d}. ${m}. do 31. 12. je v roce ${y}, od 1. 1. do ${prev.getUTCDate()}. ${prev.getUTCMonth() + 1}. v roce ${y + 1}`;

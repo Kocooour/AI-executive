@@ -32,6 +32,9 @@ test("calendar hint gives explicit year ranges for day-and-month dates",()=>{
   assert.doesNotMatch(hint,/Data počítej jen podle|už letos byl/);
   assert.match(hint,/zadaný jen dnem a měsícem: od 17\. 12\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 16\. 12\. v roce 2027\. Datum s uvedeným rokem ponech\.$/);
   assert.match(localCalendarHint(new Date("2026-03-01T12:00:00Z")),/od 1\. 3\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 28\. 2\. v roce 2027\./,"previous day across month end");
+  assert.match(localCalendarHint(new Date("2027-03-01T12:00:00Z")),/od 1\. 3\. do 31\. 12\. je v roce 2027, od 1\. 1\. do 29\. 2\. v roce 2028\./,"next year is a leap year");
+  assert.match(localCalendarHint(new Date("2028-03-01T12:00:00Z")),/od 1\. 1\. do 28\. 2\. v roce 2029\./,"no 29 February in a common year");
+  assert.match(localCalendarHint(new Date("2028-02-29T12:00:00Z")),/od 29\. 2\. do 31\. 12\. je v roce 2028, od 1\. 1\. do 28\. 2\. v roce 2029\./,"today is 29 February");
   assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*zadaný jen dnem a měsícem: je v roce 2027\. Datum/,"Prague date, 1 January has a single range");
 });
 
