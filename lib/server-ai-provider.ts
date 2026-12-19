@@ -71,7 +71,7 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
     const day = new Date(Date.UTC(y, m - 1, d + i));
     days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
   }
-  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Data počítej jen podle tohoto kalendáře. Datum bez roku, které už letos bylo, patří do příštího roku (${y + 1}).`;
+  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští pátek) určuj jen podle tohoto kalendáře. Datum bez roku, které už letos bylo, patří do příštího roku (${y + 1}), i když v kalendáři není. Datum s uvedeným rokem ponech.`;
 }
 
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
