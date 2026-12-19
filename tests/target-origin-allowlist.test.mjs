@@ -103,7 +103,8 @@ test("all target write routes use the shared target Origin guard (direct or dele
   for(const route of ["notifications/test/route.ts","notifications/device-status/route.ts"])
     assert.match(readFileSync(path.join(targetRoutes,route),"utf8"),/requireTargetSameOrigin\(request\)/);
   // #529 adds the project-status command route (same-origin guard, direct).
-  assert.equal(direct,32);
+  // #549 adds the read-only target assistant route (same-origin guard, direct).
+  assert.equal(direct,33);
   assert.equal(delegated,17);
   assert.match(readFileSync(path.join(libs,"target-inbox-c3b-http.ts"),"utf8"),
     /requireTargetSameOrigin\(request\)/,
