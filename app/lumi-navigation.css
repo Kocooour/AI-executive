@@ -552,7 +552,32 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
   box-shadow: 0 0 16px 3px color-mix(in srgb, var(--v2-scope-line-color, var(--workspace-color)) var(--v2-scope-glow), transparent);
 }
 @media (max-width: 700px) {
-  html[data-theme="night"] .appShell .mobileNav { background: var(--v2-nav-bar); }
+  html[data-theme="night"] .appShell .mobileNav {
+    /* Keep the V2 nav tint, but composite it over the opaque app surface.
+       Live backdrop blur must not dilute the functional navigation marks. */
+    background: linear-gradient(var(--v2-nav-bar), var(--v2-nav-bar)), var(--app-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    opacity: 1;
+  }
+  html[data-theme="night"] .appShell .mobileNav button,
+  html[data-theme="night"] .appShell .mobileNav button .mobileNavIcon {
+    opacity: 1;
+  }
+  /* Both ink tokens are solid in Night; SVGs inherit that ink, not a
+     translucent tint or an independently attenuated fill/stroke. */
+  html[data-theme="night"] .appShell .mobileNav button .mobileNavIcon {
+    color: var(--muted);
+  }
+  html[data-theme="night"] .appShell .mobileNav button.active .mobileNavIcon {
+    color: var(--navigation-active-icon);
+  }
+  html[data-theme="night"] .appShell .mobileNavIcon > svg {
+    color: inherit;
+    opacity: 1;
+    fill-opacity: 1;
+    stroke-opacity: 1;
+  }
   html[data-theme="night"] .appShell .mobileCaptureButton {
     width: 56px;
     height: 56px;
