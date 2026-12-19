@@ -437,6 +437,7 @@ test("mount rule: page.tsx wiring is checked literally, independent of targetDat
     "targetPrivateNoteCreate={Boolean(config?.scopes.notes)&&targetPrivateNoteCreateUiEnabled(process.env)}",
     "targetPrivateTaskCreate={Boolean(config?.scopes.notes&&config?.myPlan.enabled&&config?.details.task)&&targetPrivateTaskCreateUiEnabled(process.env)}",
     "targetSearch={targetSearch}",
+    "targetAssistant={targetAssistant}",
     "humanWikiSourceStatusEnabled={humanWikiSourceStatusEnabled}",
   ]) assert.ok(providerProps.includes(prop),"missing expected root prop: "+prop);
   assert.match(page,/const humanWikiSourceStatusEnabled =\s*process\.env\.AI_EXECUTIVE_HUMANWIKI_SOURCE_WITNESS_UI_ENABLED === "true" &&\s*process\.env\.AI_EXECUTIVE_HUMANWIKI_SOURCE_WITNESS_STATUS_ENABLED === "true";/);

@@ -84,24 +84,34 @@ export const LOCAL_AI_UNAVAILABLE =
  * Local OpenAI-compatible chat completions endpoint (mlx_lm.server on the
  * home server). Configured only by env; no addresses live in this repo.
  */
+export type LocalAIMessage = {role: "system" | "user" | "assistant"; content: string};
+
 async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
   const baseUrl = process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, "");
   if (!baseUrl) return null;
+  return requestLocalModel(baseUrl, [
+    {role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}`},
+    {role: "user", content: prompt},
+  ]);
+}
+
+async function requestLocalModel(
+  baseUrl: string, messages: readonly LocalAIMessage[], callerSignal?: AbortSignal,
+): Promise<ServerAIResult> {
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
       // "default_model" = the model the server was started with; never ask it to load another.
       model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
-      messages: [
-        { role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}` },
-        { role: "user", content: prompt },
-      ],
+      messages,
       temperature: 0.2,
       max_tokens: 1200,
       chat_template_kwargs: { enable_thinking: false },
     }),
-    signal: AbortSignal.timeout(90_000),
+    signal: callerSignal
+      ? AbortSignal.any([callerSignal, AbortSignal.timeout(90_000)])
+      : AbortSignal.timeout(90_000),
     // A redirect could carry the private prompt to another origin: never follow it.
     redirect: "error",
   });
@@ -127,6 +137,43 @@ function localFailureCode(error: unknown): string {
   if (error.name === "TimeoutError" || error.name === "AbortError") return "timeout";
   if (error.name === "SyntaxError") return "invalid_json";
   return "request_failed";
+}
+
+export type LocalOnlyResult =
+  | {ok: true; message: string}
+  | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
+
+/** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
+export function privateLocalModelConfigured(): boolean {
+  return process.env.AI_PROVIDER?.trim().toLowerCase() === "local" &&
+    Boolean(process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, ""));
+}
+
+/** Target chat never dispatches to Hermes/OpenAI, including on failure. */
+export async function completeLocalOnly(
+  messages: readonly LocalAIMessage[], callerSignal?: AbortSignal,
+): Promise<LocalOnlyResult> {
+  if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
+  const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
+  if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
+  try {
+    const {message} = await requestLocalModel(baseUrl, messages, callerSignal);
+    if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
+    if (Buffer.byteLength(message, "utf8") <= 8192) return {ok: true, message};
+    const marker = "\n[…]";
+    // Preserve Unicode code points and keep the marker within the byte cap.
+    const max = 8192 - Buffer.byteLength(marker, "utf8");
+    let end = 0, bytes = 0;
+    for (const point of message) {
+      bytes += Buffer.byteLength(point, "utf8");
+      if (bytes > max) break;
+      end += point.length;
+    }
+    return {ok: true, message: message.slice(0, end) + marker};
+  } catch (error) {
+    console.error("Target local AI request failed", localFailureCode(error));
+    return {ok: false, code: "model_unavailable"};
+  }
 }
 
 export async function completeServerAI(prompt: string): Promise<ServerAIResult | null> {
