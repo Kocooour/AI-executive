@@ -1,11 +1,12 @@
 /** #549: read-only target chat. The client never chooses an actor or a data scope. */
 import path from "node:path";
+import {createHmac} from "node:crypto";
 import {enforceRateLimit,HttpInputError,readJsonBody,requireTargetSameOrigin} from "../../../../lib/http-security";
 import {recordSecurityEvent} from "../../../../lib/security-audit";
 import {
   resolveStagingHttpIdentity,stagingAnchorRefusal,stagingUnauthenticatedRefusal,
   stagingChildSessionConfig,admitStagingIdentity,stagingIdentityRefusal,
-  verifyStagingReadBeforeRelease,verifyStagingIdentityBeforeRelease,
+  verifyStagingIdentityBeforeRelease,type StagingHttpIdentity,
 } from "../../../../lib/target-staging-http-identity";
 import {
   readStagingMyPlanTwoDayInChild,readStagingMyPlanDayInChild,
@@ -13,7 +14,9 @@ import {
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
-import type {MyPlanDayTaskPage} from "../../../../lib/target-my-plan-day-task-read-model";
+import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
+import {targetAuthGeneration} from "../../../../lib/target-staging-session-generation";
+import type {HomeSummaryAreaEpoch} from "../../../../lib/target-my-plan-home-summary";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -49,6 +52,69 @@ function parseMessages(body:unknown):LocalAIMessage[]{
 }
 const addDays=(date:string,n:number)=>new Date(Date.parse(date+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
 
+type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
+type Store={stagingDirectory:string;expectedRestoreGeneration:string};
+const witnessShape=/^[A-Za-z0-9_-]{43}$/;
+const generationHeader="x-lumi-assistant-generation";
+const contextHeader="x-lumi-assistant-context";
+const areaKey=(areas:readonly HomeSummaryAreaEpoch[])=>JSON.stringify(areas.map(a=>[
+  a.areaId,a.areaKind,a.access,a.policyRevision,a.contentRevision,a.projectContentRevision,
+]));
+const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
+  timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
+}).format(now);
+function readLive(request:Request,identity:StagingHttpIdentity,store:Store,ownerUserId:string):Live|Response{
+  const result=readTargetAssistantWitnessLive(store,identity.kind==="owner"
+    ?{ownerUserId}:{tokenHash:identity.tokenHash});
+  if(result.ok===false)return stagingIdentityRefusal(result.reason==="invalid"?result.code:"unavailable");
+  const expected=request.headers.get(generationHeader);
+  if(!expected||!witnessShape.test(expected)||expected!==targetAuthGeneration(request,identity,result.authEpoch))
+    return answer(401,"Authentication required");
+  return result;
+}
+function contextWitness(request:Request,store:Store,live:Live,date:string):string{
+  // Only an opaque MAC leaves the server. It cannot grant access or select data.
+  return createHmac("sha256",process.env.AI_EXECUTIVE_SESSION_SECRET||"")
+    .update(JSON.stringify(["lumi:assistant-context:v1",request.headers.get(generationHeader),
+      store.expectedRestoreGeneration,date,live.actorUserId,live.authEpoch,
+      areaKey(live.myPlanAreas),areaKey(live.globalAreas),
+      live.privateEpoch,live.attentionEpoch,live.notificationEpoch])).digest("base64url");
+}
+
+// Content-free verification for a retained transcript, after a runtime ACL
+// tick and before showing a completed answer under the browser's current cookie.
+export async function GET(request:Request):Promise<Response>{
+  if(!enabled())return answer(404,"Not found");
+  const anchor=stagingAnchorRefusal(request,true);if(anchor)return anchor;
+  const identity=resolveStagingHttpIdentity(request);
+  if(!identity)return stagingUnauthenticatedRefusal(request);
+  const stagingDirectory=process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY;
+  const expectedRestoreGeneration=process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION;
+  const ownerUserId=process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID;
+  if(!stagingDirectory||!path.isAbsolute(stagingDirectory)||!expectedRestoreGeneration||
+    !uuid.test(expectedRestoreGeneration)||!ownerUserId||!actor.test(ownerUserId))
+    return answer(503,"Staging unavailable");
+  const store={stagingDirectory,expectedRestoreGeneration};
+  const admitted=admitStagingIdentity(request,identity,store);if(admitted)return admitted;
+  try{
+    if(request.url.includes("?")||
+      (request.headers.has("origin")&&request.headers.get("origin")!==new URL(request.url).origin)||
+      (request.headers.has("sec-fetch-site")&&request.headers.get("sec-fetch-site")!=="same-origin"))
+      return answer(403,"Invalid request");
+    const limited=enforceRateLimit(request,"target-staging-assistant-witness",120,3600000);
+    if(limited)return answer(429,"Too many requests");
+    const live=readLive(request,identity,store,ownerUserId);
+    if(live instanceof Response)return live;
+    const token=request.headers.get(contextHeader);
+    if(!token||!witnessShape.test(token)||token!==contextWitness(request,store,live,localDate(new Date())))
+      return answer(409,"read_stale_reload");
+    if(!enabled()||process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY!==stagingDirectory||
+      process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION!==expectedRestoreGeneration||
+      process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID!==ownerUserId)return answer(503,"Staging unavailable");
+    return new Response(null,{status:204,headers});
+  }catch{return answer(503,"Staging unavailable");}
+}
+
 export async function POST(request:Request):Promise<Response>{
   if(!enabled())return answer(404,"Not found");
   const anchor=stagingAnchorRefusal(request,true);
@@ -72,20 +138,26 @@ export async function POST(request:Request):Promise<Response>{
     process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID===ownerUserId;
   try{
     requireTargetSameOrigin(request);
-    if(new URL(request.url).search)throw new HttpInputError("Invalid request");
+    if(request.url.includes("?"))throw new HttpInputError("Invalid request");
     const limited=enforceRateLimit(request,"target-staging-assistant",30,3600000);
     if(limited){audit("rejected","rate_limit");return Response.json({error:"Too many requests"},{
       status:429,headers:{...headers,"retry-after":String(limited.retryAfter)}});}
     const messages=parseMessages(await readJsonBody(request,16*1024,{strictUtf8:true}));
-    const live=verifyStagingIdentityBeforeRelease(request,identity,store);
-    if(live!=="ok")return stagingIdentityRefusal(live);
+    const live=readLive(request,identity,store,ownerUserId);
+    if(live instanceof Response)return live;
     if(!unchanged())return answer(503,"Staging unavailable");
+    const now=new Date(),today=localDate(now);
+    const witness=contextWitness(request,store,live,today);
+    const previous=request.headers.get(contextHeader);
+    // Without a server-issued, still-current context witness only one fresh
+    // user question is permitted, never replay of assistant history.
+    if(previous!==null?(!witnessShape.test(previous)||previous!==witness):messages.length!==1){
+      audit("rejected","context_stale");return answer(409,"read_stale_reload");
+    }
     if(!privateLocalModelConfigured()){
       audit("rejected","private_model_unavailable");
       return answer(503,"private_model_unavailable");
     }
-    const now=new Date();
-    const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
     const config={...store,ownerUserId,...stagingChildSessionConfig(identity)};
     const [slice,upcoming,attention,projects]=await Promise.all([
       readStagingMyPlanTwoDayInChild(config,"all",today,addDays(today,1),60,{today:0,tomorrow:0,undated:0}),
@@ -99,28 +171,22 @@ export async function POST(request:Request):Promise<Response>{
       audit("failed","context_unavailable");
       return answer(503,"Staging unavailable");
     }
-    const checkPlan=(page:MyPlanDayTaskPage)=>verifyStagingReadBeforeRelease(
-      request,identity,store,ownerUserId,page.linearization,
-      undefined,undefined,undefined,undefined,undefined,
-      {areas:page.areaEpochs,scope:"my-plan"},undefined,{privateEpoch:page.privateEpoch});
-    // The pinned slice has equal witnesses for today/tomorrow/undated.
-    // Revalidate all snapshots immediately before dispatch and again before
-    // releasing a reply; do not use results on a changed session or ACL.
+    // Each child supplies its full actor/Area/epoch witness. Compare ALL of
+    // them against one pinned live snapshot, not four separate transactions.
+    // The initial witness also fences the entire read phase against changes.
+    const planPages=[slice.today,slice.tomorrow,slice.undated,upcoming,attention];
     function release():Response|null{
       if(!unchanged())return answer(503,"Staging unavailable");
-      const checks=[checkPlan(slice!.today),checkPlan(upcoming!),
-        verifyStagingReadBeforeRelease(request,identity,store,ownerUserId,attention!.linearization,
-          undefined,undefined,undefined,undefined,undefined,
-          {areas:attention!.areaEpochs,scope:"my-plan"},undefined,
-          {privateEpoch:attention!.privateEpoch},{attentionEpoch:attention!.attentionEpoch},
-          {notificationEpoch:attention!.notificationEpoch}),
-        verifyStagingReadBeforeRelease(request,identity,store,ownerUserId,projects!.linearization,
-          undefined,undefined,undefined,undefined,undefined,
-          {areas:projects!.areaEpochs,scope:"global-all"})];
-      for(const check of checks){
-        if(check==="stale")return answer(409,"read_stale_reload");
-        if(check!=="ok")return stagingIdentityRefusal(check);
-      }
+      const current=readLive(request,identity,store,ownerUserId);
+      if(current instanceof Response)return current;
+      if(contextWitness(request,store,current,localDate(new Date()))!==witness||
+        planPages.some(page=>page.linearization.actorUserId!==current.actorUserId||
+          page.privateEpoch!==current.privateEpoch||areaKey(page.areaEpochs)!==areaKey(current.myPlanAreas))||
+        attention!.attentionEpoch!==current.attentionEpoch||
+        attention!.notificationEpoch!==current.notificationEpoch||
+        projects!.linearization.actorUserId!==current.actorUserId||
+        areaKey(projects!.areaEpochs)!==areaKey(current.globalAreas))
+        return answer(409,"read_stale_reload");
       return null;
     }
     const context=buildTargetAssistantContext({
@@ -142,7 +208,7 @@ export async function POST(request:Request):Promise<Response>{
     if(after){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     audit("allowed","completed");
-    return Response.json({message:result.message},{headers});
+    return Response.json({message:result.message},{headers:{...headers,[contextHeader]:witness}});
   }catch(error){
     const status=error instanceof HttpInputError?error.status:503;
     audit(status<500?"rejected":"failed",status<500?"invalid_request":"internal_error");

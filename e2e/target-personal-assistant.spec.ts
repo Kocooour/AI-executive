@@ -50,8 +50,18 @@ for(const width of [390,1280])for(const theme of ["night","light"] as const){
       const chunks:Buffer[]=[];
       for await(const chunk of req)chunks.push(Buffer.from(chunk));
       const text=Buffer.concat(chunks).toString("utf8");captured.push(text);
+      // Derive the answer from the actual server-built JSON, not a constant
+      // detached from the private-data acceptance witness.
+      const payload=JSON.parse(text) as {messages:{role:string;content:string}[]};
+      const system=payload.messages.find(m=>m.role==="system")?.content??"";
+      const raw=system.split("\nBEGIN DATA JSON\n")[1]?.split("\nEND DATA JSON")[0];
+      const data=raw?JSON.parse(raw) as {tasks:{title:string;buckets:string[]}[]}:null;
+      const task=data?.tasks.find(t=>t.title===own&&t.buckets.includes("today"));
+      if(!task||text.includes(foreign)||text.includes(foreignProject)){
+        res.writeHead(400);res.end();return;
+      }
       res.setHeader("content-type","application/json");
-      res.end(JSON.stringify({choices:[{finish_reason:"stop",message:{content:reply}}]}));
+      res.end(JSON.stringify({choices:[{finish_reason:"stop",message:{content:"Dnes máte: "+task.title}}]}));
     });
     await new Promise<void>((resolve,reject)=>{fake.once("error",reject);fake.listen(Number(process.env.LUMI_E2E_ASSISTANT_PORT),"127.0.0.1",resolve);});
     try{
@@ -72,6 +82,8 @@ for(const width of [390,1280])for(const theme of ["night","light"] as const){
         expect(answered.status()).toBe(200);
         await expect(panel.locator(".msg.assistant")).toHaveText(reply);
         expect(captured).toHaveLength(1);
+        expect(answered.request().headers()["x-lumi-assistant-generation"]).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        expect(answered.headers()["x-lumi-assistant-context"]).toMatch(/^[A-Za-z0-9_-]{43}$/);
         expect(captured[0]).toContain(own);
         expect(captured[0]).not.toContain(foreign);
         expect(captured[0]).not.toContain(foreignProject);

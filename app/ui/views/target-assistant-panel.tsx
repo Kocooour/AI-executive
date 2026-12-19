@@ -32,6 +32,7 @@ function TargetChat({app}:{app:LumiApp}){
   const session=useTargetSession(contextVersion=>{
     const generation=contextVersion();
     return createTargetChat({
+      generation,
       current:()=>runtime?.known()===true&&contextVersion()===generation&&runtime.lastOutcome()==="ok"&&
         document.visibilityState==="visible"&&navigator.onLine!==false,
       onRefusal:code=>{void runtime?.reportRefusal(code);},
@@ -41,10 +42,11 @@ function TargetChat({app}:{app:LumiApp}){
   useEffect(()=>{
     if(outcome!=="ok")session?.clear();
   },[session,outcome]);
+  useEffect(()=>runtime?.subscribeTick(()=>{void session?.revalidate();}),[runtime,session]);
   const state=useSyncExternalStore(session?.subscribe??noSubscription,session?.snapshot??empty,empty);
   if(!app.assistantOpen)return null;
   const {tr}=app;
-  const ready=Boolean(session&&runtime?.known()&&outcome==="ok"&&!state.suspended&&app.authState==="ready");
+  const ready=Boolean(session&&runtime?.known()&&outcome==="ok"&&!state.suspended&&!state.checking&&app.authState==="ready");
   const error=state.error?tr(errorCopy[state.error]):
     outcome==="signed_out"||app.authState==="required"?tr("targetAssistantSignedOut"):
     outcome==="unavailable"||app.offlineView||state.suspended?tr("assistantOffline"):
@@ -61,10 +63,10 @@ function TargetChat({app}:{app:LumiApp}){
         <button type="button" disabled={!ready||state.busy}
           onClick={()=>void session?.send(tr("targetAssistantBriefPrompt"))}>{tr("todayBrief")}</button>
       </div>}
-      {state.messages.map((m,i)=><div className={"assistantTurn "+m.role} key={i}>
+      {!state.checking&&state.messages.map((m,i)=><div className={"assistantTurn "+m.role} key={i}>
         <div className={"msg "+m.role}>{m.content}</div>
       </div>)}
-      {state.busy&&<p className="assistantThinking" role="status">{tr("working")}</p>}
+      {(state.busy||state.checking)&&<p className="assistantThinking" role="status">{tr("working")}</p>}
       {error&&<p role="status">{error}</p>}
     </div>
     <form className="assistantComposer" onSubmit={event=>{event.preventDefault();void session?.send();}}>

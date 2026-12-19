@@ -321,6 +321,57 @@ export function readTargetStagingAuthEpochLive(
   }, unavailable);
 }
 
+/** #549: one pinned live transaction for ALL assistant source witnesses.
+ * The caller compares each independently parsed child DTO against this single
+ * snapshot. No titles or identifiers from this witness are sent to the browser. */
+export type TargetAssistantLiveWitness = {
+  ok: true; actorUserId: string; authEpoch: number;
+  myPlanAreas: HomeSummaryAreaEpoch[]; globalAreas: HomeSummaryAreaEpoch[];
+  privateEpoch: number; attentionEpoch: number; notificationEpoch: number;
+} | Exclude<TargetStagingLiveAuthEpoch,{ok:true}>;
+
+export function readTargetAssistantWitnessLive(
+  store:TargetStagingReadStore,
+  subject:{readonly tokenHash:string}|{readonly ownerUserId:string},
+  nowMs=Date.now(),
+):TargetAssistantLiveWitness {
+  const unavailable:TargetAssistantLiveWitness={ok:false,reason:"unavailable"};
+  if("tokenHash" in subject&&!isTargetStagingSessionTokenHash(subject.tokenHash))
+    return {ok:false,reason:"invalid",code:"session_revoked"};
+  if("ownerUserId" in subject&&!USER_ID.test(subject.ownerUserId))return unavailable;
+  return withLiveStagingReadTransaction<TargetAssistantLiveWitness>(store,db=>{
+    let actorUserId:string;
+    if("tokenHash" in subject){
+      const live=lookupLiveTargetStagingSession(db,subject.tokenHash,nowMs);
+      if(!live)return {ok:false,reason:"invalid",
+        code:classifyTargetStagingSessionDenial(db,subject.tokenHash,nowMs)};
+      actorUserId=live.userId;
+    }else actorUserId=subject.ownerUserId;
+    const identity=db.prepare("SELECT revocation_epoch AS epoch FROM identities WHERE id=?")
+      .get(actorUserId) as {epoch:number}|undefined;
+    if(!identity)return {ok:false,reason:"invalid",
+      code:"tokenHash" in subject?"session_revoked":"unauthorized"};
+    const myPlanAreas=eligibleMyPlanSummaryAreas(db,actorUserId);
+    const globalAreas=eligibleGlobalTaskAreas(db,actorUserId,"all");
+    if(!myPlanAreas||!globalAreas)return unavailable;
+    for(const area of globalAreas){
+      if(!evaluateTargetAreaPolicy(db,{actorUserId,areaId:area.areaId,permission:"read"}).allowed)
+        return unavailable;
+    }
+    const plan=db.prepare("SELECT revision FROM personal_plan_epochs WHERE user_id=?")
+      .get(actorUserId) as {revision:number}|undefined;
+    const attention=db.prepare("SELECT revision FROM personal_attention_epochs WHERE user_id=?")
+      .get(actorUserId) as {revision:number}|undefined;
+    const notification=db.prepare("SELECT revision FROM personal_notification_epochs WHERE user_id=?")
+      .get(actorUserId) as {revision:number}|undefined;
+    if(!plan||!attention||!notification||
+      [identity.epoch,plan.revision,attention.revision,notification.revision]
+        .some(value=>!Number.isSafeInteger(value)||value<0))return unavailable;
+    return {ok:true,actorUserId,authEpoch:identity.epoch,myPlanAreas,globalAreas,
+      privateEpoch:plan.revision,attentionEpoch:attention.revision,notificationEpoch:notification.revision};
+  },unavailable);
+}
+
 /**
  * H1-real.2: one LIVE, pinned, read-only owner/private-Area authorization probe.
  * Not an import grant, not a bearer token, not a consent check and not a
