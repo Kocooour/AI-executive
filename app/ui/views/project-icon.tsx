@@ -38,6 +38,21 @@ export function ViewIcon({ name }: { name: string }) {
     case "Calendar": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.5h12M5.25 1.5v3M10.75 1.5v3"/><path d="M5 9.25h.01M8 9.25h.01M11 9.25h.01M5 11.75h.01M8 11.75h.01" strokeWidth="2"/></svg>;
     case "Settings": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4m6.4 6.4 1.4 1.4M3.4 12.6l1.4-1.4m6.4-6.4 1.4-1.4"/><circle cx="8" cy="8" r="4.5"/></svg>;
     case "Search": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} strokeWidth="1.8" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.75 3.75"/></svg>;
+    // Font-independent navigation marks. The ellipsis and thin legacy text
+    // glyphs can have no fully opaque pixels at navigation size.
+    case "More": return <svg viewBox="0 0 16 16" width="1em" height="1em" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="13" cy="8" r="1.5"/></svg>;
+    case "Inbox":
+    case "LegacyInbox": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="M8 2.5v10M4 8.5l4 4 4-4"/></svg>;
+    case "Upcoming":
+    case "LegacyUpcoming": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="M2.5 8h10m-4-4 4 4-4 4"/></svg>;
+    case "Areas": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><circle cx="8" cy="8" r="2.4"/></svg>;
+    case "Overdue": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="M8 2.5v7"/><circle cx="8" cy="12.5" r="1" fill="currentColor" stroke="none"/></svg>;
+    case "Anytime": return <svg viewBox="0 0 16 16" width="1em" height="1em" fill="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="2.5"/></svg>;
+    case "Someday": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="M11.5 2.6a5.8 5.8 0 1 0 1.9 9.1A6 6 0 0 1 11.5 2.6Z"/></svg>;
+    case "Completed": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="m3 8 3.2 3.2L13 4.5"/></svg>;
+    case "Context": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><path d="M8 2.5v11"/></svg>;
+    case "Agents": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="m8 2 6 6-6 6-6-6Z"/></svg>;
+    case "LegacyHome": return <svg viewBox="0 0 16 16" width="1em" height="1em" {...outline} aria-hidden="true"><path d="M2 7.2 8 2.2l6 5"/><path d="M3.6 6v7.75h8.8V6"/><path d="M6.6 13.75V9.9h2.8v3.85"/></svg>;
     default: return <>{viewIcons[name]}</>;
   }
 }

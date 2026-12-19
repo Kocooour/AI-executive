@@ -370,8 +370,9 @@ for (const width of [390, 1280]) {
       const navIcons=async(subject:string,icons:Locator,active:boolean)=>{
         const count=await icons.count();
         expect(count,subject+" has visible icons").toBeGreaterThan(0);
+        // Acceptance runs in Lumi v1: runtime tokens override the legacy light palette.
         const expected=theme==="night"?(active?"rgb(140, 123, 255)":"rgb(201, 191, 230)"):
-          (active?"rgb(15, 85, 199)":"rgb(95, 97, 104)");
+          (active?"rgb(109, 40, 217)":"rgb(71, 85, 105)");
         for(let i=0;i<count;i++){
           const span=icons.nth(i),svg=span.locator("svg");
           await expect(span).toHaveCSS("color",expected);
@@ -532,7 +533,7 @@ for (const width of [390,1280]) {
       await expect(page.getByTestId("target-my-plan")).toBeVisible();
       await expectTheme(page,theme);
       const witnesses:Array<{subject:string;witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
-      const activeColor=theme==="night"?"rgb(140, 123, 255)":"rgb(15, 85, 199)";
+      const activeColor=theme==="night"?"rgb(140, 123, 255)":"rgb(109, 40, 217)";
       const check=async(subject:string,span:Locator)=>{
         await test.step(subject,async()=>{
           await expect(span).toBeVisible();
