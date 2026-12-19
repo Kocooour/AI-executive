@@ -589,7 +589,7 @@ for (const width of [390,1280]) {
           for(const destination of system){
             const item=sidebar.locator('.sidebarActions button[data-nav-system='+JSON.stringify(destination)+']');
             await item.click();
-            await expect(item).toHaveClass(/\\bactive\\b/);
+            await expect(item).toHaveClass(/\bactive\b/);
             await check("sidebar system active "+destination,item.locator(".sidebarSystemIcon"));
           }
         }
