@@ -1,7 +1,7 @@
 /** #549: real browser -> authenticated target route -> isolated SQLite ->
  * loopback OpenAI-compatible test process. No route mocks or production data. */
-import {test,expect} from "./fixtures";
-import {signIn} from "./helpers";
+import {test,expect,persistOwnerSession} from "./fixtures";
+import {signIn,openSettings,settingsSections} from "./helpers";
 import {DatabaseSync} from "node:sqlite";
 import {createServer} from "node:http";
 import path from "node:path";
@@ -25,12 +25,25 @@ function seed(){
     const area=db.prepare("SELECT id FROM areas WHERE owner_user_id=? AND system_key='unassigned'")
       .get(store.ownerUserId) as {id:string};
     const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-    db.prepare("INSERT OR IGNORE INTO identities(id) VALUES ('e2e-chat-other')").run();
-    db.prepare("INSERT OR IGNORE INTO workspaces(id,kind,owner_user_id) VALUES ('ws-chat-other','personal','e2e-chat-other')").run();
-    db.prepare("INSERT OR IGNORE INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) VALUES ('area-chat-other','Other private','private','ws-chat-other','e2e-chat-other','unassigned')").run();
-    db.prepare("INSERT OR IGNORE INTO projects(id,area_id,title) VALUES ('project-chat-other','area-chat-other',?)").run(foreignProject);
-    db.prepare("INSERT OR IGNORE INTO tasks(id,project_id,title,due_on) VALUES ('task-chat-other','project-chat-other',?,?)").run(foreign,today);
-    db.prepare("INSERT OR IGNORE INTO tasks(id,area_id,title,due_on) VALUES ('0-chat-owner',?,?,?)").run(area.id,own,today);
+    // The real schema rejects replacement attempts even with OR IGNORE.
+    // Use one transaction and skip INSERT altogether for existing fixture rows.
+    db.exec("BEGIN IMMEDIATE");
+    try{
+      db.prepare("INSERT INTO identities(id) SELECT 'e2e-chat-other' WHERE NOT EXISTS(SELECT 1 FROM identities WHERE id='e2e-chat-other')").run();
+      db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) SELECT 'ws-chat-other','personal','e2e-chat-other' WHERE NOT EXISTS(SELECT 1 FROM workspaces WHERE id='ws-chat-other')").run();
+      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) SELECT 'area-chat-other','Other private','private','ws-chat-other','e2e-chat-other','unassigned' WHERE NOT EXISTS(SELECT 1 FROM areas WHERE id='area-chat-other')").run();
+      db.prepare("INSERT INTO projects(id,area_id,title) SELECT 'project-chat-other','area-chat-other',? WHERE NOT EXISTS(SELECT 1 FROM projects WHERE id='project-chat-other')").run(foreignProject);
+      db.prepare("INSERT INTO tasks(id,project_id,title,due_on) SELECT 'task-chat-other','project-chat-other',?,? WHERE NOT EXISTS(SELECT 1 FROM tasks WHERE id='task-chat-other')").run(foreign,today);
+      db.prepare("INSERT INTO tasks(id,area_id,title,due_on) SELECT '0-chat-owner',?,?,? WHERE NOT EXISTS(SELECT 1 FROM tasks WHERE id='0-chat-owner')").run(area.id,own,today);
+      // The four scenarios share one isolated store, possibly across midnight.
+      db.prepare("UPDATE tasks SET due_on=? WHERE id IN ('0-chat-owner','task-chat-other') AND due_on IS NOT ?").run(today,today);
+      // No false positive if an existing fixture has the wrong ownership or title.
+      const ownerTask=db.prepare("SELECT t.title,t.due_on,a.owner_user_id AS owner FROM tasks t JOIN areas a ON a.id=t.area_id WHERE t.id='0-chat-owner' AND a.kind='private'").get();
+      expect(ownerTask).toEqual({title:own,due_on:today,owner:store.ownerUserId});
+      const otherTask=db.prepare("SELECT t.title,t.due_on,p.title AS project,a.owner_user_id AS owner FROM tasks t JOIN projects p ON p.id=t.project_id JOIN areas a ON a.id=p.area_id WHERE t.id='task-chat-other' AND a.kind='private'").get();
+      expect(otherTask).toEqual({title:foreign,due_on:today,project:foreignProject,owner:"e2e-chat-other"});
+      db.exec("COMMIT");
+    }catch(error){db.exec("ROLLBACK");throw error;}
   }finally{db.close();}
 }
 async function open(page:Page){
@@ -94,14 +107,18 @@ for(const width of [390,1280])for(const theme of ["night","light"] as const){
         await page.screenshot({path:testInfo.outputPath("assistant-"+theme+"-"+width+".png"),animations:"disabled",scale:"css"});
         await panel.getByRole("button",{name:"Zavřít"}).click();
         // Keep the same page (no navigation/reload), use the actual logout UI.
-        if(width===390){
-          await page.locator('.mobileNav [data-nav-tab="More"]').click();
-          await page.locator('.mobileMore [data-nav-view="Settings"]').click();
-        }else await page.locator('.sidebarActions [data-nav-system="Settings"]').click();
+        await openSettings(page);
+        await settingsSections(page).filter({hasText:"Přístup"}).click();
+        const logout=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/auth/logout"&&r.request().method()==="POST");
         await page.getByRole("button",{name:"Odhlásit se",exact:true}).click();
+        expect((await logout).status()).toBe(200);
         await expect(page.locator('.authCard input[type="password"]')).toBeVisible({timeout:30000});
         await expect(page.locator(".assistantPanel")).toHaveCount(0);
+        await expect(page.locator("body")).not.toContainText(reply);
         await signIn(page);
+        // Verify the fresh cookie before reusing it for the next serial test.
+        expect(await page.evaluate(()=>fetch("/api/store",{cache:"no-store"}).then(r=>r.status))).toBe(200);
+        await persistOwnerSession(page.context());
         const reopened=await open(page);
         await expect(reopened.locator(".msg")).toHaveCount(0);
         await expect(reopened).not.toContainText(reply);
