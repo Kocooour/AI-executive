@@ -26,12 +26,13 @@ test("calendar hint lists 14 Czech weekdays from today in Prague",()=>{
   assert.equal(hint.split(";").length,14);
 });
 
-test("calendar hint moves a past yearless future-event date to next year",()=>{
+test("calendar hint gives explicit year ranges for day-and-month dates",()=>{
   const hint=localCalendarHint(new Date("2026-12-17T12:00:00Z"));
-  assert.match(hint,/Dny v týdnu a relativní data .* určuj jen podle tohoto kalendáře\./,"calendar limits only weekdays and relative dates");
-  assert.doesNotMatch(hint,/Data počítej jen podle/);
-  assert.match(hint,/Termín budoucí události nebo úkolu bez roku, který už letos byl, patří do příštího roku \(2027\), i když v kalendáři není. Datum s uvedeným rokem ponech\.$/);
-  assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*příštího roku \(2028\),.*ponech\.$/,"year follows Prague date");
+  assert.match(hint,/Dny v týdnu a relativní data .* najdi v tomto kalendáři a datum z něj zkopíruj i s rokem\./);
+  assert.doesNotMatch(hint,/Data počítej jen podle|už letos byl/);
+  assert.match(hint,/zadaný jen dnem a měsícem: od 17\. 12\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 16\. 12\. v roce 2027\. Datum s uvedeným rokem ponech\.$/);
+  assert.match(localCalendarHint(new Date("2026-03-01T12:00:00Z")),/od 1\. 3\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 28\. 2\. v roce 2027\./,"previous day across month end");
+  assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*zadaný jen dnem a měsícem: je v roce 2027\. Datum/,"Prague date, 1 January has a single range");
 });
 
 test("AI_PROVIDER=local calls the local endpoint with default_model and strips think blocks",async()=>{
