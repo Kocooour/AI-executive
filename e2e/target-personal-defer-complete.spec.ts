@@ -298,6 +298,24 @@ for(const width of [390,1280]){
     const net=writes(page);
     const root=await plan_(page,width);
     let pop=await openWhen(page,rowOf(root,title),title);
+    // Keyboard selection leaves focusDay/page unchanged on cancellation.
+    // This exercises the restoration after the confirmation button unmounts.
+    const beforeDay=await revealWhenDay(pop,localDay(4));
+    await beforeDay.focus();
+    await page.keyboard.press("ArrowRight");
+    const afterDay=pop.locator('[data-day="'+localDay(5)+'"]');
+    await expect(afterDay).toBeFocused();
+    await page.keyboard.press("Enter");
+    const cancel=page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit"});
+    await expect(cancel).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("target-when-overdue")).toHaveCount(0);
+    await expect(afterDay).toBeFocused();
+    expect(net.count("/personal-when/command")).toBe(0);
+    expect(plan(id)).toBe(localDay(0));
+    await page.keyboard.press("ArrowLeft");
+    await expect(beforeDay).toBeFocused();
+    // Preserve the original pointer cancellation/confirmation path as well.
     await clickWhenDay(pop,localDay(5));
     await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
     expect(net.count("/personal-when/command")).toBe(0);

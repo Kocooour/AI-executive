@@ -58,10 +58,12 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     setFocusDay(initial.day);
   },[open,today,whenOn]);
   useEffect(()=>{
-    if(!open||wantFocus.current!==focusDay||focusDay.slice(0,7)!==month.slice(0,7))return;
+    // The confirmation may unmount while day/page stay unchanged. Observe its
+    // dismissal as well, so the pending grid focus is restored after commit.
+    if(!open||overdue||wantFocus.current!==focusDay||focusDay.slice(0,7)!==month.slice(0,7))return;
     const el=dayRefs.current.get(focusDay);
     if(el&&!el.disabled){wantFocus.current=null;el.focus({preventScroll:true});}
-  },[open,focusDay,page,days,month,busy]);
+  },[open,focusDay,page,days,month,busy,overdue]);
   useEffect(()=>{if(overdue)cancelRef.current?.focus();},[overdue]);
 
   // Desktop: anchor under the trigger. Phone: bottom sheet via CSS.

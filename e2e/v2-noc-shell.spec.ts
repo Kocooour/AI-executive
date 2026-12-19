@@ -372,9 +372,11 @@ for (const width of [390, 1280]) {
         expect(count,subject+" has visible icons").toBeGreaterThan(0);
         const expected=theme==="night"?(active?"rgb(140, 123, 255)":"rgb(201, 191, 230)"):
           (active?"rgb(15, 85, 199)":"rgb(95, 97, 104)");
-        for(const icon of await icons.all())await expect(icon).toHaveCSS("color",expected);
-        const span=icons.first(),svg=span.locator("svg");
-        await measure(subject,await svg.count()?svg:span,3);
+        for(let i=0;i<count;i++){
+          const span=icons.nth(i),svg=span.locator("svg");
+          await expect(span).toHaveCSS("color",expected);
+          await measure(subject+" icon "+(i+1),await svg.count()?svg:span,3);
+        }
       };
       if (width === 390) {
         const nav=page.locator(".mobileNav");
@@ -513,6 +515,91 @@ for (const width of [390, 1280]) {
   }
 }
 
+
+// Exercise every active icon on the real destination, rather than copying an
+// active CSS class onto a representative icon. Inactive peers are individually
+// measured in the full-shell test above. The same 3:1 pixel gate applies here.
+for (const width of [390,1280]) {
+  for (const theme of ["night","light"] as const) {
+    test("each active navigation destination has pixel contrast at "+width+"px in "+theme,async({page,baseURL},testInfo)=>{
+      test.setTimeout(300_000);
+      if(!baseURL)throw Error("isolated base URL required");
+      await page.setViewportSize({width,height:844});
+      await page.addInitScript(({mode,origin})=>{
+        if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);
+      },{mode:theme,origin:new URL(baseURL).origin});
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      await expect(page.getByTestId("target-my-plan")).toBeVisible();
+      await expectTheme(page,theme);
+      const witnesses:Array<{subject:string;witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
+      const activeColor=theme==="night"?"rgb(140, 123, 255)":"rgb(15, 85, 199)";
+      const check=async(subject:string,span:Locator)=>{
+        await test.step(subject,async()=>{
+          await expect(span).toBeVisible();
+          await expect(span).toHaveCSS("color",activeColor);
+          const svg=span.locator("svg");
+          const witness=await renderedContrast(page,await svg.count()?svg:span,3,"text",testInfo,subject);
+          witnesses.push({subject,witness});
+          expect.soft(witness.minimum,subject+" contrast").toBeGreaterThanOrEqual(3);
+        });
+      };
+      const keys=async(items:Locator,attribute:string)=>{
+        const ids=await items.evaluateAll((elements,attr)=>elements.map(el=>el.getAttribute(attr)),attribute);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(ids.every(id=>id!==null&&id.length>0)).toBe(true);
+        expect(new Set(ids).size).toBe(ids.length);
+        return ids as string[];
+      };
+      try {
+        if(width===390){
+          const nav=page.locator(".mobileNav");
+          const tabs=await keys(nav.locator('button[data-nav-tab]:not([data-nav-tab="More"])'),"data-nav-tab");
+          for(const tab of tabs){
+            const item=nav.locator('button[data-nav-tab='+JSON.stringify(tab)+']');
+            await item.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("mobile active "+tab,item.locator(".mobileNavIcon"));
+          }
+          const more=nav.locator('button[data-nav-tab="More"]');
+          await more.click();
+          const dialog=page.locator(".mobileMore");
+          await expect(dialog).toBeVisible();
+          const destinations=await keys(dialog.locator("button.mobileMoreItem[data-nav-view]"),"data-nav-view");
+          for(const destination of destinations){
+            const item=dialog.locator('button.mobileMoreItem[data-nav-view='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(dialog).toHaveCount(0);
+            await expect(more).toHaveAttribute("aria-current","page");
+            await check("mobile active More on "+destination,more.locator(".mobileNavIcon"));
+            await more.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("More active "+destination,item.locator(".mobileMoreItemIcon"));
+          }
+          await dialog.locator(".mobileMoreClose").click();
+        }else{
+          const sidebar=page.locator(".appShell > aside");
+          const destinations=await keys(sidebar.locator("nav button[data-nav-view]"),"data-nav-view");
+          for(const destination of destinations){
+            const item=sidebar.locator('nav button[data-nav-view='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("sidebar active "+destination,item.locator(".navLabel > span"));
+          }
+          const system=await keys(sidebar.locator(".sidebarActions button[data-nav-system]"),"data-nav-system");
+          for(const destination of system){
+            const item=sidebar.locator('.sidebarActions button[data-nav-system='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(item).toHaveClass(/\\bactive\\b/);
+            await check("sidebar system active "+destination,item.locator(".sidebarSystemIcon"));
+          }
+        }
+      }finally{
+        await persistV2Evidence(testInfo,"active-navigation-contrast",{body:JSON.stringify(witnesses,null,2),contentType:"application/json"});
+      }
+      expect(witnesses.filter(({witness})=>witness.minimum<witness.required)).toEqual([]);
+    });
+  }
+}
 
 // The Chromium 1.56 offline setting can disable the page's authorization
 // request while the active service worker's own navigation fetch still
