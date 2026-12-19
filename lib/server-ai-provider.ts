@@ -71,7 +71,7 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
     const day = new Date(Date.UTC(y, m - 1, d + i));
     days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
   }
-  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Data počítej jen podle tohoto kalendáře.`;
+  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští pátek) určuj jen podle tohoto kalendáře. Termín budoucí události nebo úkolu bez roku, který už letos byl, patří do příštího roku (${y + 1}), i když v kalendáři není. Datum s uvedeným rokem ponech.`;
 }
 
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
@@ -97,7 +97,8 @@ async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
         { role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}` },
         { role: "user", content: prompt },
       ],
-      temperature: 0.2,
+      // Same generation profile as the accepted eval (ha-automation docs/79): greedy decoding.
+      temperature: 0,
       max_tokens: 1200,
       chat_template_kwargs: { enable_thinking: false },
     }),

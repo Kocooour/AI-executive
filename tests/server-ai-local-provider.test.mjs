@@ -26,6 +26,14 @@ test("calendar hint lists 14 Czech weekdays from today in Prague",()=>{
   assert.equal(hint.split(";").length,14);
 });
 
+test("calendar hint moves a past yearless future-event date to next year",()=>{
+  const hint=localCalendarHint(new Date("2026-12-17T12:00:00Z"));
+  assert.match(hint,/Dny v týdnu a relativní data .* určuj jen podle tohoto kalendáře\./,"calendar limits only weekdays and relative dates");
+  assert.doesNotMatch(hint,/Data počítej jen podle/);
+  assert.match(hint,/Termín budoucí události nebo úkolu bez roku, který už letos byl, patří do příštího roku \(2027\), i když v kalendáři není. Datum s uvedeným rokem ponech\.$/);
+  assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*příštího roku \(2028\),.*ponech\.$/,"year follows Prague date");
+});
+
 test("AI_PROVIDER=local calls the local endpoint with default_model and strips think blocks",async()=>{
   await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1/",OPENAI_API_KEY:"must-not-be-used"},async()=>{
     const calls=[];
@@ -39,6 +47,7 @@ test("AI_PROVIDER=local calls the local endpoint with default_model and strips t
     assert.equal(body.messages[1].content,"Ahoj?");
     assert.match(body.messages[0].content,/Kalendář dalších dnů/);
     assert.deepEqual(body.chat_template_kwargs,{enable_thinking:false});
+    assert.equal(body.temperature,0,"same greedy profile as the accepted eval");
     assert.equal(calls[0].options.headers.authorization,undefined,"no cloud key leaks to the local server");
   });
 });
