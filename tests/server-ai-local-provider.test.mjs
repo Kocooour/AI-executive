@@ -26,6 +26,11 @@ test("calendar hint lists 14 Czech weekdays from today in Prague",()=>{
   assert.equal(hint.split(";").length,14);
 });
 
+test("calendar hint names next year for dates without a year that already passed",()=>{
+  assert.match(localCalendarHint(new Date("2026-12-17T12:00:00Z")),/patří do příštího roku \(2027\)\.$/);
+  assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*příštího roku \(2028\)\.$/,"year follows Prague date");
+});
+
 test("AI_PROVIDER=local calls the local endpoint with default_model and strips think blocks",async()=>{
   await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1/",OPENAI_API_KEY:"must-not-be-used"},async()=>{
     const calls=[];
