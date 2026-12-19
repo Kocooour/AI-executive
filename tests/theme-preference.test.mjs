@@ -3,7 +3,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import {
   applyThemePreference,
-  migrateThemePreference, normalizeThemePreference, themeBootstrapScript,
+  migrateThemePreference, normalizeThemePreference, themeBootstrapScript, observeThemePreference,
 } from "../lib/theme-preference.ts";
 
 // Assert the approved contract independently of implementation constants.
@@ -105,7 +105,7 @@ function runRuntime(f, saved, expected) {
   assertApplied(f, expected);
 }
 
-function assertApplied(f, expected) {
+function assertApplied(f, expected, expectedQueries = []) {
   assert.equal(f.document.documentElement.dataset.theme, expected);
   assert.equal(f.document.documentElement.style.colorScheme, expected === "night" ? "dark" : "light");
   assert.equal(f.metaColor, EXPECTED_THEME_COLOR[expected]);
@@ -113,7 +113,7 @@ function assertApplied(f, expected) {
   assert.equal(f.document.head.querySelectorAll('meta[name="theme-color"]').length, 1);
   assert.equal(f.document.head.querySelectorAll('link[rel="manifest"]').length, 1);
   // Assert outside the bootstrap try/catch: a thrown mock assertion could be swallowed.
-  assert.deepEqual(f.mediaQueries, [], "V2 theme must not consult system preference");
+  assert.deepEqual(f.mediaQueries, expectedQueries, "V2 theme must not consult system preference unless auto is explicitly selected");
 }
 
 for (const [saved, expected] of [
@@ -215,4 +215,61 @@ test("bootstrap creates metadata without JSX; runtime updates the same nodes and
   assertApplied(f,"light");
   runInNewContext(themeBootstrapScript, f.context);
   assertApplied(f,"light");
+});
+
+test("auto remains stored; bootstrap and runtime agree for both OS schemes and denied writes", () => {
+  const query = "(prefers-color-scheme: dark)";
+  for (const systemDark of [false, true]) {
+    const expected = systemDark ? "night" : "light";
+    for (const denyWrite of [false, true]) {
+      const boot = fixture("auto", {systemDark, denyWrite});
+      runInNewContext(themeBootstrapScript, boot.context);
+      const runtime = fixture("auto", {systemDark, denyWrite});
+      withBrowserGlobals(runtime, () => {
+        assert.equal(normalizeThemePreference("auto"), "auto");
+        const preference = migrateThemePreference(runtime.getStorage);
+        assert.equal(preference, "auto");
+        applyThemePreference(preference, runtime.document);
+      });
+      for (const f of [boot, runtime]) {
+        assertApplied(f, expected, [query]);
+        assert.equal(f.value, "auto");
+        assert.equal(f.writes, 0);
+      }
+    }
+    for (const denied of [{denyRead:true}, {denyStorage:true}]) {
+      const boot = fixture("auto", {systemDark, ...denied});
+      const runtime = fixture("auto", {systemDark, ...denied});
+      runInNewContext(themeBootstrapScript, boot.context);
+      withBrowserGlobals(runtime, () => {
+        applyThemePreference(migrateThemePreference(runtime.getStorage), runtime.document);
+      });
+      for (const f of [boot, runtime]) assertApplied(f, "night");
+    }
+  }
+});
+test("auto observes live OS changes, updates metadata and removes its listener", () => {
+  const f = fixture("auto");
+  const listeners = new Set();
+  f.context.matchMedia = query => {
+    f.mediaQueries.push(query);
+    return {matches:false, addEventListener(type, cb) { assert.equal(type,"change"); listeners.add(cb); },
+      removeEventListener(type, cb) { assert.equal(type,"change"); assert.ok(listeners.delete(cb)); }};
+  };
+  withBrowserGlobals(f, () => {
+    const stop = observeThemePreference("auto", f.document);
+    assert.equal(listeners.size, 1);
+    assertApplied(f, "light", ["(prefers-color-scheme: dark)"]);
+    for (const cb of listeners) cb({matches:true});
+    assertApplied(f, "night", ["(prefers-color-scheme: dark)"]);
+    for (const cb of listeners) cb({matches:false});
+    assertApplied(f, "light", ["(prefers-color-scheme: dark)"]);
+    stop();
+    assert.equal(listeners.size, 0);
+    const stopExplicit = observeThemePreference("night", f.document);
+    assertApplied(f, "night", ["(prefers-color-scheme: dark)"]);
+    stopExplicit();
+    assert.equal(listeners.size, 0);
+    assert.equal(f.value, "auto");
+  });
 });

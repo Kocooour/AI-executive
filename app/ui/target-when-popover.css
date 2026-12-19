@@ -9,9 +9,9 @@
 .targetWhen button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}
 /* Day cells sit 2px apart: keep their ring inside the cell so it never touches a neighbour's border. */
 .targetWhen .targetWhenDay:focus-visible{outline-offset:-4px}
-.targetWhenHead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.targetWhenMonth{flex:1 1 100%;font-size:1rem;text-transform:capitalize}
-.targetWhenNav{flex:1 1 0}
+.targetWhenHead{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px}
+.targetWhenMonth{text-align:center;font-size:1rem;overflow-wrap:anywhere}
+.targetWhen .targetWhenNav{width:44px;min-height:44px;padding:0;font-size:1.5rem}
 .targetWhenGrid{display:grid;gap:2px}
 .targetWhenWeekdays,.targetWhenRow{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
 .targetWhenWeekdays span{line-height:1rem;font-size:0.75rem;text-align:center;color:var(--muted);text-transform:uppercase}
@@ -23,7 +23,7 @@
 .targetWhenGlyphs{font-size:0.6875rem;line-height:0.75rem;min-height:0.75rem;color:var(--muted)}
 .targetWhen .targetWhenDay[data-past=true]{color:var(--muted);opacity:1}
 .targetWhen .targetWhenDay[data-selected=true]{background:var(--accent-soft);color:var(--on-accent-soft);border:2px solid var(--accent)}
-.targetWhen .targetWhenDay[data-after-due=true]:not([data-selected=true]):not([data-lumi=true]){background:color-mix(in srgb,var(--text) 7%,var(--surface-raised))}
+.targetWhen .targetWhenDay[data-after-due=true]:not([data-selected=true]):not([data-lumi=true]):not([data-other-month=true]){background:color-mix(in srgb,var(--text) 7%,var(--surface-raised))}
 .targetWhenAfterDueKey{display:inline-block;width:0.75em;height:0.75em;border-radius:2px;background:color-mix(in srgb,var(--text) 7%,var(--surface-raised));border:1px solid var(--line-strong)}
 .targetWhenHandle{display:none}
 @media (max-width:700px){
@@ -31,6 +31,8 @@
   .targetWhenHandle::before{content:"";width:36px;height:4px;border-radius:99px;background:var(--muted)}
 }
 .targetWhen .targetWhenDay[data-lumi=true]{border:2px solid var(--proposal);background:var(--accent-soft);color:var(--on-accent-soft)}
+.targetWhen .targetWhenDay[data-other-month=true]{color:var(--muted);background:transparent;border-color:transparent;opacity:.55}
+.targetWhen .targetWhenDay[data-other-month=true] .targetWhenNum{font-weight:400}
 /* Forced colors replace the background tint; preserve a non-color cue, even on selected days. */
 @media (forced-colors:active){
   .targetWhen .targetWhenDay[data-after-due=true],

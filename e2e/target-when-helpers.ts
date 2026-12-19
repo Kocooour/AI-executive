@@ -12,12 +12,37 @@ export async function openWhen(page:Page,scope:Locator,title:string){
   await expect(popover).toBeVisible();
   return popover;
 }
-/** Walk the 5-week pages with Dál until `day` is in the grid, then click it. */
-export async function clickWhenDay(popover:Locator,day:string){
+/** Move to the actual calendar month, never a disabled adjacent-month copy of the day. */
+export async function revealWhenDay(popover:Locator,day:string){
+  const month=day.slice(0,7),heading=popover.locator(".targetWhenMonth");
+  for(let i=0;i<8;i++){
+    const current=await heading.getAttribute("data-month");
+    if(current===month)break;
+    if(!current)throw Error("Missing calendar month");
+    await popover.getByTestId(current<month?"target-when-next":"target-when-prev").click();
+  }
+  await expect(heading).toHaveAttribute("data-month",month);
   const cell=popover.locator('[data-day="'+day+'"]');
-  for(let i=0;i<6&&(await cell.count())===0;i++)await popover.getByTestId("target-when-next").click();
   await expect(cell).toBeVisible();
+  return cell;
+}
+export async function clickWhenDay(popover:Locator,day:string){
+  const cell=await revealWhenDay(popover,day);
+  await expect(cell).toBeEnabled();
   await cell.click();
+}
+/** Independent month witness for the changed D2 calendar acceptance. */
+export function monthGrid(day:string){
+  const first=day.slice(0,7)+"-01";
+  const end=new Date(Date.parse(first+"T12:00:00Z"));
+  end.setUTCMonth(end.getUTCMonth()+1,0);
+  const last=end.toISOString().slice(0,10);
+  const monday=mondayOf(first);
+  const count=Math.max(35,Math.ceil((daysBetween(monday,last)+1)/7)*7);
+  const next=new Date(Date.parse(first+"T12:00:00Z"));
+  next.setUTCMonth(next.getUTCMonth()+1);
+  const nextFirst=next.toISOString().slice(0,10);
+  return {monday,count,nextFirst};
 }
 /** Open the popover of a row and pick a day; `confirmOverdue` also confirms the after-deadline step. */
 export async function pickWhenDay(page:Page,scope:Locator,title:string,day:string,confirmOverdue:"auto"|boolean="auto"){

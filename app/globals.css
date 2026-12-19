@@ -2664,13 +2664,6 @@ textarea {
   font-size: 0.875rem;
 }
 
-.appShell nav button:nth-child(2) .navLabel > span { color: #3e92d4; }
-.appShell nav button:nth-child(3) .navLabel > span { color: var(--today-accent); }
-.appShell nav button:nth-child(4) .navLabel > span { color: #e95c70; }
-.appShell nav button:nth-child(5) .navLabel > span { color: #d54a86; }
-.appShell nav button:nth-child(6) .navLabel > span { color: #45a99d; }
-.appShell nav button:nth-child(7) .navLabel > span { color: #b9ad69; }
-.appShell nav button:nth-child(8) .navLabel > span { color: #55ae67; }
 
 .navCount {
   min-width: 20px;

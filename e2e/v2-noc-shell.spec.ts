@@ -17,13 +17,13 @@ const colors = { night: "#140A2A", light: "#FFFFFF" } as const;
 const manifests = { night: "/manifest.webmanifest", light: "/manifest-light.webmanifest" } as const;
 type Theme = keyof typeof colors;
 
-async function expectTheme(page: Page, theme: Theme) {
+async function expectTheme(page: Page, theme: Theme, preference: Theme | "auto" = theme) {
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", colors[theme]);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", manifests[theme]);
-  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(theme);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBe(preference);
 }
 
 async function openSettings(page: Page, width: number) {
@@ -74,6 +74,7 @@ for (const width of [390, 1280]) {
     expect(await appearance.locator("option").evaluateAll((options) =>
       options.map((option) => ({ value: (option as HTMLOptionElement).value, text: option.textContent })))).toEqual([
       { value: "night", text: "Noc" }, { value: "light", text: "Světlý" },
+      { value: "auto", text: "Podle systému" },
     ]);
     await expect(page.locator(".themeToggle")).toHaveCount(0);
     await appearance.selectOption("light");
@@ -102,6 +103,55 @@ for (const width of [390, 1280]) {
       expect({ ...night, theme_color: undefined, background_color: undefined })
         .toEqual({ ...light, theme_color: undefined, background_color: undefined });
     } finally { await restarted.close(); }
+  });
+}
+
+for (const width of [390, 1280]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test("explicit Match system follows live OS changes at " + width + "px from " + scheme, async ({page}) => {
+      await page.setViewportSize({width, height:844});
+      await page.emulateMedia({colorScheme:scheme});
+      await openSettings(page,width);
+      const appearance = page.getByLabel("Vzhled",{exact:true});
+      await appearance.selectOption("auto");
+      await expectTheme(page,scheme === "dark" ? "night" : "light","auto");
+      const next = scheme === "dark" ? "light" : "dark";
+      await page.emulateMedia({colorScheme:next});
+      await expectTheme(page,next === "dark" ? "night" : "light","auto");
+      await page.reload();
+      await expect(appearance).toHaveValue("auto");
+      await expectTheme(page,next === "dark" ? "night" : "light","auto");
+      await appearance.selectOption("light");
+      await page.emulateMedia({colorScheme:"dark"});
+      await expectTheme(page,"light");
+    });
+  }
+}
+
+for (const width of [390,1280]) {
+  test("forced colors preserve the selected scope shape at " + width + "px",async({page})=>{
+    await page.setViewportSize({width,height:844});
+    await page.emulateMedia({forcedColors:"active"});
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const scope=page.getByTestId("target-scope-switcher");
+    await expect(scope).toBeVisible();
+    for(const value of ["all","shared","personal"]){
+      const option=scope.locator('[data-scope-option="'+value+'"]');
+      await option.click();
+      await expect(option).toHaveAttribute("aria-checked","true");
+      const dots=await scope.locator(".targetScopeOption").evaluateAll(options=>options.map(option=>{
+        const dot=getComputedStyle(option.querySelector(".targetScopeDot")!);
+        return {checked:option.getAttribute("aria-checked")==="true", fill:dot.backgroundColor, stroke:dot.borderTopColor, adjust:dot.forcedColorAdjust};
+      }));
+      expect(dots.filter(dot=>dot.checked)).toHaveLength(1);
+      for(const dot of dots){
+        expect(dot.adjust).toBe("none");
+        if(dot.checked){
+          expect(dot.fill).toBe(dot.stroke);
+          expect(dot.fill).not.toBe("rgba(0, 0, 0, 0)");
+        }else expect(dot.fill).toBe("rgba(0, 0, 0, 0)");
+      }
+    }
   });
 }
 
@@ -200,7 +250,7 @@ for (const width of [390, 1280]) {
       const unavailable: string[]=[];
       const failures: Array<{subject:string;error:string}>=[];
       const scopeNotes=["Area groups have no visible heading in the embedded target plan.",
-        "Navigation controls without borders are identified by their visible labels; decorative icons/dividers are not functional outlines.",
+        "Navigation controls without borders are identified by their visible labels; navigation icons have separate 3:1 pixel witnesses, dividers are not functional outlines.",
         "Unavailable role/flag-specific controls and disabled controls are not simulated.",
         "Only the general Settings panel is part of this vertical slice; other route/state coverage remains governed by #527.",
         "Authorized offline data, unavailable completion states and actual Lumi suggestions remain #526–#528."];
@@ -315,11 +365,26 @@ for (const width of [390, 1280]) {
       await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
       await switcher.locator('[data-scope-option="personal"]').click();
       await expect(task).toBeVisible();
+      // Measure actual SVG strokes (or the glyph span for text icons). The SVG
+      // itself must be the locator, otherwise the text witness hides aria-hidden descendants.
+      const navIcons=async(subject:string,icons:Locator,active:boolean)=>{
+        const count=await icons.count();
+        expect(count,subject+" has visible icons").toBeGreaterThan(0);
+        const expected=theme==="night"?(active?"rgb(140, 123, 255)":"rgb(201, 191, 230)"):
+          (active?"rgb(15, 85, 199)":"rgb(95, 97, 104)");
+        for(let i=0;i<count;i++){
+          const span=icons.nth(i),svg=span.locator("svg");
+          await expect(span).toHaveCSS("color",expected);
+          await measure(subject+" icon "+(i+1),await svg.count()?svg:span,3);
+        }
+      };
       if (width === 390) {
         const nav=page.locator(".mobileNav");
         await expect(nav).toBeVisible();
         await measure("mobile current navigation label",nav.locator('button[aria-current="page"] > span:last-child'),4.5);
         await measure("mobile other navigation labels",nav.locator('button:not([aria-current="page"]) > span:last-child'),4.5);
+        await navIcons("mobile active navigation icon",nav.locator("button.active .mobileNavIcon"),true);
+        await navIcons("mobile inactive navigation icon",nav.locator("button:not(.active) .mobileNavIcon"),false);
         await page.locator('[aria-controls="mobile-more-dialog"]').click();
         await expect(page.locator(".mobileMore")).toBeVisible();
         if (theme === "night") await expect(page.locator(".mobileMore")).toHaveCSS("background-color", "rgb(36, 18, 74)");
@@ -327,6 +392,7 @@ for (const width of [390, 1280]) {
         await measure("More title",more.locator("h2"),4.5);
         await measure("More section labels",more.locator("h3:visible"),4.5);
         await measure("More navigation labels",more.locator(".mobileMoreItem > span:nth-child(2):visible"),4.5);
+        await navIcons("More inactive navigation icon",more.locator('.mobileMoreItem:not([aria-current="page"]) .mobileMoreItemIcon'),false);
         await measure("More close glyph",more.locator(".mobileMoreClose > span"),3);
         await page.locator(".mobileMoreClose").click();
       } else {
@@ -337,6 +403,9 @@ for (const width of [390, 1280]) {
         await measure("sidebar workspace label",sidebar.locator(".workspaceButton b:visible"),4.5,"text",false);
         await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
         await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
+        await navIcons("sidebar active navigation icon",sidebar.locator("nav button.active .navLabel > span"),true);
+        await navIcons("sidebar inactive navigation icon",sidebar.locator("nav button:not(.active) .navLabel > span"),false);
+        await navIcons("sidebar system navigation icon",sidebar.locator(".sidebarActions button[data-nav-system]:not(.active) .sidebarSystemIcon"),false);
         await measure("sidebar system navigation",sidebar.locator(".sidebarActions button[data-nav-system]:visible"),4.5);
         // Use the real target index, not the legacy sidebar title class.
         // Search-open fixtures survive preceding acceptance scenarios; a
@@ -419,9 +488,11 @@ for (const width of [390, 1280]) {
         await page.locator('.mobileNav [data-nav-tab="More"]').click();
         const current=page.locator('.mobileMore [data-nav-view="Settings"][aria-current="page"] > span:nth-child(2)');
         await measure("More selected Settings label",current,4.5);
+        await navIcons("More selected Settings icon",page.locator('.mobileMore [data-nav-view="Settings"][aria-current="page"] .mobileMoreItemIcon'),true);
         await page.locator(".mobileMoreClose").click();
       } else {
         await measure("sidebar selected Settings label",page.locator('.sidebarActions [data-nav-system="Settings"].active'),4.5);
+        await navIcons("sidebar selected Settings icon",page.locator('.sidebarActions [data-nav-system="Settings"].active .sidebarSystemIcon'),true);
       }
       await persistV2Evidence(testInfo,"rendered-contrast", {body: JSON.stringify(witnesses, null, 2), contentType: "application/json"});
       await persistCoverage(true);
@@ -444,6 +515,91 @@ for (const width of [390, 1280]) {
   }
 }
 
+
+// Exercise every active icon on the real destination, rather than copying an
+// active CSS class onto a representative icon. Inactive peers are individually
+// measured in the full-shell test above. The same 3:1 pixel gate applies here.
+for (const width of [390,1280]) {
+  for (const theme of ["night","light"] as const) {
+    test("each active navigation destination has pixel contrast at "+width+"px in "+theme,async({page,baseURL},testInfo)=>{
+      test.setTimeout(300_000);
+      if(!baseURL)throw Error("isolated base URL required");
+      await page.setViewportSize({width,height:844});
+      await page.addInitScript(({mode,origin})=>{
+        if(location.origin===origin)localStorage.setItem("ai-executive-theme",mode);
+      },{mode:theme,origin:new URL(baseURL).origin});
+      await page.goto("/?view=MyPlanPreview&scope=personal");
+      await expect(page.getByTestId("target-my-plan")).toBeVisible();
+      await expectTheme(page,theme);
+      const witnesses:Array<{subject:string;witness:Awaited<ReturnType<typeof renderedContrast>>}>=[];
+      const activeColor=theme==="night"?"rgb(140, 123, 255)":"rgb(15, 85, 199)";
+      const check=async(subject:string,span:Locator)=>{
+        await test.step(subject,async()=>{
+          await expect(span).toBeVisible();
+          await expect(span).toHaveCSS("color",activeColor);
+          const svg=span.locator("svg");
+          const witness=await renderedContrast(page,await svg.count()?svg:span,3,"text",testInfo,subject);
+          witnesses.push({subject,witness});
+          expect.soft(witness.minimum,subject+" contrast").toBeGreaterThanOrEqual(3);
+        });
+      };
+      const keys=async(items:Locator,attribute:string)=>{
+        const ids=await items.evaluateAll((elements,attr)=>elements.map(el=>el.getAttribute(attr)),attribute);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(ids.every(id=>id!==null&&id.length>0)).toBe(true);
+        expect(new Set(ids).size).toBe(ids.length);
+        return ids as string[];
+      };
+      try {
+        if(width===390){
+          const nav=page.locator(".mobileNav");
+          const tabs=await keys(nav.locator('button[data-nav-tab]:not([data-nav-tab="More"])'),"data-nav-tab");
+          for(const tab of tabs){
+            const item=nav.locator('button[data-nav-tab='+JSON.stringify(tab)+']');
+            await item.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("mobile active "+tab,item.locator(".mobileNavIcon"));
+          }
+          const more=nav.locator('button[data-nav-tab="More"]');
+          await more.click();
+          const dialog=page.locator(".mobileMore");
+          await expect(dialog).toBeVisible();
+          const destinations=await keys(dialog.locator("button.mobileMoreItem[data-nav-view]"),"data-nav-view");
+          for(const destination of destinations){
+            const item=dialog.locator('button.mobileMoreItem[data-nav-view='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(dialog).toHaveCount(0);
+            await expect(more).toHaveAttribute("aria-current","page");
+            await check("mobile active More on "+destination,more.locator(".mobileNavIcon"));
+            await more.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("More active "+destination,item.locator(".mobileMoreItemIcon"));
+          }
+          await dialog.locator(".mobileMoreClose").click();
+        }else{
+          const sidebar=page.locator(".appShell > aside");
+          const destinations=await keys(sidebar.locator("nav button[data-nav-view]"),"data-nav-view");
+          for(const destination of destinations){
+            const item=sidebar.locator('nav button[data-nav-view='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(item).toHaveAttribute("aria-current","page");
+            await check("sidebar active "+destination,item.locator(".navLabel > span"));
+          }
+          const system=await keys(sidebar.locator(".sidebarActions button[data-nav-system]"),"data-nav-system");
+          for(const destination of system){
+            const item=sidebar.locator('.sidebarActions button[data-nav-system='+JSON.stringify(destination)+']');
+            await item.click();
+            await expect(item).toHaveClass(/\bactive\b/);
+            await check("sidebar system active "+destination,item.locator(".sidebarSystemIcon"));
+          }
+        }
+      }finally{
+        await persistV2Evidence(testInfo,"active-navigation-contrast",{body:JSON.stringify(witnesses,null,2),contentType:"application/json"});
+      }
+      expect(witnesses.filter(({witness})=>witness.minimum<witness.required)).toEqual([]);
+    });
+  }
+}
 
 // The Chromium 1.56 offline setting can disable the page's authorization
 // request while the active service worker's own navigation fetch still
