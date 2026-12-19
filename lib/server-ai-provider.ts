@@ -71,7 +71,13 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
     const day = new Date(Date.UTC(y, m - 1, d + i));
     days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
   }
-  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští pátek) určuj jen podle tohoto kalendáře. Termín budoucí události nebo úkolu bez roku, který už letos byl, patří do příštího roku (${y + 1}), i když v kalendáři není. Datum s uvedeným rokem ponech.`;
+  // Explicit day ranges instead of "already passed this year": the model applied that rule to relative dates too.
+  // End of the next-year range: the day before today, computed in next year (leap years).
+  const prev = new Date(Date.UTC(y + 1, m - 1, d - 1));
+  const yearRule = m === 1 && d === 1
+    ? `je v roce ${y}`
+    : `od ${d}. ${m}. do 31. 12. je v roce ${y}, od 1. 1. do ${prev.getUTCDate()}. ${prev.getUTCMonth() + 1}. v roce ${y + 1}`;
+  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští úterý) najdi v tomto kalendáři a datum z něj zkopíruj i s rokem. Termín budoucí události nebo úkolu zadaný jen dnem a měsícem: ${yearRule}. Datum s uvedeným rokem ponech.`;
 }
 
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
