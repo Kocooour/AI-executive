@@ -64,6 +64,11 @@ const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
   timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
 }).format(now);
 function readLive(request:Request,identity:StagingHttpIdentity,store:Store,ownerUserId:string):Live|Response{
+  // Recheck owner-cookie expiry/configuration too, not just the DB subject.
+  const resolved=resolveStagingHttpIdentity(request);
+  if(!resolved||resolved.kind!==identity.kind||
+    (resolved.kind==="session"&&identity.kind==="session"&&resolved.tokenHash!==identity.tokenHash))
+    return answer(401,"Authentication required");
   const result=readTargetAssistantWitnessLive(store,identity.kind==="owner"
     ?{ownerUserId}:{tokenHash:identity.tokenHash});
   if(result.ok===false)return stagingIdentityRefusal(result.reason==="invalid"?result.code:"unavailable");
@@ -98,9 +103,9 @@ export async function GET(request:Request):Promise<Response>{
   const admitted=admitStagingIdentity(request,identity,store);if(admitted)return admitted;
   try{
     if(request.url.includes("?")||
-      (request.headers.has("origin")&&request.headers.get("origin")!==new URL(request.url).origin)||
       (request.headers.has("sec-fetch-site")&&request.headers.get("sec-fetch-site")!=="same-origin"))
       return answer(403,"Invalid request");
+    if(request.headers.has("origin"))requireTargetSameOrigin(request);
     const limited=enforceRateLimit(request,"target-staging-assistant-witness",120,3600000);
     if(limited)return answer(429,"Too many requests");
     const live=readLive(request,identity,store,ownerUserId);
@@ -112,7 +117,8 @@ export async function GET(request:Request):Promise<Response>{
       process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION!==expectedRestoreGeneration||
       process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID!==ownerUserId)return answer(503,"Staging unavailable");
     return new Response(null,{status:204,headers});
-  }catch{return answer(503,"Staging unavailable");}
+  }catch(error){return error instanceof HttpInputError?answer(error.status,"Invalid request"):
+    answer(503,"Staging unavailable");}
 }
 
 export async function POST(request:Request):Promise<Response>{

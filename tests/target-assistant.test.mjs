@@ -89,3 +89,18 @@ test("409 refusal discards previous transcript and generation mismatch on final 
   await chat.send("third");assert.deepEqual(chat.snapshot().messages,[]);
   assert.equal(refusalCode,"unauthorized");chat.dispose();
 });
+
+test("cancel during final cookie verification clears checking state and ignores late verification",async()=>{
+  let resolveProbe;
+  const chat=createTargetChat({generation,current:()=>true,onRefusal:()=>{},
+    fetch:async(_,init)=>init.method==="POST"?ok("private reply"):new Promise(resolve=>{resolveProbe=resolve;})});
+  const pending=chat.send("first");
+  for(let i=0;i<20&&!resolveProbe;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(chat.snapshot().checking,true);
+  chat.cancel();assert.equal(chat.snapshot().checking,false);
+  assert.equal(chat.snapshot().busy,false);
+  resolveProbe(new Response(null,{status:204}));await pending;
+  assert.equal(chat.snapshot().messages.length,1);
+  assert.equal(chat.snapshot().messages[0].role,"user");
+  chat.dispose();
+});

@@ -63,7 +63,7 @@ export function createTargetChat(options:{
   }
   function cancel(){
     if(!controller)return;
-    stop();emit({...state,busy:false,error:null});
+    stop();stopProbe();emit({...state,busy:false,checking:false,error:null});
   }
   async function revalidate(){
     if(disposed||state.suspended||!witness||probe||!options.current())return;
@@ -107,7 +107,7 @@ export function createTargetChat(options:{
       if(!live())return;
       if(!response.ok){
         if(body?.error==="private_model_unavailable"||body?.error==="model_unavailable")
-          finish(body.error);
+          clear(false,body.error);
         else clear(false,"request_failed");
         return;
       }
@@ -120,6 +120,8 @@ export function createTargetChat(options:{
       // next tick. Do not expose a reply until the browser's current cookie
       // is checked against the exact generation and snapshot that produced it.
       stopProbe();
+      // Hide any existing transcript while checking the current cookie.
+      emit({...state,checking:true});
       const verified=await request({method:"GET",headers:authHeaders(token),signal:own.signal});
       if(!live())return;
       if(verified.status!==204){await refusal(verified,live);return;}

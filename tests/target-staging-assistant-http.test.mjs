@@ -80,7 +80,7 @@ function fixture(){
     ["p-alice",stage.unassignedAreaId,null,"Alice secret",null,"2020-01-01"],
     ["p-bob1",null,"bob-project","Bob one",null,"2020-01-01"],
     ["p-carol","carol-private",null,"Carol own task",null,"2020-01-01"],
-    ["s-carol","family-area",null,"Assigned viewer Carol","carol","2020-01-01"],
+    // Viewers cannot be assigned tasks by the schema; their readable project and own private task are positive witnesses.
     ["p-bob2","bob-private",null,"Bob two",null,"2020-01-02"],
     ["p-bobplan","bob-private",null,"Bob planned",null,null],
     ["s-bob","family-area",null,"Assigned Bob","bob","2020-01-03"],
@@ -89,6 +89,7 @@ function fixture(){
     ["p-erin","erin-private",null,"Erin secret",null,"2020-01-01"],
     ["hidden","hidden-area",null,"Hidden","erin","2020-01-01"],
   ])insert.run(...row);
+  assert.throws(()=>insert.run("viewer-assignment","family-area",null,"Invalid viewer assignment","carol","2020-01-01"));
   db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES ('bob','p-bobplan','2020-01-05')").run();
   const store={stagingDirectory:stage.directory,expectedRestoreGeneration:stage.restoreGeneration};
   Object.assign(process.env,{
@@ -202,7 +203,8 @@ test("assistant fences generation, context replay and ACL changes without a new 
     assert.equal((await request(bob,history,undefined,{[contextHeader]:token})).status,200);
     assert.equal(calls,2);
     const originalGeneration=generation(bob);
-    f.db.prepare("DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'").run();
+    // The canonical schema requires unassignment before membership deletion.
+    f.db.exec("BEGIN; UPDATE tasks SET assignee_user_id=NULL WHERE assignee_user_id='bob'; DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'; COMMIT;");
     assert.equal(generation(bob),originalGeneration);
     assert.equal((await verify(bob,token)).status,409);
     const stale=await request(bob,history,undefined,{[contextHeader]:token});
@@ -218,14 +220,16 @@ test("assistant refuses model replies after an in-flight private epoch change or
   process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
   const answer=()=>Response.json({choices:[{finish_reason:"stop",message:{content:"NEVER RELEASE RACE CANARY"}}]});
   try{
-    for(const mutate of [
-      ()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='bob'").run(),
-      ()=>f.db.prepare("DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'").run(),
-      ()=>durable.revokeAllDurableTargetStagingSessionsForUser(f.store,"bob"),
+    for(const [mutate,status] of [
+      [()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='bob'").run(),409],
+      [()=>f.db.exec("BEGIN; UPDATE tasks SET assignee_user_id=NULL WHERE assignee_user_id='bob'; DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'; COMMIT;"),409],
+      [()=>{assert.equal(durable.revokeAllDurableTargetStagingSessionsForUser(f.store,"bob").ok,true);},401],
     ]){
-      globalThis.fetch=async()=>{mutate();return answer();};
+      let called=0;
+      globalThis.fetch=async()=>{called++;mutate();return answer();};
       const response=await request(bob);
-      assert.ok([409,401].includes(response.status),String(response.status));
+      assert.equal(called,1);
+      assert.equal(response.status,status);
       assert.doesNotMatch(await response.text(),/NEVER RELEASE RACE CANARY/);
     }
   }finally{globalThis.fetch=originalFetch;}
