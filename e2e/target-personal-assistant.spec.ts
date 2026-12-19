@@ -25,18 +25,22 @@ function seed(){
     const area=db.prepare("SELECT id FROM areas WHERE owner_user_id=? AND system_key='unassigned'")
       .get(store.ownerUserId) as {id:string};
     const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-    // The real schema rejects replacement attempts even with OR IGNORE.
-    // Use one transaction and skip INSERT altogether for existing fixture rows.
+    // Each acceptance case is a separate Playwright invocation with a fresh
+    // isolated store (run-target-personal-assistant.sh). Identity/Area deletion
+    // is forbidden by the real schema; teardown discards the entire store.
+    // Fail rather than silently accepting a leftover fixture.
     db.exec("BEGIN IMMEDIATE");
     try{
-      db.prepare("INSERT INTO identities(id) SELECT 'e2e-chat-other' WHERE NOT EXISTS(SELECT 1 FROM identities WHERE id='e2e-chat-other')").run();
-      db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) SELECT 'ws-chat-other','personal','e2e-chat-other' WHERE NOT EXISTS(SELECT 1 FROM workspaces WHERE id='ws-chat-other')").run();
-      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) SELECT 'area-chat-other','Other private','private','ws-chat-other','e2e-chat-other','unassigned' WHERE NOT EXISTS(SELECT 1 FROM areas WHERE id='area-chat-other')").run();
-      db.prepare("INSERT INTO projects(id,area_id,title) SELECT 'project-chat-other','area-chat-other',? WHERE NOT EXISTS(SELECT 1 FROM projects WHERE id='project-chat-other')").run(foreignProject);
-      db.prepare("INSERT INTO tasks(id,project_id,title,due_on) SELECT 'task-chat-other','project-chat-other',?,? WHERE NOT EXISTS(SELECT 1 FROM tasks WHERE id='task-chat-other')").run(foreign,today);
-      db.prepare("INSERT INTO tasks(id,area_id,title,due_on) SELECT '0-chat-owner',?,?,? WHERE NOT EXISTS(SELECT 1 FROM tasks WHERE id='0-chat-owner')").run(area.id,own,today);
-      // The four scenarios share one isolated store, possibly across midnight.
-      db.prepare("UPDATE tasks SET due_on=? WHERE id IN ('0-chat-owner','task-chat-other') AND due_on IS NOT ?").run(today,today);
+      expect(db.prepare("SELECT id FROM identities WHERE id='e2e-chat-other'").get(),
+        "assistant case must start with a fresh identity").toBeUndefined();
+      expect(db.prepare("SELECT id FROM tasks WHERE id IN ('0-chat-owner','task-chat-other')").get(),
+        "assistant case must start without previous canaries").toBeUndefined();
+      db.prepare("INSERT INTO identities(id) VALUES ('e2e-chat-other')").run();
+      db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES ('ws-chat-other','personal','e2e-chat-other')").run();
+      db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) VALUES ('area-chat-other','Other private','private','ws-chat-other','e2e-chat-other','unassigned')").run();
+      db.prepare("INSERT INTO projects(id,area_id,title) VALUES ('project-chat-other','area-chat-other',?)").run(foreignProject);
+      db.prepare("INSERT INTO tasks(id,project_id,title,due_on) VALUES ('task-chat-other','project-chat-other',?,?)").run(foreign,today);
+      db.prepare("INSERT INTO tasks(id,area_id,title,due_on) VALUES ('0-chat-owner',?,?,?)").run(area.id,own,today);
       // No false positive if an existing fixture has the wrong ownership or title.
       const ownerTask=db.prepare("SELECT t.title,t.due_on,a.owner_user_id AS owner FROM tasks t JOIN areas a ON a.id=t.area_id WHERE t.id='0-chat-owner' AND a.kind='private'").get();
       expect(ownerTask).toEqual({title:own,due_on:today,owner:store.ownerUserId});
@@ -47,7 +51,10 @@ function seed(){
   }finally{db.close();}
 }
 async function open(page:Page){
-  await page.locator(".topbar .aiButton").click();
+  const button=page.locator(".topbar .aiButton");
+  await expect(button,"assistant entry must be visible").toBeVisible({timeout:15000});
+  await expect(button,"assistant entry must be enabled").toBeEnabled({timeout:15000});
+  await button.click({timeout:15000});
   const panel=page.getByTestId("target-assistant");
   await expect(panel).toBeVisible();
   await expect(panel.locator("input")).toBeEnabled({timeout:30000});
@@ -88,7 +95,10 @@ for(const width of [390,1280])for(const theme of ["night","light"] as const){
       await expect(page.locator("html")).toHaveAttribute("data-theme",theme);
       const panel=await open(page);
       const response=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/target-staging/assistant"&&r.request().method()==="POST");
-      await panel.getByRole("button",{name:"Dnešní přehled"}).click();
+      const brief=panel.getByRole("button",{name:"Dnešní přehled"});
+      await expect(brief,"brief action must be visible").toBeVisible({timeout:15000});
+      await expect(brief,"brief action must be enabled").toBeEnabled({timeout:15000});
+      await brief.click({timeout:15000});
       const answered=await response;
       expect(answered.request().postDataJSON()).toEqual({messages:[{role:"user",content:"Co mám dnes?"}]});
       if(mode==="local"){
@@ -105,18 +115,25 @@ for(const width of [390,1280])for(const theme of ["night","light"] as const){
         await expect(panel).not.toContainText(foreign);
         await expect(panel.locator(".aiProposal,.aiUndo")).toHaveCount(0);
         await page.screenshot({path:testInfo.outputPath("assistant-"+theme+"-"+width+".png"),animations:"disabled",scale:"css"});
-        await panel.getByRole("button",{name:"Zavřít"}).click();
+        await panel.getByRole("button",{name:"Zavřít"}).click({timeout:15000});
+        await expect(panel).not.toBeVisible();
         // Keep the same page (no navigation/reload), use the actual logout UI.
         await openSettings(page);
-        await settingsSections(page).filter({hasText:"Přístup"}).click();
+        const access=settingsSections(page).filter({hasText:"Přístup"});
+        await expect(access,"Settings → Přístup must be visible").toBeVisible({timeout:15000});
+        await access.click({timeout:15000});
+        await expect(access).toHaveAttribute("aria-current","page");
+        const signOut=page.getByRole("button",{name:"Odhlásit se",exact:true});
+        await expect(signOut,"logout is in the active Access section, not the assistant panel").toBeVisible({timeout:15000});
+        await expect(signOut).toBeEnabled({timeout:15000});
         const logout=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/auth/logout"&&r.request().method()==="POST");
-        await page.getByRole("button",{name:"Odhlásit se",exact:true}).click();
+        await signOut.click({timeout:15000});
         expect((await logout).status()).toBe(200);
         await expect(page.locator('.authCard input[type="password"]')).toBeVisible({timeout:30000});
         await expect(page.locator(".assistantPanel")).toHaveCount(0);
         await expect(page.locator("body")).not.toContainText(reply);
         await signIn(page);
-        // Verify the fresh cookie before reusing it for the next serial test.
+        // Verify the newly issued session; the next case uses its own store.
         expect(await page.evaluate(()=>fetch("/api/store",{cache:"no-store"}).then(r=>r.status))).toBe(200);
         await persistOwnerSession(page.context());
         const reopened=await open(page);
