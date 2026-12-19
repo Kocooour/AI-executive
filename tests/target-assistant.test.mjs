@@ -100,7 +100,6 @@ test("cancel during final cookie verification clears checking state and ignores 
   chat.cancel();assert.equal(chat.snapshot().checking,false);
   assert.equal(chat.snapshot().busy,false);
   resolveProbe(new Response(null,{status:204}));await pending;
-  assert.equal(chat.snapshot().messages.length,1);
-  assert.equal(chat.snapshot().messages[0].role,"user");
+  assert.deepEqual(chat.snapshot().messages,[]);
   chat.dispose();
 });

@@ -12,11 +12,10 @@ import {
   readStagingMyPlanTwoDayInChild,readStagingMyPlanDayInChild,
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
 } from "../../../../lib/target-staging-read-process";
-import {buildTargetAssistantContext} from "../../../../lib/target-assistant-context";
+import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import {targetAuthGeneration} from "../../../../lib/target-staging-session-generation";
-import type {HomeSummaryAreaEpoch} from "../../../../lib/target-my-plan-home-summary";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -57,9 +56,6 @@ type Store={stagingDirectory:string;expectedRestoreGeneration:string};
 const witnessShape=/^[A-Za-z0-9_-]{43}$/;
 const generationHeader="x-lumi-assistant-generation";
 const contextHeader="x-lumi-assistant-context";
-const areaKey=(areas:readonly HomeSummaryAreaEpoch[])=>JSON.stringify(areas.map(a=>[
-  a.areaId,a.areaKind,a.access,a.policyRevision,a.contentRevision,a.projectContentRevision,
-]));
 const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
   timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
 }).format(now);
@@ -82,7 +78,7 @@ function contextWitness(request:Request,store:Store,live:Live,date:string):strin
   return createHmac("sha256",process.env.AI_EXECUTIVE_SESSION_SECRET||"")
     .update(JSON.stringify(["lumi:assistant-context:v1",request.headers.get(generationHeader),
       store.expectedRestoreGeneration,date,live.actorUserId,live.authEpoch,
-      areaKey(live.myPlanAreas),areaKey(live.globalAreas),
+      assistantAreaKey(live.myPlanAreas),assistantAreaKey(live.globalAreas),
       live.privateEpoch,live.attentionEpoch,live.notificationEpoch])).digest("base64url");
 }
 
@@ -180,18 +176,13 @@ export async function POST(request:Request):Promise<Response>{
     // Each child supplies its full actor/Area/epoch witness. Compare ALL of
     // them against one pinned live snapshot, not four separate transactions.
     // The initial witness also fences the entire read phase against changes.
-    const planPages=[slice.today,slice.tomorrow,slice.undated,upcoming,attention];
+    const planPages=[slice.today,slice.tomorrow,slice.undated,upcoming];
     function release():Response|null{
       if(!unchanged())return answer(503,"Staging unavailable");
       const current=readLive(request,identity,store,ownerUserId);
       if(current instanceof Response)return current;
       if(contextWitness(request,store,current,localDate(new Date()))!==witness||
-        planPages.some(page=>page.linearization.actorUserId!==current.actorUserId||
-          page.privateEpoch!==current.privateEpoch||areaKey(page.areaEpochs)!==areaKey(current.myPlanAreas))||
-        attention!.attentionEpoch!==current.attentionEpoch||
-        attention!.notificationEpoch!==current.notificationEpoch||
-        projects!.linearization.actorUserId!==current.actorUserId||
-        areaKey(projects!.areaEpochs)!==areaKey(current.globalAreas))
+        !assistantSnapshotMatches(current,planPages,attention!,projects!))
         return answer(409,"read_stale_reload");
       return null;
     }

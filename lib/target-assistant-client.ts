@@ -63,6 +63,7 @@ export function createTargetChat(options:{
   }
   function cancel(){
     if(!controller)return;
+    if(state.checking){clear(false);return;}
     stop();stopProbe();emit({...state,busy:false,checking:false,error:null});
   }
   async function revalidate(){

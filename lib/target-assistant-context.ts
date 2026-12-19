@@ -2,7 +2,31 @@
  * IDs are used solely for deduplication / joining and never serialized. */
 import type {MyPlanDayTask} from "./target-my-plan-day-task-read-model";
 import type {AttentionCandidate} from "./target-attention-read-model";
-import type {TargetGlobalProject} from "./target-global-project-read-model";
+import type {TargetGlobalProject,TargetGlobalProjectPage} from "./target-global-project-read-model";
+import type {TargetAssistantLiveWitness} from "./target-staging-durable-session";
+import type {HomeSummaryAreaEpoch} from "./target-my-plan-home-summary";
+import type {MyPlanDayTaskPage} from "./target-my-plan-day-task-read-model";
+import type {AttentionCandidatePage} from "./target-attention-read-model";
+
+type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
+type PlanWitness=Pick<MyPlanDayTaskPage,"linearization"|"areaEpochs"|"privateEpoch">;
+type AttentionWitness=Pick<AttentionCandidatePage,"linearization"|"areaEpochs"|"privateEpoch"|"attentionEpoch">&{notificationEpoch:number};
+type ProjectWitness=Pick<TargetGlobalProjectPage,"linearization"|"areaEpochs">;
+/** Canonical internal comparison; field order in the child JSON is irrelevant. */
+export const assistantAreaKey=(areas:readonly HomeSummaryAreaEpoch[])=>JSON.stringify(areas.map(a=>[
+  a.areaId,a.areaKind,a.access,a.policyRevision,a.contentRevision,a.projectContentRevision,
+]));
+/** Compare the complete set of independently authorized child witnesses to
+ * ONE authoritative live snapshot. No union of separately verified snapshots. */
+export function assistantSnapshotMatches(live:Live,plans:readonly PlanWitness[],
+  attention:AttentionWitness,projects:ProjectWitness):boolean{
+  return plans.length===4&&[...plans,attention].every(page=>
+    page.linearization.actorUserId===live.actorUserId&&page.privateEpoch===live.privateEpoch&&
+    assistantAreaKey(page.areaEpochs)===assistantAreaKey(live.myPlanAreas))&&
+    attention.attentionEpoch===live.attentionEpoch&&attention.notificationEpoch===live.notificationEpoch&&
+    projects.linearization.actorUserId===live.actorUserId&&
+    assistantAreaKey(projects.areaEpochs)===assistantAreaKey(live.globalAreas);
+}
 
 type Bucket = "today" | "tomorrow" | "upcoming" | "attention" | "undated";
 type Task = Pick<MyPlanDayTask,"taskId"|"title"|"projectId"|"areaKind"|"whenOn"|"dueOn">;

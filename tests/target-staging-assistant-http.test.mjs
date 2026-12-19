@@ -35,6 +35,9 @@ const {POST,GET}=await import("../app/api/target-staging/assistant/route.ts");
 const {resolveStagingHttpIdentity}=await import("../lib/target-staging-http-identity.ts");
 const {targetAuthGeneration}=await import("../lib/target-staging-session-generation.ts");
 const {getDatabase}=await import("../lib/server-store.ts");
+const {assistantSnapshotMatches}=await import("../lib/target-assistant-context.ts");
+const {readStagingMyPlanTwoDayInChild,readStagingMyPlanDayInChild,
+  readStagingAttentionInChild,readStagingGlobalProjectPageInChild}=await import("../lib/target-staging-read-process.ts");
 let serial=0;const fixtures=[];
 after(()=>{
   for(const fx of fixtures)fx.db.close();
@@ -248,4 +251,28 @@ test("assistant model failures and security audit are content-free",async()=>{
     assert.equal(JSON.parse(audit.details).code,"model_unavailable");
     assert.doesNotMatch(JSON.stringify({logs,audit}),/MODEL-ERROR-CANARY|QUESTION-CANARY|Bob one|Shared project canary/);
   }finally{globalThis.fetch=originalFetch;console.error=originalError;}
+});
+
+test("a mutation between real pinned child reads invalidates the combined assistant snapshot",async()=>{
+  const f=fixture(),bob=login(f,"bob"),identity=resolveStagingHttpIdentity(new Request(base,{headers:{cookie:bob}}));
+  const config={...f.store,ownerUserId:"alice",sessionTokenHash:identity.tokenHash};
+  const subject={tokenHash:identity.tokenHash};
+  const date="2026-12-18",next="2026-12-19",through="2027-01-01";
+  const old=await readStagingMyPlanTwoDayInChild(config,"all",date,next,60,{today:0,tomorrow:0,undated:0});
+  assert.ok(old);
+  const oldLive=durable.readTargetAssistantWitnessLive(f.store,subject);assert.equal(oldLive.ok,true);
+  f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='bob'").run();
+  const [upcoming,attention,projects]=await Promise.all([
+    readStagingMyPlanDayInChild(config,"all","upcoming",date,through,60,0),
+    readStagingAttentionInChild(config,"all","active",Date.parse(date+"T10:00:00Z"),5,0),
+    readStagingGlobalProjectPageInChild(config,"all",30,0),
+  ]);
+  assert.ok(upcoming&&attention&&projects);
+  const current=durable.readTargetAssistantWitnessLive(f.store,subject);
+  assert.equal(current.ok,true);assert.equal(current.privateEpoch,oldLive.privateEpoch+1);
+  assert.equal(assistantSnapshotMatches(current,[old.today,old.tomorrow,old.undated,upcoming],attention,projects),false);
+  assert.equal(assistantSnapshotMatches(oldLive,[old.today,old.tomorrow,old.undated,upcoming],attention,projects),false);
+  const fresh=await readStagingMyPlanTwoDayInChild(config,"all",date,next,60,{today:0,tomorrow:0,undated:0});
+  assert.ok(fresh);
+  assert.equal(assistantSnapshotMatches(current,[fresh.today,fresh.tomorrow,fresh.undated,upcoming],attention,projects),true);
 });
