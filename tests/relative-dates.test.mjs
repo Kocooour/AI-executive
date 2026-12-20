@@ -56,3 +56,20 @@ test("local system prompt resolves only the user's request, not context",()=>{
   assert.match(sys,/^Jsi Lumi, osobní asistent\. Odpovídej česky\. Dnes je sobota 2026-12-19\./);
   assert.doesNotMatch(localSystemPrompt("Ahoj?",SAT),/přepočtená/);
 });
+
+test("next-week weekday, explicit dates win, weeks in all forms (tester findings)",()=>{
+  const MON=new Date("2026-12-14T12:00:00Z");
+  assert.deepEqual(dates("příští týden v úterý",MON),["příští týden v úterý=2026-12-22"]);
+  assert.deepEqual(dates("za týden v úterý",MON),["za týden v úterý=2026-12-22"],"no contradicting 'za týden' entry");
+  assert.deepEqual(dates("příští týden ve středu",SAT),["příští týden ve středu=2026-12-23"]);
+  const SUN=new Date("2026-12-20T12:00:00Z");
+  assert.deepEqual(dates("ve čtvrtek 25. 12. v 10:00",SUN),[],"explicit date is left to the model");
+  assert.deepEqual(dates("v pátek, 1. 1.",SUN),[]);
+  assert.deepEqual(dates("za 1 týden, za jeden týden, za 5 týdnů"),["za 1 týden=2026-12-26","za jeden týden=2026-12-26","za 5 týdnů=2027-01-23"]);
+});
+
+test("whitespace inside a phrase is collapsed before it reaches the prompt",()=>{
+  const hint=relativeDatesHint("za"+"\n".repeat(20000)+"týden",SAT);
+  assert.ok(hint.length<200,`hint length ${hint.length}`);
+  assert.match(hint,/„za týden“ = sobota 2026-12-26/);
+});

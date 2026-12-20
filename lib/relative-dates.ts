@@ -28,6 +28,8 @@ const SMALL_NUMBERS: Record<string, number> = { jeden: 1, jednu: 1, dva: 2, dvě
 // Letters on either side mean the phrase is part of another word.
 const L = "(?<![\\p{L}\\p{N}])";
 const R = "(?![\\p{L}\\p{N}])";
+// Not followed by an explicit day-and-month date.
+const NO_DATE = "(?!\\s*,?\\s*\\d{1,2}\\s*\\.)";
 
 type Rule = { re: RegExp; offset: (m: RegExpExecArray, todayDow: number) => number | null };
 
@@ -39,16 +41,28 @@ const RULES: Rule[] = [
   { re: new RegExp(`${L}předevčírem${R}`, "giu"), offset: () => -2 },
   { re: new RegExp(`${L}za\\s+týden${R}`, "giu"), offset: () => 7 },
   {
-    re: new RegExp(`${L}za\\s+(\\d{1,3}|dva|dvě|tři|čtyři|pět)\\s+týdny${R}`, "giu"),
+    re: new RegExp(`${L}za\\s+(\\d{1,3}|jeden|dva|dvě|tři|čtyři|pět)\\s+(?:týden|týdny|týdnů)${R}`, "giu"),
     offset: (m) => 7 * count(m[1]),
   },
   {
     re: new RegExp(`${L}za\\s+(\\d{1,3}|jeden|dva|dvě|tři|čtyři|pět)\\s+(?:den|dny|dní|dnů)${R}`, "giu"),
     offset: (m) => count(m[1]),
   },
-  // "příští úterý", "v úterý", "ve středu": the nearest such day after today (1–7 days ahead).
+  // "příští týden v úterý", "za týden ve středu": that day in next calendar week (Monday–Sunday).
   {
-    re: new RegExp(`${L}(?:příští|přístí|v|ve)\\s+(${WEEKDAY})${R}`, "giu"),
+    re: new RegExp(`${L}(?:příští|za)\\s+týden\\s+(?:v|ve)\\s+(${WEEKDAY})${NO_DATE}${R}`, "giu"),
+    offset: (m, todayDow) => {
+      const dow = weekdayOf(m[1]);
+      if (dow === null) return null;
+      const toNextMonday = ((8 - todayDow) % 7) || 7;
+      return toNextMonday + ((dow + 6) % 7);
+    },
+  },
+  // "příští úterý", "v úterý", "ve středu": the nearest such day after today (1–7 days ahead).
+  // Same reading as the accepted eval (T7a/T7c): on Thursday, "příští úterý" is 5 days ahead.
+  // A weekday followed by an explicit date ("ve čtvrtek 25. 12.") is left to that date.
+  {
+    re: new RegExp(`${L}(?:příští|přístí|v|ve)\\s+(${WEEKDAY})${NO_DATE}${R}`, "giu"),
     offset: (m, todayDow) => {
       const dow = weekdayOf(m[1]);
       if (dow === null) return null;
@@ -88,7 +102,8 @@ export function resolveRelativeDates(text: string, now: Date = new Date(), timeZ
       found.push({
         start: match.index,
         end: match.index + match[0].length,
-        item: { phrase: match[0], date: day.toISOString().slice(0, 10), weekday: CZ_WEEKDAYS[day.getUTCDay()] },
+        // Collapse whitespace: the phrase is echoed into the system prompt.
+        item: { phrase: match[0].replace(/\s+/g, " "), date: day.toISOString().slice(0, 10), weekday: CZ_WEEKDAYS[day.getUTCDay()] },
       });
     }
   }
