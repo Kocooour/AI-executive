@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
+import {localSystemPrompt} from "../lib/server-ai-provider.ts";
+
+const SAT=new Date("2026-12-19T12:00:00Z"); // Saturday in Prague
+const dates=(text,now=SAT)=>resolveRelativeDates(text,now).map(r=>`${r.phrase}=${r.date}`);
+
+test("příští úterý on Saturday is the nearest Tuesday (issue #553)",()=>{
+  assert.deepEqual(dates("Jaké datum bude příští úterý?"),["příští úterý=2026-12-22"]);
+});
+
+test("every weekday from every day of the week is 1–7 days ahead",()=>{
+  const forms=[["pondělí",1],["úterý",2],["středu",3],["čtvrtek",4],["pátek",5],["sobotu",6],["neděli",0]];
+  for(let i=0;i<7;i++){
+    const now=new Date(Date.UTC(2026,11,14+i,12)); // Mon 14. 12. … Sun 20. 12.
+    const dow=now.getUTCDay();
+    for(const [form,target] of forms){
+      const [r]=resolveRelativeDates(`příští ${form}`,now);
+      const ahead=(Date.UTC(...r.date.split("-").map((v,k)=>k===1?v-1:+v))-Date.UTC(2026,11,14+i))/86400000;
+      assert.equal(ahead,((target-dow+6)%7)+1,`${form} from ${now.toISOString().slice(0,10)}`);
+    }
+  }
+});
+
+test("v/ve + weekday, dnes, zítra, pozítří, včera, za týden, za N dní",()=>{
+  assert.deepEqual(dates("V sobotu v 10 jdeme bruslit"),["V sobotu=2026-12-26"]);
+  assert.deepEqual(dates("ve středu ráno"),["ve středu=2026-12-23"]);
+  assert.deepEqual(dates("dnes, zítra a pozítří"),["dnes=2026-12-19","zítra=2026-12-20","pozítří=2026-12-21"]);
+  assert.deepEqual(dates("včera jsem byl u lékaře"),["včera=2026-12-18"]);
+  assert.deepEqual(dates("za týden a za 3 dny"),["za týden=2026-12-26","za 3 dny=2026-12-22"]);
+  assert.deepEqual(dates("za dva týdny"),["za dva týdny=2027-01-02"]);
+});
+
+test("year boundary and Prague date",()=>{
+  assert.deepEqual(dates("příští pátek",new Date("2026-12-30T12:00:00Z")),["příští pátek=2027-01-01"]);
+  // 23:30 UTC on 31 Dec is already 1 Jan in Prague
+  assert.deepEqual(dates("zítra",new Date("2026-12-31T23:30:00Z")),["zítra=2027-01-02"]);
+});
+
+test("no false matches inside words or absolute dates",()=>{
+  assert.deepEqual(dates("Dnešní nákup, středověk, sobotní trh, 2. ledna, 1. 3. 2027"),[]);
+  assert.deepEqual(dates("v pátku"),[],"locative is not handled, stays with the calendar");
+  assert.equal(relativeDatesHint("Kdy bude schůzka 1. 3. 2027?",SAT),"");
+});
+
+test("duplicates are reported once and the hint names weekday and date",()=>{
+  assert.equal(relativeDatesHint("zítra, opravdu zítra",SAT),"Relativní data z dotazu jsou už přepočtená: „zítra“ = neděle 2026-12-20. Použij přesně tato data, nepočítej je znovu.");
+});
+
+test("local system prompt resolves only the user's request, not context",()=>{
+  const prompt="Úkoly: Zítra koupit mléko (2026-12-01)\nUser request: Co mám příští úterý?";
+  const sys=localSystemPrompt(prompt,SAT);
+  assert.match(sys,/„příští úterý“ = úterý 2026-12-22/);
+  assert.doesNotMatch(sys,/„Zítra“/);
+  assert.match(sys,/^Jsi Lumi, osobní asistent\. Odpovídej česky\. Dnes je sobota 2026-12-19\./);
+  assert.doesNotMatch(localSystemPrompt("Ahoj?",SAT),/přepočtená/);
+});
