@@ -82,9 +82,10 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
-    # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole
-    # job took ~38 min, so 40 cancelled a slower runner before the log checks. Tests are unchanged.
-    timeout-minutes: 55
+    # #532 adds real 60 s ACL ticks; #549 adds eight fresh-store invocations.
+    # Run 50546963315 reached the 55-minute limit during F-1 on a slower runner.
+    # Allow all suites and final evidence checks to finish; no test timeout or assertion changes.
+    timeout-minutes: 75
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
