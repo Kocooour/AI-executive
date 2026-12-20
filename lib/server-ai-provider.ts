@@ -1,5 +1,6 @@
 import {parseInboxAIChoice,validInboxAIAllowedInput} from "./target-inbox-suggestions";
 import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions";
+import { CZ_WEEKDAYS, relativeDatesHint } from "./relative-dates";
 
 export interface ServerAIResult {
   message: string;
@@ -56,7 +57,6 @@ async function askOpenAI(prompt: string): Promise<ServerAIResult | null> {
   return { message, provider: "openai" };
 }
 
-const CZ_WEEKDAYS = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
 
 /** Deterministic 14-day calendar: local models miscount weekdays on their own. */
 export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Prague"): string {
@@ -71,7 +71,26 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
     const day = new Date(Date.UTC(y, m - 1, d + i));
     days.push(`${CZ_WEEKDAYS[day.getUTCDay()]} ${day.toISOString().slice(0, 10)}`);
   }
-  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Data počítej jen podle tohoto kalendáře.`;
+  // Explicit day ranges instead of "already passed this year": the model applied that rule to relative dates too.
+  // End of the next-year range: the day before today, computed in next year (leap years).
+  const prev = new Date(Date.UTC(y + 1, m - 1, d - 1));
+  const yearRule = m === 1 && d === 1
+    ? `je v roce ${y}`
+    : `od ${d}. ${m}. do 31. 12. je v roce ${y}, od 1. 1. do ${prev.getUTCDate()}. ${prev.getUTCMonth() + 1}. v roce ${y + 1}`;
+  return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští úterý) najdi v tomto kalendáři a datum z něj zkopíruj i s rokem. Termín budoucí události nebo úkolu zadaný jen dnem a měsícem: ${yearRule}. Datum s uvedeným rokem ponech.`;
+}
+
+/**
+ * System prompt for the local model. Relative dates in the user's request are resolved here,
+ * deterministically, because the model miscounts days in the calendar list (issue #553).
+ * Only the user's request is scanned, not task titles in the context.
+ */
+export function localSystemPrompt(prompt: string, now: Date = new Date()): string {
+  const marker = "User request:";
+  const at = prompt.lastIndexOf(marker);
+  const request = at >= 0 ? prompt.slice(at + marker.length) : prompt;
+  const resolved = relativeDatesHint(request, now);
+  return `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint(now)}${resolved ? ` ${resolved}` : ""}`;
 }
 
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
@@ -94,10 +113,11 @@ async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
       // "default_model" = the model the server was started with; never ask it to load another.
       model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
       messages: [
-        { role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}` },
+        { role: "system", content: localSystemPrompt(prompt) },
         { role: "user", content: prompt },
       ],
-      temperature: 0.2,
+      // Same generation profile as the accepted eval (ha-automation docs/79): greedy decoding.
+      temperature: 0,
       max_tokens: 1200,
       chat_template_kwargs: { enable_thinking: false },
     }),

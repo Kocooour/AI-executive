@@ -26,6 +26,18 @@ test("calendar hint lists 14 Czech weekdays from today in Prague",()=>{
   assert.equal(hint.split(";").length,14);
 });
 
+test("calendar hint gives explicit year ranges for day-and-month dates",()=>{
+  const hint=localCalendarHint(new Date("2026-12-17T12:00:00Z"));
+  assert.match(hint,/Dny v týdnu a relativní data .* najdi v tomto kalendáři a datum z něj zkopíruj i s rokem\./);
+  assert.doesNotMatch(hint,/Data počítej jen podle|už letos byl/);
+  assert.match(hint,/zadaný jen dnem a měsícem: od 17\. 12\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 16\. 12\. v roce 2027\. Datum s uvedeným rokem ponech\.$/);
+  assert.match(localCalendarHint(new Date("2026-03-01T12:00:00Z")),/od 1\. 3\. do 31\. 12\. je v roce 2026, od 1\. 1\. do 28\. 2\. v roce 2027\./,"previous day across month end");
+  assert.match(localCalendarHint(new Date("2027-03-01T12:00:00Z")),/od 1\. 3\. do 31\. 12\. je v roce 2027, od 1\. 1\. do 29\. 2\. v roce 2028\./,"next year is a leap year");
+  assert.match(localCalendarHint(new Date("2028-03-01T12:00:00Z")),/od 1\. 1\. do 28\. 2\. v roce 2029\./,"no 29 February in a common year");
+  assert.match(localCalendarHint(new Date("2028-02-29T12:00:00Z")),/od 29\. 2\. do 31\. 12\. je v roce 2028, od 1\. 1\. do 28\. 2\. v roce 2029\./,"today is 29 February");
+  assert.match(localCalendarHint(new Date("2026-12-31T23:30:00Z")),/^Dnes je pátek 2027-01-01\..*zadaný jen dnem a měsícem: je v roce 2027\. Datum/,"Prague date, 1 January has a single range");
+});
+
 test("AI_PROVIDER=local calls the local endpoint with default_model and strips think blocks",async()=>{
   await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1/",OPENAI_API_KEY:"must-not-be-used"},async()=>{
     const calls=[];
@@ -39,6 +51,7 @@ test("AI_PROVIDER=local calls the local endpoint with default_model and strips t
     assert.equal(body.messages[1].content,"Ahoj?");
     assert.match(body.messages[0].content,/Kalendář dalších dnů/);
     assert.deepEqual(body.chat_template_kwargs,{enable_thinking:false});
+    assert.equal(body.temperature,0,"same greedy profile as the accepted eval");
     assert.equal(calls[0].options.headers.authorization,undefined,"no cloud key leaks to the local server");
   });
 });
