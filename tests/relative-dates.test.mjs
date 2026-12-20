@@ -73,3 +73,14 @@ test("whitespace inside a phrase is collapsed before it reaches the prompt",()=>
   assert.ok(hint.length<200,`hint length ${hint.length}`);
   assert.match(hint,/„za týden“ = sobota 2026-12-26/);
 });
+
+test("review: explicit date after a next-week weekday, past-tense weekday",()=>{
+  const MON=new Date("2026-12-14T12:00:00Z");
+  assert.deepEqual(dates("za týden v úterý 22. 12.",MON),[],"no partial 'za týden' hint");
+  assert.deepEqual(dates("příští týden v úterý 22. 12.",MON),[]);
+  assert.deepEqual(dates("za týden",MON),["za týden=2026-12-21"]);
+  assert.deepEqual(dates("V úterý jsem byl u lékaře"),[]);
+  assert.deepEqual(dates("Ve středu byla porada. Zítra ji shrň."),["Zítra=2026-12-20"]);
+  assert.deepEqual(dates("V úterý jsme měli schůzku, příští úterý další"),["příští úterý=2026-12-22"],"příští stays future");
+  assert.deepEqual(dates("V úterý jdu k lékaři"),["V úterý=2026-12-22"]);
+});

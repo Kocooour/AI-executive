@@ -31,7 +31,17 @@ const R = "(?![\\p{L}\\p{N}])";
 // Not followed by an explicit day-and-month date.
 const NO_DATE = "(?!\\s*,?\\s*\\d{1,2}\\s*\\.)";
 
-type Rule = { re: RegExp; offset: (m: RegExpExecArray, todayDow: number) => number | null };
+type Rule = { re: RegExp; offset: (m: RegExpExecArray, todayDow: number, text: string) => number | null };
+
+// Past-tense markers: "V úterý jsem byl u lékaře" must not become next Tuesday.
+// "jsem" can also be present tense ("v úterý jsem v Praze"); skipping then only drops a hint.
+const PAST = new RegExp(`${L}(?:jsem|jsi|jsme|jste|byl[aoiy]?|minul\\p{L}*)${R}`, "iu");
+
+function sentenceAt(text: string, index: number): string {
+  const start = Math.max(text.lastIndexOf(".", index), text.lastIndexOf("!", index), text.lastIndexOf("?", index), text.lastIndexOf("\n", index)) + 1;
+  const ends = [".", "!", "?", "\n"].map((c) => text.indexOf(c, index)).filter((i) => i >= 0);
+  return text.slice(start, ends.length ? Math.min(...ends) : text.length);
+}
 
 const RULES: Rule[] = [
   { re: new RegExp(`${L}(?:dnes|dneska|dnešek|dnešní den)${R}`, "giu"), offset: () => 0 },
@@ -39,7 +49,8 @@ const RULES: Rule[] = [
   { re: new RegExp(`${L}pozítří${R}`, "giu"), offset: () => 2 },
   { re: new RegExp(`${L}včera${R}`, "giu"), offset: () => -1 },
   { re: new RegExp(`${L}předevčírem${R}`, "giu"), offset: () => -2 },
-  { re: new RegExp(`${L}za\\s+týden${R}`, "giu"), offset: () => 7 },
+  // Not when a weekday follows: "za týden v úterý" is handled (or deliberately skipped) as a whole.
+  { re: new RegExp(`${L}za\\s+týden${R}(?!\\s+(?:v|ve)\\s+(?:${WEEKDAY})${R})`, "giu"), offset: () => 7 },
   {
     re: new RegExp(`${L}za\\s+(\\d{1,3}|jeden|dva|dvě|tři|čtyři|pět)\\s+(?:týden|týdny|týdnů)${R}`, "giu"),
     offset: (m) => 7 * count(m[1]),
@@ -62,10 +73,12 @@ const RULES: Rule[] = [
   // Same reading as the accepted eval (T7a/T7c): on Thursday, "příští úterý" is 5 days ahead.
   // A weekday followed by an explicit date ("ve čtvrtek 25. 12.") is left to that date.
   {
-    re: new RegExp(`${L}(?:příští|přístí|v|ve)\\s+(${WEEKDAY})${NO_DATE}${R}`, "giu"),
-    offset: (m, todayDow) => {
-      const dow = weekdayOf(m[1]);
+    re: new RegExp(`${L}(příští|přístí|v|ve)\\s+(${WEEKDAY})${NO_DATE}${R}`, "giu"),
+    offset: (m, todayDow, text) => {
+      const dow = weekdayOf(m[2]);
       if (dow === null) return null;
+      // "v úterý" in a past-tense sentence is a past day: leave it to the model.
+      if (!/^př/i.test(m[1]) && PAST.test(sentenceAt(text, m.index))) return null;
       return ((dow - todayDow + 6) % 7) + 1;
     },
   },
@@ -96,7 +109,7 @@ export function resolveRelativeDates(text: string, now: Date = new Date(), timeZ
   for (const rule of RULES) {
     rule.re.lastIndex = 0;
     for (let match = rule.re.exec(text); match; match = rule.re.exec(text)) {
-      const offset = rule.offset(match, todayDow);
+      const offset = rule.offset(match, todayDow, text);
       if (offset === null || offset > 366) continue;
       const day = new Date(Date.UTC(y, m - 1, d + offset));
       found.push({
