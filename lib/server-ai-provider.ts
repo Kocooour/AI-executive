@@ -1,5 +1,6 @@
 import {parseInboxAIChoice,validInboxAIAllowedInput} from "./target-inbox-suggestions";
 import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions";
+import { CZ_WEEKDAYS, relativeDatesHint } from "./relative-dates";
 
 export interface ServerAIResult {
   message: string;
@@ -56,7 +57,6 @@ async function askOpenAI(prompt: string): Promise<ServerAIResult | null> {
   return { message, provider: "openai" };
 }
 
-const CZ_WEEKDAYS = ["neděle", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota"];
 
 /** Deterministic 14-day calendar: local models miscount weekdays on their own. */
 export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Prague"): string {
@@ -80,6 +80,19 @@ export function localCalendarHint(now: Date = new Date(), timeZone = "Europe/Pra
   return `Dnes je ${days[0]}. Kalendář dalších dnů: ${days.join("; ")}. Dny v týdnu a relativní data (dnes, zítra, příští úterý) najdi v tomto kalendáři a datum z něj zkopíruj i s rokem. Termín budoucí události nebo úkolu zadaný jen dnem a měsícem: ${yearRule}. Datum s uvedeným rokem ponech.`;
 }
 
+/**
+ * System prompt for the local model. Relative dates in the user's request are resolved here,
+ * deterministically, because the model miscounts days in the calendar list (issue #553).
+ * Only the user's request is scanned, not task titles in the context.
+ */
+export function localSystemPrompt(prompt: string, now: Date = new Date()): string {
+  const marker = "User request:";
+  const at = prompt.lastIndexOf(marker);
+  const request = at >= 0 ? prompt.slice(at + marker.length) : prompt;
+  const resolved = relativeDatesHint(request, now);
+  return `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint(now)}${resolved ? ` ${resolved}` : ""}`;
+}
+
 const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
 const THINK_TAG = /<\/?think>/;
 
@@ -100,7 +113,7 @@ async function askLocalModel(prompt: string): Promise<ServerAIResult | null> {
       // "default_model" = the model the server was started with; never ask it to load another.
       model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
       messages: [
-        { role: "system", content: `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint()}` },
+        { role: "system", content: localSystemPrompt(prompt) },
         { role: "user", content: prompt },
       ],
       // Same generation profile as the accepted eval (ha-automation docs/79): greedy decoding.
