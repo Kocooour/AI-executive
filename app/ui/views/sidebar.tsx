@@ -281,14 +281,14 @@ export function Sidebar({ app, navigation, targetPlan = false, onTargetCapture }
               aria-current={view === "Agents" ? "page" : undefined}
               onClick={(event) => navigateToView("Agents", event.currentTarget)}
             >
-              <span aria-hidden="true"><ViewIcon name="Agents" /></span> {tr("Agents")}
+              <span className="sidebarSystemIcon" aria-hidden="true"><ViewIcon name="Agents" /></span> {tr("Agents")}
             </button>
           )}
           <button data-nav-system="Settings"
             className={view === "Settings" ? "active" : ""}
             onClick={(event) => navigateToView("Settings", event.currentTarget)}
           >
-            ⚙ {tr("Settings")}
+            <span className="sidebarSystemIcon" aria-hidden="true"><ViewIcon name="Settings" /></span> {tr("Settings")}
           </button>
         </footer>
       </aside>

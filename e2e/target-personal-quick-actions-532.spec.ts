@@ -8,7 +8,7 @@ import {DatabaseSync} from "node:sqlite";
 import {realpathSync} from "node:fs";
 import path from "node:path";
 import {renderedContrast,persistV2Evidence} from "./v2-rendered-contrast";
-import {clickWhenDay,localDay,openWhen,removeWhen as removeWhenOf} from "./target-when-helpers";
+import {clickWhenDay,localDay,monthGrid,openWhen,revealWhenDay,removeWhen as removeWhenOf} from "./target-when-helpers";
 import {ensureSpecArea,closeSpecArea} from "./target-spec-isolation";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
@@ -261,8 +261,8 @@ for(const width of [390,1280]){
     await trigger.click();
     const pop=page.getByTestId("target-when-popover");
     await expect(pop).toBeVisible();
-    await expect(pop.locator(".targetWhenDay")).toHaveCount(35);
-    await expect(pop.locator('[data-day="'+deadline+'"]')).toHaveAttribute("aria-label",/Termín/);
+    await expect(pop.locator(".targetWhenDay")).toHaveCount(monthGrid(localDay(2)).count);
+    await expect(await revealWhenDay(pop,deadline)).toHaveAttribute("aria-label",/Termín/);
     // revalidation (window focus) keeps the open popover (state lives in the list container)
     await blurFocus(page);await page.waitForTimeout(1500);await blurFocus(page);
     await expect(pop).toBeVisible();
@@ -349,7 +349,7 @@ for(const width of [390,1280]){
     // When: the row's DTO has no When/deadline; they are read before the popover opens
     const pop=await openWhen(page,rowOf(detail,b),b);
     await expect(pop.locator('[data-day="'+localDay(1)+'"]')).toHaveAttribute("data-selected","true");
-    await expect(pop.locator('[data-day="'+deadline+'"]')).toHaveAttribute("aria-label",/Termín/);
+    await expect(await revealWhenDay(pop,deadline)).toHaveAttribute("aria-label",/Termín/);
     await clickWhenDay(pop,localDay(4));
     await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
     expect(net.count(WHEN)).toBe(0);

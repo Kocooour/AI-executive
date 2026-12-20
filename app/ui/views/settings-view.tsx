@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { type DurableContextItem, type Language, type ThemeMode } from "../types";
+import { type DurableContextItem, type Language, type ThemePreference } from "../types";
 import { views } from "../navigation";
 import type { LumiApp } from "../use-lumi-app";
 import { localizeServerError } from "../../../lib/server-errors";
@@ -165,10 +165,11 @@ export function SettingsView({ app }: { app: LumiApp }) {
                   <select
                     aria-label={tr("appearance")}
                     value={themeMode}
-                    onChange={(event) => saveTheme(event.target.value as ThemeMode)}
+                    onChange={(event) => saveTheme(event.target.value as ThemePreference)}
                   >
                     <option value="night">{tr("nightTheme")}</option>
                     <option value="light">{tr("lightTheme")}</option>
+                    <option value="auto">{tr("autoTheme")}</option>
                   </select>
                 </label>
                 <label>

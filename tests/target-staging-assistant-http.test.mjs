@@ -188,6 +188,40 @@ test("assistant local transport includes only current actor's authorized plan co
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("assistant resolves relative dates only from the latest validated user question",async()=>{
+  const f=fixture(),bob=login(f,"bob");
+  f.db.prepare("UPDATE projects SET title=? WHERE id=?").run("Zítra Shared project canary","family-project");
+  f.db.prepare("UPDATE projects SET title=? WHERE id=?").run("Pozítří Forbidden project canary","hidden-project");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const captured=[];
+  globalThis.fetch=async(_,init)=>{
+    captured.push(JSON.parse(init.body));
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Za týden stará odpověď"}}]});
+  };
+  const oldQuestion={role:"user",content:"Co mám za 3 dny?"};
+  const latest={role:"user",content:"Co mám příští úterý?"};
+  try{
+    const first=await request(bob,{messages:[oldQuestion]});
+    assert.equal(first.status,200);
+    const token=first.headers.get(contextHeader);assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+    const history=[oldQuestion,{role:"assistant",content:(await first.json()).message},latest];
+    const response=await request(bob,{messages:history},undefined,{[contextHeader]:token});
+    assert.equal(response.status,200);
+    assert.equal(captured.length,2);
+    assert.deepEqual(captured[1].messages.slice(1),history);
+    const [instructions,context]=captured[1].messages[0].content.split("\nBEGIN DATA JSON\n");
+    assert.ok(context);
+    const today=instructions.match(/Dnes je \S+ (\d{4}-\d{2}-\d{2})\./)?.[1];
+    assert.ok(today,"server Prague calendar date");
+    const day=new Date(today+"T12:00:00Z");
+    day.setUTCDate(day.getUTCDate()+((2-day.getUTCDay()+6)%7)+1);
+    assert.ok(instructions.includes("„příští úterý“ = úterý "+day.toISOString().slice(0,10)));
+    assert.doesNotMatch(instructions,/„(?:za 3 dny|za týden|zítra|pozítří)“\s*=/i);
+    assert.match(context,/Zítra Shared project canary/);
+    assert.doesNotMatch(captured[1].messages[0].content,/Forbidden project canary/);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
 test("assistant fences generation, context replay and ACL changes without a new model fetch",async()=>{
   const f=fixture(),bob=login(f,"bob"),carol=login(f,"carol");
   process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";

@@ -56,6 +56,21 @@ test("AI_PROVIDER=local calls the local endpoint with default_model and strips t
   });
 });
 
+test("legacy local dispatch keeps #554 deterministic user-request date hint",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
+    let sent;
+    globalThis.fetch=async(_,init)=>{sent=JSON.parse(init.body);return chat("Ahoj");};
+    const prompt="Úkoly: Pozítří koupit mléko\nUser request: Co mám dnes?";
+    assert.equal((await completeServerAI(prompt)).message,"Ahoj");
+    assert.equal(sent.messages[1].content,prompt);
+    const system=sent.messages[0].content;
+    const today=system.match(/Dnes je (\S+ \d{4}-\d{2}-\d{2})\./)?.[1];
+    assert.ok(today);
+    assert.ok(system.includes("„dnes“ = "+today));
+    assert.doesNotMatch(system,/„pozítří“\s*=/i);
+  });
+});
+
 test("AI_PROVIDER=local never falls back to OpenAI or Hermes",async()=>{
   await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1",OPENAI_API_KEY:"k",
     HERMES_AI_ENABLED:"true",HERMES_BRIDGE_TOKEN:"t"},async()=>{

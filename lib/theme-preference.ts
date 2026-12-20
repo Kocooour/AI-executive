@@ -1,5 +1,7 @@
 /** V2 Noc preference contract shared by the app and pre-render bootstrap. */
 export type ThemeMode = "night" | "light";
+export type ThemePreference = ThemeMode | "auto";
+export const SYSTEM_THEME_QUERY = "(prefers-color-scheme: dark)";
 export const THEME_STORAGE_KEY = "ai-executive-theme";
 export const DEFAULT_THEME: ThemeMode = "night";
 export const THEME_COLOR: Record<ThemeMode, string> = {
@@ -12,13 +14,13 @@ export const THEME_MANIFEST: Record<ThemeMode, string> = {
   light: "/manifest-light.webmanifest",
 };
 
-export function normalizeThemePreference(saved: string | null | undefined): ThemeMode {
-  return saved === "light" ? "light" : DEFAULT_THEME;
+export function normalizeThemePreference(saved: string | null | undefined): ThemePreference {
+  return saved === "light" || saved === "auto" ? saved : DEFAULT_THEME;
 }
 
 // Storage can be unavailable (including the localStorage getter itself), or
 // read-only. Keep an explicitly stored light choice even when writing fails.
-export function migrateThemePreference(getStorage: () => Pick<Storage, "getItem" | "setItem">): ThemeMode {
+export function migrateThemePreference(getStorage: () => Pick<Storage, "getItem" | "setItem">): ThemePreference {
   let storage: Pick<Storage, "getItem" | "setItem">;
   let saved: string | null;
   try {
@@ -46,11 +48,34 @@ function setThemeHead(doc: Document, selector: string, tag: "meta" | "link",
   for (const duplicate of Array.from(nodes).slice(1)) duplicate.remove();
 }
 
-export function applyThemePreference(theme: ThemeMode, doc: Document): void {
+function systemMedia(): MediaQueryList | null {
+  try { return window.matchMedia(SYSTEM_THEME_QUERY); } catch { return null; }
+}
+
+export function resolveThemePreference(preference: ThemePreference, systemDark?: boolean): ThemeMode {
+  if (preference !== "auto") return preference;
+  return (systemDark ?? systemMedia()?.matches ?? true) ? "night" : "light";
+}
+
+export function applyThemePreference(preference: ThemePreference, doc: Document, systemDark?: boolean): void {
+  const theme = resolveThemePreference(preference, systemDark);
   doc.documentElement.dataset.theme = theme;
   doc.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
   setThemeHead(doc, 'meta[name="theme-color"]', "meta", "name", "theme-color", "content", THEME_COLOR[theme]);
   setThemeHead(doc, 'link[rel="manifest"]', "link", "rel", "manifest", "href", THEME_MANIFEST[theme]);
+}
+
+/** Apply immediately and follow OS changes only while the explicit auto preference is active. */
+export function observeThemePreference(preference: ThemePreference, doc: Document): () => void {
+  if (preference !== "auto") {
+    applyThemePreference(preference, doc);
+    return () => {};
+  }
+  const media = systemMedia();
+  const onChange = (event: MediaQueryListEvent) => applyThemePreference(preference, doc, event.matches);
+  media?.addEventListener("change", onChange);
+  applyThemePreference(preference, doc, media?.matches ?? true);
+  return () => media?.removeEventListener("change", onChange);
 }
 
 // Kept as standalone JS because this runs before React hydration. Only fixed
@@ -62,14 +87,19 @@ export const themeBootstrapScript = `
     const key = ${JSON.stringify(THEME_STORAGE_KEY)};
     const colors = ${JSON.stringify(THEME_COLOR)};
     const manifests = ${JSON.stringify(THEME_MANIFEST)};
-    let theme = ${JSON.stringify(DEFAULT_THEME)};
+    let preference = ${JSON.stringify(DEFAULT_THEME)};
     try {
       const saved = localStorage.getItem(key);
-      theme = saved === "light" ? "light" : ${JSON.stringify(DEFAULT_THEME)};
-      if (saved !== theme) {
-        try { localStorage.setItem(key, theme); } catch {}
+      preference = saved === "light" || saved === "auto" ? saved : ${JSON.stringify(DEFAULT_THEME)};
+      if (saved !== preference) {
+        try { localStorage.setItem(key, preference); } catch {}
       }
     } catch {}
+    let theme = preference;
+    if (preference === "auto") {
+      try { theme = window.matchMedia(${JSON.stringify(SYSTEM_THEME_QUERY)}).matches ? "night" : "light"; }
+      catch { theme = ${JSON.stringify(DEFAULT_THEME)}; }
+    }
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
     const setHead = (selector, tag, key, keyValue, attribute, value) => {

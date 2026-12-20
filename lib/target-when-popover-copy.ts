@@ -3,6 +3,7 @@ import type {DeferSuggestion} from "./target-defer-suggestion";
 
 export type WhenPopoverLanguage="cs"|"en";
 const MONTHS_CS=["ledna","února","března","dubna","května","června","července","srpna","září","října","listopadu","prosince"];
+const MONTH_NAMES_CS=["Leden","Únor","Březen","Duben","Květen","Červen","Červenec","Srpen","Září","Říjen","Listopad","Prosinec"];
 const WD_CS=["po","út","st","čt","pá","so","ne"];
 const WD_CS_LONG=["pondělí","úterý","středa","čtvrtek","pátek","sobota","neděle"];
 const WD_EN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
@@ -26,7 +27,7 @@ export function longDay(day:string,l:WhenPopoverLanguage):string{
 }
 export function monthLabel(day:string,l:WhenPopoverLanguage):string{
   const p=parts(day);
-  return l==="cs"?`${MONTHS_CS[p.m]} ${p.y}`:new Intl.DateTimeFormat("en-GB",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(day+"T12:00:00.000Z"));
+  return l==="cs"?`${MONTH_NAMES_CS[p.m]} ${p.y}`:new Intl.DateTimeFormat("en-GB",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(day+"T12:00:00.000Z"));
 }
 
 export type WhenCopy={
@@ -56,8 +57,8 @@ export type WhenCopy={
   scheduleAction:(title:string)=>string;
 };
 const cs:WhenCopy={
-  trigger:t=>"Naplánovat: "+t,dialog:t=>"Kdy: "+t,gridLabel:"Dny, 5 týdnů od aktuálního týdne",
-  next:"Dál o 5 týdnů",back:"Zpět o 5 týdnů",someday:"Někdy",somedayNow:"Někdy (nastaveno)",remove:"Odebrat Kdy",close:"Zavřít",
+  trigger:t=>"Naplánovat: "+t,dialog:t=>"Kdy: "+t,gridLabel:"Dny měsíce",
+  next:"Další měsíc",back:"Předchozí měsíc",someday:"Někdy",somedayNow:"Někdy (nastaveno)",remove:"Odebrat Kdy",close:"Zavřít",
   today:"dnes",tomorrow:"zítra",current:"nyní naplánováno",due:"termín",afterDue:"po termínu",
   markToday:"Dnes",markTomorrow:"Zítra",markCurrent:"Naplánováno",markDue:"Termín",markAfterDue:"Po termínu",markLumi:"Návrh Lumi",
   lumi:"✦ Nejbližší vhodný termín",lumiLoading:"Lumi hledá vhodný den…",lumiNone:"Lumi teď žádný vhodný den nenašla.",lumiApply:"Použít",
@@ -88,8 +89,8 @@ const cs:WhenCopy={
   scheduleAction:t=>"Naplánovat: "+t,
 };
 const en:WhenCopy={
-  trigger:t=>"Schedule: "+t,dialog:t=>"When: "+t,gridLabel:"Days, 5 weeks from the current week",
-  next:"Next 5 weeks",back:"Back 5 weeks",someday:"Someday",somedayNow:"Someday (selected)",remove:"Remove When",close:"Close",
+  trigger:t=>"Schedule: "+t,dialog:t=>"When: "+t,gridLabel:"Days of the month",
+  next:"Next month",back:"Previous month",someday:"Someday",somedayNow:"Someday (selected)",remove:"Remove When",close:"Close",
   today:"today",tomorrow:"tomorrow",current:"currently planned",due:"deadline",afterDue:"after the deadline",
   markToday:"Today",markTomorrow:"Tomorrow",markCurrent:"Planned",markDue:"Deadline",markAfterDue:"After deadline",markLumi:"Lumi suggestion",
   lumi:"✦ Nearest suitable day",lumiLoading:"Lumi is looking for a suitable day…",lumiNone:"Lumi found no suitable day right now.",lumiApply:"Use",
