@@ -553,6 +553,10 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
 }
 @media (max-width: 700px) {
   html[data-theme="night"] .appShell .mobileNav {
+    /* The capture FAB's large Night shadow must stay behind the navigation
+       surface, not darken the functional More icon at the right edge.
+       Keep both controls below the More dialog (17). */
+    z-index: 16;
     /* Keep the V2 nav tint, but composite it over the opaque app surface.
        Live backdrop blur must not dilute the functional navigation marks. */
     background: linear-gradient(var(--v2-nav-bar), var(--v2-nav-bar)), var(--app-bg);
@@ -579,6 +583,7 @@ html[data-theme="night"] .appShell > .appPane > .topbar::before {
     stroke-opacity: 1;
   }
   html[data-theme="night"] .appShell .mobileCaptureButton {
+    z-index: 15;
     width: 56px;
     height: 56px;
     background: var(--accent);
