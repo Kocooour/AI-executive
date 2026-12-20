@@ -54,3 +54,15 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
 .targetScopeList :is(button,input,select):focus-visible, .targetScopeGate button:focus-visible {
   outline: 3px solid var(--focus-ring); outline-offset: 2px;
 }
+
+/* #542 B: selection must remain visible when system colors replace scope tones. */
+@media (forced-colors: active) {
+  .targetScopeOption[aria-checked="true"] { border: 2px solid Highlight; }
+  .targetScopeOption[aria-checked="false"] { border-color: Canvas; }
+  .targetScopeOption .targetScopeDot {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: transparent;
+  }
+  .targetScopeOption[aria-checked="true"] .targetScopeDot { background: CanvasText; }
+}

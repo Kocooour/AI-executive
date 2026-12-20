@@ -1,5 +1,5 @@
 "use client";
-/** The When popover (#529): a 5-week day grid, Dál/Zpět by 5 weeks, Someday, Remove When and the
+/** The When popover (#529): a full calendar month with previous/next month controls, Someday, Remove When and the
  * explicit ✦ suggestion. Controlled and reusable; it never writes by itself: the owner performs the
  * authorized write for the chosen value. Keyboard: arrows move, Enter/Space choose, Esc closes and
  * returns focus to the trigger. Day state is conveyed by shape AND text, not by colour alone. */
@@ -7,7 +7,7 @@ import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from "rea
 import {createPortal} from "react-dom";
 import type {DeferSuggestion} from "../../lib/target-defer-suggestion";
 import {addDays} from "../../lib/target-defer-suggestion";
-import {moveWhenFocus,whenGridDays,validWhenDay,weekStart} from "../../lib/target-when-grid";
+import {initialWhenFocus,moveWhenFocus,whenGridDays,validWhenDay,whenMonthStart,whenMonthPage,whenPageFocus} from "../../lib/target-when-grid";
 import {longDay,monthLabel,shortDay,whenCopy,whenWeekdays,type WhenPopoverLanguage} from "../../lib/target-when-popover-copy";
 import "./target-when-popover.css";
 
@@ -31,17 +31,17 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
 }){
   const copy=whenCopy(language);
   const tomorrow=useMemo(()=>addDays(today,1),[today]);
-  const [page,setPage]=useState(0);
-  const [focusDay,setFocusDay]=useState(tomorrow);
+  const [page,setPage]=useState(()=>initialWhenFocus(today,whenOn).page);
+  const [focusDay,setFocusDay]=useState(()=>initialWhenFocus(today,whenOn).day);
   const [overdue,setOverdue]=useState<{day:string;fromLumi:boolean}|null>(null);
   const [place,setPlace]=useState<React.CSSProperties|undefined>(undefined);
   const root=useRef<HTMLDivElement|null>(null);
   const cancelRef=useRef<HTMLButtonElement|null>(null);
   const sheetDrag=useRef<{id:number;x:number;y:number;horizontal:boolean}|null>(null);
   const days=useMemo(()=>whenGridDays(today,page),[today,page]);
-  const firstWeek=weekStart(today);
+  const month=whenMonthStart(today,page);
   const dayRefs=useRef(new Map<string,HTMLButtonElement>());
-  const wantFocus=useRef(true);
+  const wantFocus=useRef<string|null>(focusDay);
   const valid=validWhenDay(today);
 
   const close=useCallback(()=>{
@@ -53,14 +53,17 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   // Reset on every open and focus the grid.
   useEffect(()=>{
     if(!open)return;
-    sheetDrag.current=null;setPage(0);setOverdue(null);wantFocus.current=true;
-    setFocusDay(whenOn&&whenOn>=today&&whenOn<addDays(firstWeek,35)?whenOn:tomorrow);
-  },[open,today,tomorrow,whenOn,firstWeek]);
+    const initial=initialWhenFocus(today,whenOn);
+    sheetDrag.current=null;setPage(initial.page);setOverdue(null);wantFocus.current=initial.day;
+    setFocusDay(initial.day);
+  },[open,today,whenOn]);
   useEffect(()=>{
-    if(!open||!wantFocus.current)return;
+    // The confirmation may unmount while day/page stay unchanged. Observe its
+    // dismissal as well, so the pending grid focus is restored after commit.
+    if(!open||overdue||wantFocus.current!==focusDay||focusDay.slice(0,7)!==month.slice(0,7))return;
     const el=dayRefs.current.get(focusDay);
-    if(el){wantFocus.current=false;el.focus({preventScroll:true});}
-  },[open,focusDay,page,days]);
+    if(el&&!el.disabled){wantFocus.current=null;el.focus({preventScroll:true});}
+  },[open,focusDay,page,days,month,busy,overdue]);
   useEffect(()=>{if(overdue)cancelRef.current?.focus();},[overdue]);
 
   // Desktop: anchor under the trigger. Phone: bottom sheet via CSS.
@@ -121,8 +124,13 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
     const move=moveWhenFocus(today,page,day,e.key);
     if(!move)return;
     e.preventDefault();
-    if(move.day<today&&move.day<firstWeek)return;
-    wantFocus.current=true;setFocusDay(move.day);setPage(move.page);
+    wantFocus.current=move.day;setFocusDay(move.day);setPage(move.page);
+  };
+  const changeMonth=(nextPage:number)=>{
+    const day=whenPageFocus(today,nextPage,focusDay);
+    // Previous becomes disabled on page zero; hand focus to its valid grid day.
+    wantFocus.current=nextPage===0?day:null;
+    setFocusDay(day);setPage(nextPage);
   };
   const lumi=suggestionState==="ready"&&suggestion?suggestion:null;
   const lumiDay=lumi?.day??null;
@@ -163,20 +171,20 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
       onPointerCancel={()=>{sheetDrag.current=null;}}
       onLostPointerCapture={()=>{sheetDrag.current=null;}}/>
     <div className="targetWhenHead">
-      <strong className="targetWhenMonth" aria-live="polite">{monthLabel(days[7]??days[0],language)}</strong>
-      <button type="button" className="targetWhenNav" disabled={page===0||busy} onClick={()=>{wantFocus.current=false;setPage(p=>Math.max(0,p-1));}}>{copy.back}</button>
-      <button type="button" className="targetWhenNav" disabled={busy} data-testid="target-when-next" onClick={()=>{wantFocus.current=false;setPage(p=>p+1);}}>{copy.next}</button>
+      <button type="button" className="targetWhenNav" disabled={page===0||busy} aria-label={copy.back} data-testid="target-when-prev" onClick={()=>changeMonth(Math.max(0,page-1))}>‹</button>
+      <strong className="targetWhenMonth" aria-live="polite" data-month={month.slice(0,7)}>{monthLabel(month,language)}</strong>
+      <button type="button" className="targetWhenNav" disabled={busy} aria-label={copy.next} data-testid="target-when-next" onClick={()=>changeMonth(page+1)}>›</button>
     </div>
     <div role="grid" aria-label={copy.gridLabel} className="targetWhenGrid" data-testid="target-when-grid">
       <div role="row" className="targetWhenWeekdays">{weekdays.map(w=><span role="columnheader" key={w}>{w}</span>)}</div>
       {rows.map((row,i)=><div role="row" key={row[0]} className="targetWhenRow">
         {row.map(day=>{
-          const marks=mark(day),past=day<today,after=dueOn!==null&&day>dueOn;
+          const marks=mark(day),past=day<today,otherMonth=day.slice(0,7)!==month.slice(0,7),after=dueOn!==null&&day>dueOn;
           const label=longDay(day,language)+(marks.length?" – "+marks.map(m=>m.text).join(", "):"");
           return <div role="gridcell" key={day}><button type="button" ref={el=>{if(el)dayRefs.current.set(day,el);else dayRefs.current.delete(day);}}
-            className="targetWhenDay" data-day={day} data-past={past?"true":undefined} data-after-due={after?"true":undefined}
+            className="targetWhenDay" data-day={day} data-past={past?"true":undefined} data-other-month={otherMonth?"true":undefined} data-after-due={after?"true":undefined}
             data-selected={whenOn===day?"true":undefined} data-lumi={lumiDay===day?"true":undefined}
-            tabIndex={day===focusDay?0:-1} disabled={busy||past} aria-label={label}
+            tabIndex={day===focusDay&&!otherMonth&&!past?0:-1} disabled={busy||past||otherMonth} aria-label={label}
             aria-current={day===today?"date":undefined} aria-pressed={whenOn===day}
             onFocus={()=>setFocusDay(day)} onKeyDown={e=>onGridKey(e,day)} onClick={()=>choose(day)}>
             <span className="targetWhenNum">{Number(day.slice(8))}</span>
@@ -196,7 +204,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
       <div className="targetWhenRowActions">
         <button type="button" disabled={busy} data-testid="target-when-overdue-confirm"
           onClick={()=>{const o=overdue;setOverdue(null);onChoose({kind:"day",whenOn:o.day,fromLumi:o.fromLumi});}}>{copy.overdueConfirm}</button>
-        <button type="button" ref={cancelRef} onClick={()=>{const d=overdue.day;setOverdue(null);wantFocus.current=true;setFocusDay(d);}}>{copy.overdueCancel}</button>
+        <button type="button" ref={cancelRef} onClick={()=>{const d=overdue.day;setOverdue(null);const page=whenMonthPage(today,d);const day=whenPageFocus(today,page,d);wantFocus.current=day;setFocusDay(day);setPage(page);}}>{copy.overdueCancel}</button>
       </div>
     </div>}
     {suggestionState!=="off"&&<div className="targetWhenLumi" data-testid="target-when-lumi">

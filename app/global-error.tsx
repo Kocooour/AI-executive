@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { themeBootstrapScript, normalizeThemePreference, THEME_STORAGE_KEY } from "../lib/theme-preference";
+import { themeBootstrapScript, migrateThemePreference, observeThemePreference } from "../lib/theme-preference";
 import "./lumi-fonts.css";
 import "../docs/design-system/tokens.css";
 import "./lumi-v2-screens.css";
@@ -14,11 +14,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    try {
-      const theme = normalizeThemePreference(localStorage.getItem(THEME_STORAGE_KEY));
-      document.documentElement.dataset.theme = theme;
-      document.documentElement.style.colorScheme = theme === "night" ? "dark" : "light";
-    } catch { /* The safe default remains Night. */ }
+    const stopTheme = observeThemePreference(migrateThemePreference(() => localStorage), document);
     fetch("/api/client-errors", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -31,6 +27,7 @@ export default function GlobalError({
       }),
       keepalive: true,
     }).catch(() => {});
+    return stopTheme;
   }, [error]);
   return (
     <html lang="cs" data-theme="night" suppressHydrationWarning>

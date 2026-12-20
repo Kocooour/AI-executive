@@ -90,7 +90,7 @@ test("UI-03a: direct desktop views and untruncated workspace-scoped projects rem
     "the old aggregate must not grant inferred cross-workspace access");
 });
 
-test("V2: header has no theme toggle and Settings offers only Night and Light", () => {
+test("V2: header has no theme toggle and Settings offers Night, Light and explicit Match system", () => {
   const topbar = read("../app/ui/views/topbar.tsx");
   const settings = read("../app/ui/views/settings-view.tsx");
   assert.doesNotMatch(topbar, /className="themeToggle"|saveTheme\(/);
@@ -98,8 +98,9 @@ test("V2: header has no theme toggle and Settings offers only Night and Light", 
   assert.match(topbar, /onClick=\{\(\) => setAssistantOpen\(true\)\}/);
   assert.match(settings, /<option value="night">\{tr\("nightTheme"\)\}/);
   assert.match(settings, /<option value="light">\{tr\("lightTheme"\)\}/);
+  assert.match(settings, /<option value="auto">\{tr\("autoTheme"\)\}/);
   assert.doesNotMatch(settings, /<option value="(?:system|dark)">/);
-  assert.match(settings, /saveTheme\(event\.target\.value as ThemeMode\)/);
+  assert.match(settings, /saveTheme\(event\.target\.value as ThemePreference\)/);
 });
 
 test("UI-03a: purple FAB stays outside inspector and actions in a reserved scroll rail", () => {

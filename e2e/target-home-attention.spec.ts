@@ -1,3 +1,4 @@
+import {clickWhenDay} from "./target-when-helpers";
 /** E-1 review acceptance. Real Next routes, isolated SQLite and an explicitly
  * preloaded test-only server clock shared with attention children. No fake
  * task/ACL/command responses; the held PATCH is the real server response. */
@@ -254,14 +255,14 @@ for(const width of [390,1280]){
     // step: Zrušit closes only that step, the window stays open.
     pop=await openWhenWindow(page,firstRow);
     const tomorrow=day(now+DAY);
-    await pop.locator('[data-day="'+tomorrow+'"]').click();
+    await clickWhenDay(pop,tomorrow);
     await expect(page.getByTestId("target-when-overdue")).toContainText("Po termínu");
     await page.getByTestId("target-when-overdue").getByRole("button",{name:"Zrušit",exact:true}).click();
     await expect(page.getByTestId("target-when-overdue")).toHaveCount(0);
     await expect(pop).toBeVisible();
     const whenPath="/api/target-staging/task-temporal/personal-when/command";
     const whenWrite=page.waitForResponse(r=>isPath(r.url(),whenPath)&&r.request().method()==="PATCH"&&r.status()===200);
-    await pop.locator('[data-day="'+tomorrow+'"]').click();
+    await clickWhenDay(pop,tomorrow);
     await page.getByTestId("target-when-overdue-confirm").click();
     expect((await whenWrite).request().postDataJSON().whenOn).toBe(tomorrow);
     await expect(pop).toHaveCount(0);

@@ -40,9 +40,9 @@ import { archiveReadView, byManualOrder, isEveningTask, manualOrder, newTaskPlac
 import { buildMyPlanPreview, previewManualRankUpdates, previewRankNextRecords, previewRankWritesAllowed, previewReorderPeers } from "../../lib/my-plan-preview";
 import { inSentenceDate } from "./format";
 import { findActiveProjectWithTitle } from "../../lib/project-title";
-import { type AIProposal, type AssistantMessage, type CalendarEvent, type CalendarSourceState, type CaptureProjectAction, type CaptureSuggestion, type ConfirmRequest, type ContextClaimItem, type ContextHistoryState, type ContextHistoryStep, type ContextInboxProposal, type ContextInboxTaskDraft, type DayPlanItem, type DurableContextItem, type Language, type NotificationState, type PACTAgentResult, type PACTAgentRunSummary, type PACTAgentSummary, type StandaloneSubjectItem, type ThemeMode } from "./types";
+import { type AIProposal, type AssistantMessage, type CalendarEvent, type CalendarSourceState, type CaptureProjectAction, type CaptureSuggestion, type ConfirmRequest, type ContextClaimItem, type ContextHistoryState, type ContextHistoryStep, type ContextInboxProposal, type ContextInboxTaskDraft, type DayPlanItem, type DurableContextItem, type Language, type NotificationState, type PACTAgentResult, type PACTAgentRunSummary, type PACTAgentSummary, type StandaloneSubjectItem, type ThemePreference } from "./types";
 import { copy } from "./copy";
-import { DEFAULT_THEME, THEME_STORAGE_KEY, applyThemePreference, migrateThemePreference } from "../../lib/theme-preference";
+import { DEFAULT_THEME, THEME_STORAGE_KEY, applyThemePreference, migrateThemePreference, observeThemePreference } from "../../lib/theme-preference";
 import { mobileDesignV1Preview, mobileV1IsPlanPreviewRoute, views } from "./navigation";
 import { mobileMoreExitFocus, mobileMoreHeadingRevealDelta } from "../../lib/mobile-more-focus";
 import { useAttention } from "./hooks/use-attention";
@@ -155,7 +155,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     [settingsSaved, setSettingsSaved] = useState(false),
     [settingsSection, setSettingsSection] = useState("general"),
     [language, setLanguage] = useState<Language>("cs"),
-    [themeMode, setThemeMode] = useState<ThemeMode>(DEFAULT_THEME),
+    [themeMode, setThemeMode] = useState<ThemePreference>(DEFAULT_THEME),
     [themeReady, setThemeReady] = useState(false),
     [standalone, setStandalone] = useState(false),
     [badgeNow, setBadgeNow] = useState(() => Date.now()),
@@ -2238,7 +2238,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
 
   useEffect(() => {
     if (!themeReady) return;
-    applyThemePreference(themeMode, document);
+    return observeThemePreference(themeMode, document);
   }, [themeMode, themeReady]);
 
   useEffect(() => {
@@ -2464,7 +2464,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     localStorage.setItem("ai-executive-language", nextLanguage);
   }
 
-  function saveTheme(nextTheme: ThemeMode) {
+  function saveTheme(nextTheme: ThemePreference) {
     setThemeReady(true);
     setThemeMode(nextTheme);
     applyThemePreference(nextTheme, document);
