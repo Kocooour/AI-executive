@@ -6,6 +6,7 @@ import path from "node:path";
 import { defineConfig, devices } from "@playwright/test";
 import { generateVAPIDKeys } from "web-push";
 import { targetPersonalV1Env } from "./lib/target-personal-profile";
+import { PERSONAL_ACCEPTANCE_TIME_ZONE } from "./e2e/target-personal-time-zone";
 
 // Browser tests run against a production build of this checkout with its own port, data
 // directory and throwaway credentials. Nothing here touches the data of a real instance.
@@ -145,7 +146,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${port}`,
     locale: "cs-CZ",
-    timezoneId: "Europe/Prague",
+    timezoneId: PERSONAL_ACCEPTANCE_TIME_ZONE,
     trace: "retain-on-failure",
     launchOptions: systemChromium ? { executablePath: systemChromium } : {},
   },

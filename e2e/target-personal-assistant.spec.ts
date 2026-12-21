@@ -6,6 +6,7 @@ import {DatabaseSync} from "node:sqlite";
 import {createServer} from "node:http";
 import path from "node:path";
 import type {Page} from "@playwright/test";
+import {PERSONAL_ACCEPTANCE_TIME_ZONE} from "./target-personal-time-zone";
 
 const mode=process.env.LUMI_TARGET_ASSISTANT_E2E;
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true"||!["local","nonlocal"].includes(mode??""),
@@ -24,7 +25,7 @@ function seed(){
     db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
     const area=db.prepare("SELECT id FROM areas WHERE owner_user_id=? AND system_key='unassigned'")
       .get(store.ownerUserId) as {id:string};
-    const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const today=new Intl.DateTimeFormat("en-CA",{timeZone:PERSONAL_ACCEPTANCE_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
     // Each acceptance case is a separate Playwright invocation with a fresh
     // isolated store (run-target-personal-assistant.sh). Identity/Area deletion
     // is forbidden by the real schema; teardown discards the entire store.

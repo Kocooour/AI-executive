@@ -16,6 +16,7 @@ import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 import {clickWhenDay,freezeBrowserClock,localDay,monthGrid,openWhen,resetBrowserClock,revealWhenDay} from "./target-when-helpers";
 import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
+import {PERSONAL_ACCEPTANCE_TIME_ZONE} from "./target-personal-time-zone";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -267,6 +268,8 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     const utcDay=new Date(frozen).toISOString().slice(0,10);
     expect(localDay(0),"00:30 in Prague is already the next calendar day").not.toBe(utcDay);
     expect(localDay(-1)).toBe(utcDay);
+    expect(withDb(db=>(db.prepare("SELECT time_zone FROM personal_notification_settings WHERE user_id=?")
+      .get(store!.ownerUserId) as {time_zone:string}).time_zone)).toBe(PERSONAL_ACCEPTANCE_TIME_ZONE);
     const t=stamp(),title="534 datum "+t,id="0-534-d-"+t;
     withDb(db=>{
       db.prepare("INSERT INTO tasks(id,area_id,title) VALUES (?,?,?)").run(id,SPEC_AREA,title);
@@ -276,7 +279,7 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const root=page.getByTestId("target-my-plan");
     await expect(root).toBeVisible();
-    expect(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe("Europe/Prague");
+    expect(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(PERSONAL_ACCEPTANCE_TIME_ZONE);
     expect(await page.evaluate(()=>Date.now())).toBe(frozen);
     // Planned for the browser's today: shown in "Dnes a dřívější".
     await expect(page.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();

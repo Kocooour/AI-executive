@@ -10,6 +10,7 @@ import { realpathSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { PERSONAL_ACCEPTANCE_TIME_ZONE } from "./target-personal-time-zone.ts";
 
 const [runDir, owner, createdByConfig] = process.argv.slice(2);
 const fail = (message) => { process.stderr.write(`target-personal-store-setup: ${message}\n`); process.exit(2); };
@@ -87,6 +88,11 @@ for (const width of ["390", "1280"]) {
 const db = new DatabaseSync(stage.databasePath);
 try {
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
+  // Only the opt-in personal acceptance profile needs its server-side civil day
+  // to match Playwright. E-1, push and Inbox fixtures retain bootstrap defaults.
+  if(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E==="true")
+    db.prepare("UPDATE personal_notification_settings SET time_zone=? WHERE user_id=?")
+      .run(PERSONAL_ACCEPTANCE_TIME_ZONE,owner);
   const workspace = db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(owner);
   db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'private',?,?)")
     .run(seed.areaId, seed.areaTitle, workspace.id, owner);

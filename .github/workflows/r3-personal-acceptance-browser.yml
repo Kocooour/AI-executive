@@ -31,6 +31,7 @@ on:
       - "e2e/v2-noc-shell.spec.ts"
       - "e2e/target-personal-defer-complete.spec.ts"
       - "e2e/target-when-helpers.ts"
+      - "e2e/target-personal-time-zone.ts"
       - "app/ui/target-when-popover.css"
       - "e2e/target-personal-quick-actions-532.spec.ts"
       - "e2e/target-personal-lists-534.spec.ts"
