@@ -185,14 +185,14 @@ Targeted `pnpm test:e2e -g "part of its name"` scenarios remain available locall
 
 If infrastructure provides preview deployments, configure one isolated preview per PR. Use preview-specific environment values and test data, and put its URL plus any setup steps in the PR. A preview must not share a writable production database, storage bucket/prefix, scheduled-job identity, or notification credentials.
 
-## Implementation in ChatGPT chat mode
+## Implementation through ChatGPT
 
-Owner decision 2026-12-17 ([AGENTS.md](../AGENTS.md#implementation-in-chatgpt-chat-mode-owner-decision-2026-12-17)): the owner may give an implementation brief to ChatGPT in chat mode, which has no local environment and does not watch CI by itself.
+Owner decisions 2026-12-17 and 2026-12-21 ([AGENTS.md](../AGENTS.md#implementation-through-chatgpt-owner-decisions-2026-12-17-and-2026-12-21)): the owner may give an implementation brief to ChatGPT. Chat mode and Codex share one usage limit, so the workflow is the same for both; without a local environment the implementer works only through the GitHub API and does not watch CI by itself.
 
-1. **Brief.** The coordinator (Claude) writes the brief with milestone, scope, base SHA, branch `codex/<topic>` and the "work through the GitHub API" section.
+1. **Brief.** The coordinator (Claude) writes the brief with milestone, scope, base SHA, branch `codex/<topic>`, the "work through the GitHub API" section and the **recommended minimal model** with a one-line reason (lightweight `gpt-6-luna` for small fixes, medium `gpt-6-sol` for ordinary features, a strong model for security-sensitive work or root-causing intermittent failures).
 2. **Implementer.** ChatGPT creates the branch from the base SHA through the API, commits in logical steps, opens a **draft** PR right away (description starting with `Milestone:` and `Acceptance step / synthetic:`), and pushes.
 3. **CI rounds.** Draft PRs run only `PR Checks` (typecheck, selected unit tests, build); every other PR-triggered workflow (browser suites, focused security/ACL regressions, the config-impact dispatcher) skips drafts and starts on `ready_for_review` and on every later push (`tests/pr-draft-browser-gate.test.mjs` guards this). The owner pastes the standard message below after each CI round; the implementer reads Actions results and logs, fixes, pushes, and marks the PR **ready for review** only when CI is green and no finding is open.
-4. **Coordinator.** Claude watches the ready PR, performs the whole-diff review, runs the two independent testers and targeted browser checks, fixes small findings itself and returns larger ones as one consolidated PR review (the owner relays one standard message). Merge only on the owner's instruction; the release gates before deployment are unchanged.
+4. **Coordinator.** When the implementer reports a round as done, Claude first confirms on GitHub that a new commit or PR comment exists (a chat reply alone is not a push). Claude watches the ready PR, performs the whole-diff review, runs the two independent testers and targeted browser checks, fixes small findings itself and returns larger ones as one consolidated PR review (the owner relays one standard message). Merge only on the owner's instruction; the release gates before deployment are unchanged.
 
 Standard message for each CI or review round:
 

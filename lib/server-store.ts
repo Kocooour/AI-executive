@@ -212,6 +212,11 @@ export function applySchema(database: DatabaseSync) {
     );
     CREATE INDEX IF NOT EXISTS calendar_events_range_idx
       ON calendar_events(workspace_id, start_at, end_at);
+    CREATE TABLE IF NOT EXISTS tool_gateway_daily_usage (
+      connector_id TEXT PRIMARY KEY,
+      utc_day TEXT NOT NULL,
+      calls INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS security_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at INTEGER NOT NULL,

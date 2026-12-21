@@ -1,0 +1,64 @@
+# Brána nástrojů pro lokální model
+
+Rozhodnutí vlastníka 2026-12-21. Milník má rozpočet jednoho PR. V kroku 0 slouží
+brána výhradně k syntetické akceptaci.
+
+## Kontrakt
+
+| Pravidlo | Závazek Lumi |
+| --- | --- |
+| R1 | Každý konektor je samostatný MCP server s vlastním bearer tokenem. Lumi používá Streamable HTTP pouze na `127.0.0.1` nebo `::1` bez přesměrování. |
+| R2 | Výchozí režim je čtení. Brána nikdy nenabízí modelu nástroj s přímým zápisovým účinkem. Provozovatel musí samostatnému tokenu a konektoru přidělit pouze čtecí oprávnění. |
+| R3 | Lumi vynucuje allowlist, vlastní JSON Schema argumentů, limity a audit. Z MCP přebírá jen informaci o dostupnosti deklarovaného názvu. |
+| R4 | Budoucí zápisy mohou vznikat pouze jako návrhy `*.propose` k potvrzení člověkem. Krok 0 definuje typ a místní rozhraní pro návrh, bez implementace nebo konfigurace zápisového konektoru. |
+| R5 | Jakmile je výsledek externího nástroje přijat do konverzace, v témže požadavku lze nabídnout a přijmout pouze čtení. Platí i uvnitř jedné dávky volání. |
+| R6 | Nástroje i data z konektorů jsou dostupné výhradně s `AI_PROVIDER=local`. Smyčka s nástroji nepoužívá cloudový fallback. |
+| R7 | Nejvýše čtyři návrhy volání na požadavek a společný deadline pro objevování, model i konektor. Denní limit se počítá po konektorech v UTC a přetrvá restart. |
+| R8 | Každý konektor lze vypnout samostatně v konfiguraci. |
+
+## Tok a konfigurace
+
+Model → návrh volání → brána Lumi → povolený čtecí MCP nástroj → ohraničená
+data pro model. Konfigurační název `demo.read_items` má prefix konektoru
+`demo.`. Lumi hledá `read_items` v `tools/list` a pod stejným názvem jej
+volá přes `tools/call`. Model dostane alias `demo__read_items`, protože
+formát OpenAI nepovoluje tečku. Konfigurace odmítá kolize aliasů. Text uvnitř ohraničeného
+bloku je nedůvěryhodný. Kód vynucuje oprávnění i pro návrhy vzniklé pod vlivem
+tohoto textu.
+
+Brána je default-off. `AI_EXECUTIVE_TOOL_GATEWAY` ji zapíná hodnotou `1`
+pouze pro lokální provider. `AI_EXECUTIVE_CONNECTORS_FILE` ukazuje na JSON
+objekt s polem `connectors`. Každý záznam má `id`, `url`, `tokenFile`,
+`enabled`, `dailyLimit` a pole `tools`. Každý nástroj má `name`
+ve jmenném prostoru konektoru, `permission` s hodnotou `read`,
+`argumentsSchema` (JSON Schema draft-07 s kořenovým typem object)
+a `maxResultBytes` (rozpočet UTF-8 pro obsah bloku). Na otevření spojení a
+objevení nástrojů je nejvýše 5 sekund, na volání konektoru 8 sekund a na
+celý požadavek 90 sekund. MCP odpověď nad 1 MiB se odmítne ještě před
+zpracováním. Odpovědi konektorů ani modelu se neukládají do HTTP cache.
+Konfigurační soubor a
+tokeny povolených konektorů se načítají při startu. Neplatná konfigurace
+vypne celou bránu a zaznamená jeden kód bez hodnot a cest. Úprava konfigurace
+nebo rotace tokenu vyžaduje restart.
+
+Denní limit rezervuje jedno volání ještě před odesláním platného
+`tools/call`, včetně případů, kdy odpověď selže nebo vyprší. Počítadlo
+je v samostatné tabulce legacy aplikační SQLite mimo cílové úložiště
+`personal-v1`. Počítadlo se neexportuje a obnova zálohy jej nepřepisuje.
+Audit ukládá pouze identifikátory známých nástrojů
+a konektorů, pevný kód, dobu a velikost vedle obvyklých auditních metadat
+požadavku.
+
+## Akceptace v PR Checks
+
+- Syntetický dotaz → mock lokálního modelu navrhne `demo__read_items` →
+  brána provede validované čtení z loopback MCP serveru → model dostane
+  ohraničená data → model vrátí odpověď.
+- Výsledek obsahuje podvržený pokyn k návrhu. Brána návrh v dalším kroku
+  nenabídne a případný pokus odmítne.
+- Negativní testy pokrývají hranici provideru a sítě, schéma a allowlist,
+  limity, vypnutí, redakci tokenů a neúplné odpovědi modelu.
+
+Skutečné konektory, vykonávání a potvrzování zápisů, aktivace chatu
+`personal-v1`, eval sada a nasazení jsou samostatné milníky. Tento krok nemá
+spotřebitele v API ani UI.

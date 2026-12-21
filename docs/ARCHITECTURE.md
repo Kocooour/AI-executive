@@ -846,6 +846,8 @@ A missing model, indexing failure, or rebuild does not block authorized exact an
 
 ### Typed resolver and optional MCP
 
+The resolver describes MCP exposure from Lumi. The [local-model tool gateway](decisions/2026-12-21-tool-gateway.md) uses MCP in the other direction: Lumi acts as a client of explicitly configured loopback connectors.
+
 Only the server-side PACT Context Resolver combines lexical and semantic candidates. Before retrieval and again before serialization, it checks one explicit workspace, actor and session, subject and project scope, tool and agent allowlists, sensitivity, claim review status, freshness, source access, and size limits. Authorization applies before ranking and after it; neither a client cache nor a language model grants access.
 
 Versioned read-only operations are `context.search` (typed exact, full-text, or semantic candidates with canonical ID, match type, provenance, freshness, and citation locator), `context.get` (one authorized object, claim, or section at a requested revision), `context.neighbors` (requested graph edges with type, direction, review state, evidence, and depth/count limits), and `context.explain` (why a claim, documentary link, or similarity was returned, including index/model version and freshness limits). A requested historical revision is returned only after the current ACL, workspace, sensitivity, archival, deletion, and source/evidence checks; it never revives access to content that is no longer eligible. Citations and excerpts apply the same current checks. Similarity is ranking metadata, never a truth probability.

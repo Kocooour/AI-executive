@@ -24,6 +24,8 @@ export const excludedKeptTables = [
   "security_events", "security_alerts", "schema_migrations", "metadata",
   // E-2 target push device secrets: like push_subscriptions, device credentials rather than owner data.
   "target_push_subscriptions",
+  // Restoring owner data must not rewind the connector call budget.
+  "tool_gateway_daily_usage",
 ] as const;
 
 // Removed from a backup file although they are excluded, except `schema_migrations`: the file needs the list of

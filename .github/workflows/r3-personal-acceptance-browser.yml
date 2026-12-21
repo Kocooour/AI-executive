@@ -82,9 +82,9 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
-    # #532 adds real 60 s ACL ticks; #549 adds eight fresh-store invocations.
-    # Run 50546963315 reached the 55-minute limit during F-1 on a slower runner.
-    # Allow all suites and final evidence checks to finish; no test timeout or assertion changes.
+    # #532 includes real 60 s ACL ticks and #549 adds eight fresh-store invocations.
+    # Slower runs 50546963315 and 50684950546 hit the previous 55-minute limit.
+    # Allow all suites and final evidence checks to finish; assertions are unchanged.
     timeout-minutes: 75
     env:
       CI: "true"
