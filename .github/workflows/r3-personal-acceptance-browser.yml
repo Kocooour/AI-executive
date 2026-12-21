@@ -79,7 +79,9 @@ jobs:
     runs-on: ubuntu-24.04
     # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole
     # job took ~38 min, so 40 cancelled a slower runner before the log checks. Tests are unchanged.
-    timeout-minutes: 55
+    # Release gate run 50684950546 on c919c0fb passed every suite it reached but was cancelled at 55 min
+    # on a slower runner. Allow all suites and final evidence checks to finish; no test or assertion changes.
+    timeout-minutes: 75
     env:
       CI: "true"
       NEXT_TELEMETRY_DISABLED: "1"
