@@ -1,6 +1,8 @@
 import {parseInboxAIChoice,validInboxAIAllowedInput} from "./target-inbox-suggestions";
 import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions";
 import { CZ_WEEKDAYS, relativeDatesHint } from "./relative-dates";
+import { boundToolResponse } from "./bounded-response";
+import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
 
 export interface ServerAIResult {
   message: string;
@@ -273,4 +275,139 @@ export async function completeInboxOpenAIOnly(
     // Do not log provider error bodies: they can include task/Area/project names.
     return null;
   }
+}
+
+type ToolChatCall = {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+};
+
+function parseToolCalls(value: unknown, maxCalls: number, seen: Set<string>) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > maxCalls) {
+    throw new Error("invalid_tool_calls");
+  }
+  return value.map(call => {
+    if (typeof call?.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(call.id) ||
+        seen.has(call.id) || call.type !== "function" ||
+        typeof call.function?.name !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(call.function.name) ||
+        typeof call.function.arguments !== "string") {
+      throw new Error("invalid_tool_calls");
+    }
+    const argumentBytes = Buffer.byteLength(call.function.arguments);
+    // Parse the entire batch before performing the first call.
+    let args: unknown;
+    try {
+      args = JSON.parse(call.function.arguments);
+    } catch {
+      throw new Error("invalid_tool_calls");
+    }
+    if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("invalid_tool_calls");
+    seen.add(call.id);
+    const toolCall: ToolChatCall = {
+      id: call.id, type: "function",
+      function: { name: call.function.name, arguments: call.function.arguments },
+    };
+    return { toolCall, args: args as Record<string, unknown>, argumentBytes };
+  });
+}
+
+/** Server-only, deliberately unwired. Future callers must authorize the request before calling. */
+export async function completeServerAIWithTools(
+  prompt: string,
+  request: Request,
+  options: {
+    proposalTools?: readonly ProposalTool[];
+    timeoutMs?: number;
+  } = {},
+): Promise<(ServerAIResult & { proposals: ToolProposal[] }) | null> {
+  const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
+  if (!local()) return null;
+  const baseUrl = process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, "");
+  if (!baseUrl) return null;
+  let diagnostic = "request_failed";
+  let gateway: ToolGatewayRequest | null | undefined;
+  let expired = () => false;
+  try {
+    const startedAt = performance.now();
+    const maxToolCalls = 4;
+    const maxTimeoutMs = 90_000;
+    const timeoutMs = options.timeoutMs ?? maxTimeoutMs;
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > maxTimeoutMs) {
+      throw new Error("invalid_tool_request_timeout");
+    }
+    const timeSignal = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([timeSignal, request.signal]);
+    expired = () => signal.aborted || performance.now() - startedAt >= timeoutMs;
+    if (process.env.AI_EXECUTIVE_TOOL_GATEWAY === "1") {
+      const { getStartupToolGateway } = await import("./tool-gateway");
+      gateway = await getStartupToolGateway()?.openRequest(request, { signal, expired }, options.proposalTools);
+    }
+
+    const messages: Array<
+      { role: "system" | "user"; content: string } |
+      { role: "assistant"; content: null; tool_calls: ToolChatCall[] } |
+      { role: "tool"; tool_call_id: string; content: string }
+    > = [
+      { role: "system", content: localSystemPrompt(prompt) },
+      { role: "user", content: prompt },
+    ];
+    const proposals: ToolProposal[] = [];
+    const seen = new Set<string>();
+    for (let round = 0; round <= maxToolCalls; round++) {
+      diagnostic = "request_failed";
+      if (!local() || expired()) throw new Error("local_tool_request_closed");
+      const tools = gateway?.modelTools() ?? [];
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
+          messages, ...(tools.length ? { tools } : {}),
+          temperature: 0, max_tokens: 1200, chat_template_kwargs: { enable_thinking: false },
+        }),
+        signal,
+        redirect: "error",
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error("local_tool_http_failed");
+      }
+      diagnostic = "invalid_response";
+      const data = await boundToolResponse(response, 256 * 1024).json();
+      if (!local() || expired()) throw new Error("local_tool_request_closed");
+      const choice = Array.isArray(data?.choices) && data.choices.length === 1 ? data.choices[0] : null;
+      if (choice?.message?.role !== "assistant") throw new Error("invalid_local_tool_response");
+      if (choice.finish_reason === "stop") {
+        const { content, tool_calls } = choice.message;
+        if (tool_calls != null && (!Array.isArray(tool_calls) || tool_calls.length > 0)) {
+          throw new Error("invalid_local_tool_response");
+        }
+        const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
+        if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
+        return { message, provider: "local", proposals };
+      }
+      if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
+          (choice.message.content != null && typeof choice.message.content !== "string")) {
+        throw new Error("incomplete_local_tool_response");
+      }
+
+      diagnostic = "invalid_tool_calls";
+      const calls = parseToolCalls(choice.message.tool_calls, maxToolCalls, seen);
+      messages.push({ role: "assistant", content: null, tool_calls: calls.map(call => call.toolCall) });
+      for (const { toolCall, args, argumentBytes } of calls) {
+        if (!local() || expired()) throw new Error("local_tool_request_closed");
+        const result = await gateway?.call(toolCall.function.name, args, argumentBytes);
+        if (result?.proposal) proposals.push(result.proposal);
+        messages.push({ role: "tool", tool_call_id: toolCall.id, content: result?.content ?? "tool_unavailable" });
+      }
+    }
+  } catch {
+    console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
+    return { message: LOCAL_AI_UNAVAILABLE, provider: "local", proposals: [] };
+  } finally {
+    await gateway?.close();
+  }
+  return { message: LOCAL_AI_UNAVAILABLE, provider: "local", proposals: [] };
 }

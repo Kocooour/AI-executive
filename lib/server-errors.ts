@@ -150,6 +150,19 @@ export const serverErrorKeys: Record<string, string> = {
 export const developerOnly: ReadonlySet<string> = new Set([
   "AI provider configuration is invalid",
   "Local model returned an incomplete response",
+  // Internal tool gateway errors are caught before any user-visible response.
+  "tool_response_too_large",
+  "invalid_tool_calls",
+  "invalid_tool_request_timeout",
+  "local_tool_request_closed",
+  "local_tool_http_failed",
+  "invalid_local_tool_response",
+  "incomplete_local_tool_response",
+  "invalid_tool_gateway_configuration",
+  "connector_destination_rejected",
+  "connector_discovery_limit",
+  "connector_data_rejected",
+  "invalid_tool_gateway_proposal",
   // C13 browser-only local copy guard: caught and replaced with a localized
   // rescue notice. Never returned by an HTTP route or shown verbatim to users.
   "NO_LOCAL_CHANGES",

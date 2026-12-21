@@ -717,3 +717,15 @@ Check them without printing other settings:
 must show three lines ending in `=true$`. **Release gates:** run both
 `browser-e2e.yml` and `r3-personal-acceptance-browser.yml` with the exact
 `target_sha` (see the E-3 section) before the pinned-target launcher.
+
+
+## Local model tool gateway
+
+Optional EnvironmentFile variables: `AI_EXECUTIVE_TOOL_GATEWAY` and
+`AI_EXECUTIVE_CONNECTORS_FILE`. The [gateway contract](../docs/decisions/2026-12-21-tool-gateway.md)
+describes the connector file, startup validation and persistent daily quotas.
+The gateway defaults to disabled and requires the local AI provider. A configuration
+change or token rotation takes effect after a service restart. Keep connector
+configuration and credential files outside the public repository, readable by
+the Lumi service and writable only by the operator. Step 0 has no route or UI
+consumer.

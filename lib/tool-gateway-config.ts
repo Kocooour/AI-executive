@@ -1,0 +1,174 @@
+import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
+import Ajv, { type AnySchemaObject, type ValidateFunction } from "ajv";
+
+export const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+
+export interface ProposalTool {
+  name: `${string}.propose`;
+  argumentsSchema: AnySchemaObject;
+}
+
+export interface ToolProposal {
+  name: ProposalTool["name"];
+  arguments: Record<string, unknown>;
+}
+
+interface ReadToolConfig {
+  name: string;
+  permission: "read";
+  argumentsSchema: AnySchemaObject;
+  maxResultBytes: number;
+}
+
+interface ConnectorConfig {
+  id: string;
+  url: string;
+  tokenFile: string;
+  enabled: boolean;
+  dailyLimit: number;
+  tools: ReadToolConfig[];
+}
+
+export interface RegisteredTool {
+  name: string;
+  modelName: string;
+  argumentsSchema: AnySchemaObject;
+  validate: ValidateFunction;
+}
+
+export interface ReadTool extends RegisteredTool {
+  mcpName: string;
+  connectorId: string;
+  maxResultBytes: number;
+}
+
+export interface Connector {
+  id: string;
+  url: URL;
+  token: string;
+  dailyLimit: number;
+  tools: ReadTool[];
+}
+
+const ajv = new Ajv({ ownProperties: true });
+const validateConfig = ajv.compile({
+  type: "object",
+  additionalProperties: false,
+  required: ["connectors"],
+  properties: {
+    connectors: {
+      type: "array", maxItems: 16,
+      items: {
+        type: "object", additionalProperties: false,
+        required: ["id", "url", "tokenFile", "enabled", "dailyLimit", "tools"],
+        properties: {
+          id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,20}$" },
+          url: { type: "string", maxLength: 2048 },
+          tokenFile: { type: "string", minLength: 1, maxLength: 4096 },
+          enabled: { type: "boolean" },
+          dailyLimit: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+          tools: {
+            type: "array", maxItems: 64,
+            items: {
+              type: "object", additionalProperties: false,
+              required: ["name", "permission", "argumentsSchema", "maxResultBytes"],
+              properties: {
+                name: { type: "string", maxLength: 63 },
+                permission: { const: "read" },
+                argumentsSchema: { type: "object" },
+                maxResultBytes: { type: "integer", minimum: 1, maximum: 65_536 },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+});
+
+function invalidConfiguration(): never {
+  throw new Error("invalid_tool_gateway_configuration");
+}
+
+function readBoundedFile(file: string, limit: number): string {
+  const descriptor = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    if (!fstatSync(descriptor).isFile()) invalidConfiguration();
+    const buffer = Buffer.alloc(limit + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(descriptor, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (offset > limit) invalidConfiguration();
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, offset));
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+function loopbackUrl(input: string): URL {
+  // Check the literal authority before URL normalization (including empty userinfo).
+  if (!/^http:\/\/(?:127\.0\.0\.1|\[::1\])(?::[0-9]+)?(?:[/?]|$)/.test(input) ||
+      /[\s\p{Cc}\\#]/u.test(input)) invalidConfiguration();
+  const url = new URL(input);
+  if (url.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(url.hostname) ||
+      url.username || url.password || url.port === "0") invalidConfiguration();
+  return url;
+}
+
+export function registerTool(name: string, argumentsSchema: AnySchemaObject): RegisteredTool {
+  const parts = name.split(".");
+  const modelName = parts.join("__");
+  if (parts.length !== 2 || !parts.every(part => TOOL_NAME.test(part)) ||
+      !TOOL_NAME.test(modelName) || argumentsSchema?.type !== "object") invalidConfiguration();
+  // Each operator-owned schema has an isolated registry. No remote schema loading.
+  const schema = JSON.parse(JSON.stringify(argumentsSchema));
+  const validate = new Ajv({ ownProperties: true }).compile(schema);
+  return { name, modelName, argumentsSchema: schema, validate };
+}
+
+export function loadConnectorConfig(file: string): Connector[] {
+  const parsed: unknown = JSON.parse(readBoundedFile(file, 256 * 1024));
+  if (!validateConfig(parsed)) invalidConfiguration();
+  const { connectors } = parsed as { connectors: ConnectorConfig[] };
+  const names = new Set<string>();
+  const ids = new Set<string>();
+  const endpoints = new Set<string>();
+  const tokens = new Set<string>();
+  const enabled: Connector[] = [];
+  for (const connector of connectors) {
+    const { id, dailyLimit } = connector;
+    const url = loopbackUrl(connector.url);
+    if (ids.has(id) || endpoints.has(url.href)) invalidConfiguration();
+    ids.add(id);
+    endpoints.add(url.href);
+    const tools = connector.tools.map(tool => {
+      if (!tool.name.startsWith(id + ".") || tool.name.endsWith(".propose")) invalidConfiguration();
+      const registered = registerTool(tool.name, tool.argumentsSchema);
+      if (names.has(registered.modelName)) invalidConfiguration();
+      names.add(registered.modelName);
+      return {
+        ...registered,
+        mcpName: tool.name.slice(id.length + 1),
+        connectorId: id,
+        maxResultBytes: tool.maxResultBytes,
+      };
+    });
+    if (!connector.enabled) continue;
+    const token = readBoundedFile(connector.tokenFile, 4096).trim();
+    if (!/^[a-zA-Z0-9._~+/-]{16,}={0,}$/.test(token) || tokens.has(token)) invalidConfiguration();
+    tokens.add(token);
+    enabled.push({ id, url, token, dailyLimit, tools });
+  }
+  return enabled;
+}
+
+export function localToolProvider(): boolean {
+  return process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
+}
+
+export function toolGatewayEnabled(): boolean {
+  return localToolProvider() && process.env.AI_EXECUTIVE_TOOL_GATEWAY === "1";
+}
