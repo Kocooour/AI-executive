@@ -37,6 +37,7 @@ export interface RegisteredTool {
 }
 
 export interface ReadTool extends RegisteredTool {
+  mcpName: string;
   connectorId: string;
   maxResultBytes: number;
 }
@@ -148,7 +149,12 @@ export function loadConnectorConfig(file: string): Connector[] {
       const registered = registerTool(tool.name, tool.argumentsSchema);
       if (names.has(registered.modelName)) invalidConfiguration();
       names.add(registered.modelName);
-      return { ...registered, connectorId: id, maxResultBytes: tool.maxResultBytes };
+      return {
+        ...registered,
+        mcpName: tool.name.slice(id.length + 1),
+        connectorId: id,
+        maxResultBytes: tool.maxResultBytes,
+      };
     });
     if (!connector.enabled) continue;
     const token = readBoundedFile(connector.tokenFile, 4096).trim();

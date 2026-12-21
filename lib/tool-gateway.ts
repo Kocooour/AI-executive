@@ -114,7 +114,7 @@ export function loadToolGateway() {
           const available = await connection.list();
           if (!withinBudget() || !toolGatewayEnabled()) return;
           for (const tool of connector.tools) {
-            if (available.has(tool.name)) reads.set(tool.modelName, { tool, connector, connection });
+            if (available.has(tool.mcpName)) reads.set(tool.modelName, { tool, connector, connection });
           }
         } catch {
           audit(request, connector.id, "discovery", withinBudget() ? "discovery_failed" : "deadline", startedAt);
@@ -169,7 +169,7 @@ export function loadToolGateway() {
           if (!active()) return reject("deadline");
           busy = true;
           try {
-            const result = await read.connection.call(read.tool.name, args);
+            const result = await read.connection.call(read.tool.mcpName, args);
             if (!active()) return reject(withinBudget() ? "tool_unavailable" : "deadline");
             if (result.isError) return reject("connector_failed");
             const formatted = externalData(

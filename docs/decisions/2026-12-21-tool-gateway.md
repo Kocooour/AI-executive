@@ -19,9 +19,10 @@ brána výhradně k syntetické akceptaci.
 ## Tok a konfigurace
 
 Model → návrh volání → brána Lumi → povolený čtecí MCP nástroj → ohraničená
-data pro model. Lumi mapuje například název MCP `demo.read_items` na název
-funkce OpenAI `demo__read_items` (formát OpenAI nepovoluje tečku). Konfigurace
-odmítá kolize názvů, včetně mezery vyhrazené pro návrhy. Text uvnitř ohraničeného
+data pro model. Konfigurační název `demo.read_items` má prefix konektoru
+`demo.`. Lumi hledá `read_items` v `tools/list` a pod stejným názvem jej
+volá přes `tools/call`. Model dostane alias `demo__read_items`, protože
+formát OpenAI nepovoluje tečku. Konfigurace odmítá kolize aliasů. Text uvnitř ohraničeného
 bloku je nedůvěryhodný. Kód vynucuje oprávnění i pro návrhy vzniklé pod vlivem
 tohoto textu.
 
@@ -50,7 +51,7 @@ požadavku.
 
 ## Akceptace v PR Checks
 
-- Syntetický dotaz → mock lokálního modelu navrhne `demo.read_items` →
+- Syntetický dotaz → mock lokálního modelu navrhne `demo__read_items` →
   brána provede validované čtení z loopback MCP serveru → model dostane
   ohraničená data → model vrátí odpověď.
 - Výsledek obsahuje podvržený pokyn k návrhu. Brána návrh v dalším kroku
