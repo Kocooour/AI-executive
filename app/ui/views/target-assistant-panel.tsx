@@ -16,8 +16,10 @@ const errorCopy:Record<TargetChatError,string>={
 };
 
 export function TargetAssistantPanel({app,enabled}:{app:LumiApp;enabled:boolean}){
-  if(enabled)return <TargetChat app={app}/>;
+  // A closed panel must not register a runtime session, subscribe to ticks,
+  // retain a transcript or continue an assistant request.
   if(!app.assistantOpen)return null;
+  if(enabled)return <TargetChat app={app}/>;
   return <div className="assistantPanel">
     <div className="assistantHead"><b>{app.tr("assistant")}</b>
       <button aria-label={app.tr("close")} onClick={()=>app.setAssistantOpen(false)}>×</button></div>
@@ -44,7 +46,6 @@ function TargetChat({app}:{app:LumiApp}){
   },[session,outcome]);
   useEffect(()=>runtime?.subscribeTick(()=>{void session?.revalidate();}),[runtime,session]);
   const state=useSyncExternalStore(session?.subscribe??noSubscription,session?.snapshot??empty,empty);
-  if(!app.assistantOpen)return null;
   const {tr}=app;
   const ready=Boolean(session&&runtime?.known()&&outcome==="ok"&&!state.suspended&&!state.checking&&app.authState==="ready");
   const error=state.error?tr(errorCopy[state.error]):

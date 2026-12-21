@@ -162,12 +162,21 @@ export async function POST(request:Request):Promise<Response>{
       return answer(503,"private_model_unavailable");
     }
     const config={...store,ownerUserId,...stagingChildSessionConfig(identity)};
-    const [slice,upcoming,attention,projects]=await Promise.all([
-      readStagingMyPlanTwoDayInChild(config,"all",today,addDays(today,1),60,{today:0,tomorrow:0,undated:0}),
-      readStagingMyPlanDayInChild(config,"all","upcoming",today,addDays(today,14),60,0),
-      readStagingAttentionInChild(config,"all","active",now.getTime(),5,0),
-      readStagingGlobalProjectPageInChild(config,"all",30,0),
-    ]);
+    // The shared read runner has only two slots. Admit one assistant read
+    // at a time so interactive views can take the other slot and existing
+    // FIFO waiters are not crowded out by this single background context.
+    // Stop on refusal/abort; no remaining work is enqueued. The combined
+    // snapshot release barrier below still fences every independently read DTO.
+    const signal=request.signal;
+    const mayRead=()=>!signal.aborted&&unchanged();
+    const slice=mayRead()?await readStagingMyPlanTwoDayInChild(
+      config,"all",today,addDays(today,1),60,{today:0,tomorrow:0,undated:0},signal):null;
+    const upcoming=slice&&mayRead()?await readStagingMyPlanDayInChild(
+      config,"all","upcoming",today,addDays(today,14),60,0,signal):null;
+    const attention=upcoming&&mayRead()?await readStagingAttentionInChild(
+      config,"all","active",now.getTime(),5,0,signal):null;
+    const projects=attention&&mayRead()?await readStagingGlobalProjectPageInChild(
+      config,"all",30,0,signal):null;
     if(!slice||!upcoming||!attention||!projects){
       const live=verifyStagingIdentityBeforeRelease(request,identity,store);
       if(live!=="ok")return stagingIdentityRefusal(live);
