@@ -43,7 +43,8 @@ nebo rotace tokenu vyžaduje restart.
 Denní limit rezervuje jedno volání ještě před odesláním platného
 `tools/call`, včetně případů, kdy odpověď selže nebo vyprší. Počítadlo
 je v samostatné tabulce legacy aplikační SQLite mimo cílové úložiště
-`personal-v1`. Audit ukládá pouze identifikátory známých nástrojů
+`personal-v1`. Počítadlo se neexportuje a obnova zálohy jej nepřepisuje.
+Audit ukládá pouze identifikátory známých nástrojů
 a konektorů, pevný kód, dobu a velikost vedle obvyklých auditních metadat
 požadavku.
 
