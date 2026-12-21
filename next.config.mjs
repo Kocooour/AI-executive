@@ -12,6 +12,9 @@ const securityHeaders = [
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Lumi never uses next/image. Disable the optimizer so /_next/image is not
+  // an attack surface (GHSA-2464-fhr4-w9xw and similar SVG/optimizer issues).
+  images: { unoptimized: true },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
