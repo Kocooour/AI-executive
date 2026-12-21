@@ -368,6 +368,7 @@ export async function completeServerAIWithTools(
         }),
         signal,
         redirect: "error",
+        cache: "no-store",
       });
       if (!response.ok) {
         await response.body?.cancel();

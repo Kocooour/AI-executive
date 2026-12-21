@@ -33,7 +33,9 @@ export function createMcpConnection(connector: Connector, requestSignal: AbortSi
       const signal = AbortSignal.any(signals);
       const headers = new Headers(init?.headers);
       headers.set("authorization", "Bearer " + connector.token);
-      const options = { ...init, headers, signal, redirect: "error" as const, dispatcher };
+      const options = {
+        ...init, headers, signal, redirect: "error" as const, cache: "no-store" as const, dispatcher,
+      };
       const response = await fetch(connector.url, options);
       return boundToolResponse(response, MAX_WIRE_BYTES);
     },

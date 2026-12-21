@@ -122,6 +122,7 @@ function captureErrors(t) {
 function mockModel(t, handler) {
   const requests = [];
   globalThis.fetch = async (target, options) => {
+    assert.equal(options.cache, "no-store");
     if (String(target).startsWith("http://127.0.0.1:")) return realFetch(target, options);
     assert.equal(String(target), "http://model.invalid/v1/chat/completions");
     assert.equal(options.redirect, "error");
@@ -349,6 +350,22 @@ test("local completion uses tools, treats external text as data, and rechecks R5
     assert.ok(logs.some(([, code]) => code === "invalid_tool_calls"));
     assert.ok(logs.every(([, code]) => ["invalid_response", "invalid_tool_calls"].includes(code)));
     assert.doesNotMatch(JSON.stringify(logs), new RegExp(token));
+  });
+  await t.test("the local model gets a final round without tools after four calls", async scope => {
+    const before = connector.calls.length;
+    const requests = mockModel(scope, (body, round) => {
+      if (round <= 4) {
+        assert.deepEqual(body.tools.map(tool => tool.function.name), ["demo__read_items"]);
+        return chat("tool_calls", { tool_calls: [call("demo__read_items", `read-${round}`, '{"count":1}')] });
+      }
+      assert.equal(body.tools, undefined);
+      assert.equal(body.messages.filter(message => message.role === "tool").length, 4);
+      return chat("stop", { content: "Hotovo." });
+    });
+    const result = await completeServerAIWithTools("Přečti položky.", request());
+    assert.equal(result.message, "Hotovo.");
+    assert.equal(requests.length, 5);
+    assert.equal(connector.calls.length - before, 4);
   });
   await t.test("the model also shares the request deadline", async scope => {
     const logs = captureErrors(scope);

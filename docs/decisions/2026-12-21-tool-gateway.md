@@ -31,7 +31,11 @@ objekt s polem `connectors`. Každý záznam má `id`, `url`, `tokenFile`,
 `enabled`, `dailyLimit` a pole `tools`. Každý nástroj má `name`
 ve jmenném prostoru konektoru, `permission` s hodnotou `read`,
 `argumentsSchema` (JSON Schema draft-07 s kořenovým typem object)
-a `maxResultBytes` (rozpočet UTF-8 pro obsah bloku). Konfigurační soubor a
+a `maxResultBytes` (rozpočet UTF-8 pro obsah bloku). Na otevření spojení a
+objevení nástrojů je nejvýše 5 sekund, na volání konektoru 8 sekund a na
+celý požadavek 90 sekund. MCP odpověď nad 1 MiB se odmítne ještě před
+zpracováním. Odpovědi konektorů ani modelu se neukládají do HTTP cache.
+Konfigurační soubor a
 tokeny povolených konektorů se načítají při startu. Neplatná konfigurace
 vypne celou bránu a zaznamená jeden kód bez hodnot a cest. Úprava konfigurace
 nebo rotace tokenu vyžaduje restart.
