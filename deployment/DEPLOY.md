@@ -734,9 +734,12 @@ consumer.
 
 `POST /api/service/assistant` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.
 
-1. Generate a token on the server, outside Git, and keep only its hash in the service environment:
-   `umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' > /root/service-assistant.token`
-   `printf 'AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256=%s\n' "$(tr -d '\n' < /root/service-assistant.token | sha256sum | cut -d' ' -f1)"`
+1. Generate a token on the server, outside Git, into a file owned by the calling service account (placeholders `<token-file>`, `<caller-user>`); only its hash goes into the Lumi environment:
+   `umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' > <token-file>; chown <caller-user> <token-file>; chmod 0400 <token-file>`
+   `printf 'AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256=%s\n' "$(tr -d '\n' < <token-file> | sha256sum | cut -d' ' -f1)"`
 2. Add that line and `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=true` to the service environment file, then restart through the normal deployment procedure. The #549 assistant flags must already be enabled.
-3. Hand the token file only to the calling local service account. Rotation: replace the hash, restart, then replace the caller's token. Revocation: set `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=false` or remove the hash and restart.
-4. Verify from the server: a request without the token returns 401; a request with `Origin` or `X-Forwarded-For` returns 403.
+3. Rotation (short outage, only one hash is accepted): write a new token, replace the hash, restart, then restart the caller. Revocation: set `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=false` or remove the hash and restart. Signing out everywhere or rotating the session secret does **not** revoke the service token.
+4. Verify on the server against the loopback listener (the route refuses anything that came through a proxy):
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' --data '{"message":"Co mám dnes?"}' http://127.0.0.1:3000/api/service/assistant` → `401`
+   the same with `-H 'Origin: http://127.0.0.1:3000'` → `403`
+   the same with `-H "authorization: Bearer $(cat <token-file>)"` → `200` and `{"message":…}` (`503 private_model_unavailable` while the local model is not configured).

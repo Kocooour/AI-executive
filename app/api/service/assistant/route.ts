@@ -18,7 +18,7 @@ import {
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
-import {serviceTokenMatches} from "../../../../lib/service-assistant-token";
+import {directLoopbackRequest,serviceTokenMatches} from "../../../../lib/service-assistant-token";
 import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 
@@ -38,14 +38,10 @@ const enabled=()=>FLAGS.every(flag=>process.env[flag]==="true");
 const answer=(status:number,error:string)=>Response.json({error},{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const actor=/^[A-Za-z0-9_.:@-]{1,120}$/;
-// A browser or any reverse proxy adds at least one of these. The service talks
-// to the loopback listener directly and sends none of them.
-const FORBIDDEN_HEADERS=["cookie","origin","referer","sec-fetch-site","sec-fetch-mode",
-  "x-forwarded-for","x-forwarded-host","x-forwarded-proto","forwarded","x-real-ip",
-  "tailscale-user-login","tailscale-user-name"];
 const MAX_MESSAGE=2000;
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
+
 
 function parseMessage(body:unknown):string{
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).join(",")!=="message")
@@ -71,14 +67,14 @@ export async function POST(request:Request):Promise<Response>{
   const audit=(outcome:"allowed"|"rejected"|"failed",code:string)=>
     recordSecurityEvent(request,"target.assistant.service_request",outcome,{code});
   // Real configured server authentication is required; the development bypass never applies.
-  const auth=getAuthState(request);
-  if(!auth.enabled||!auth.configured){audit("rejected","auth_not_configured");return answer(503,"Staging unavailable");}
-  if(FORBIDDEN_HEADERS.some(name=>request.headers.has(name))){
+  if(!directLoopbackRequest(request.headers)){
     audit("rejected","not_direct");return answer(403,"Forbidden");
   }
   if(!serviceTokenMatches(request.headers.get("authorization"))){
     audit("rejected","token");return answer(401,"Authentication required");
   }
+  const auth=getAuthState(request);
+  if(!auth.enabled||!auth.configured){audit("rejected","auth_not_configured");return answer(503,"Staging unavailable");}
   const stagingDirectory=process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY;
   const expectedRestoreGeneration=process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION;
   const ownerUserId=process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID;

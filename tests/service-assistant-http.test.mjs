@@ -35,7 +35,7 @@ Object.assign(process.env,{
 });
 const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
 const {POST}=await import("../app/api/service/assistant/route.ts");
-const {serviceTokenMatches}=await import("../lib/service-assistant-token.ts");
+const {serviceTokenMatches,directLoopbackRequest}=await import("../lib/service-assistant-token.ts");
 const {createSessionToken,sessionCookieName}=await import("./support/owner-session-test-cookie.mjs");
 let serial=0;const fixtures=[];
 const originalFetch=globalThis.fetch;
@@ -81,6 +81,22 @@ test("token check is exact, constant-shape and fails closed on misconfiguration"
     assert.equal(serviceTokenMatches("Bearer "+TOKEN,configured),false,String(configured));
 });
 
+// Headers `next start` itself injects into every request on a direct loopback connection.
+const NEXT_DIRECT={"host":"127.0.0.1:3000","x-forwarded-for":"127.0.0.1","x-forwarded-host":"127.0.0.1:3000",
+  "x-forwarded-port":"3000","x-forwarded-proto":"http"};
+
+test("direct loopback check accepts what Next.js injects and refuses proxied requests",()=>{
+  const ok=extra=>directLoopbackRequest(new Headers({"content-type":"application/json",...extra}));
+  assert.equal(ok({}),true);
+  assert.equal(ok(NEXT_DIRECT),true);
+  assert.equal(ok({...NEXT_DIRECT,"x-forwarded-for":"::1"}),true);
+  assert.equal(ok({...NEXT_DIRECT,"x-forwarded-for":"::ffff:127.0.0.1"}),true);
+  for(const extra of [{"x-forwarded-for":"100.64.0.9"},{"x-forwarded-for":"127.0.0.1,100.64.0.9"},
+    {"x-forwarded-for":"10.0.0.1"},{"x-forwarded-proto":"https"},{"x-forwarded-host":"evil.invalid"},
+    {"Tailscale-User-Profile-Pic":"x"},{"Sec-Fetch-User":"?1"},{"COOKIE":"a=b"},{"Origin":"null"}])
+    assert.equal(ok({...NEXT_DIRECT,...extra}),false,JSON.stringify(extra));
+});
+
 test("service route refuses when disabled, unauthenticated, from a browser or via a proxy, without a model call",async()=>{
   fixture();local();let calls=0;
   globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
@@ -94,7 +110,8 @@ test("service route refuses when disabled, unauthenticated, from a browser or vi
     assert.equal((await request(undefined,{cookie:sessionCookieName+"="+createSessionToken()},null)).status,403);
     for(const [name,value] of [["cookie","x=1"],["origin","http://127.0.0.1:3000"],["sec-fetch-site","same-origin"],
       ["x-forwarded-for","100.64.0.9"],["forwarded","for=100.64.0.9"],["x-real-ip","100.64.0.9"],
-      ["tailscale-user-login","someone@example.invalid"]])
+      ["tailscale-user-login","someone@example.invalid"],["tailscale-headers-info","x"],["sec-fetch-dest","empty"],
+      ["x-forwarded-for","127.0.0.1, 100.64.0.9"],["x-forwarded-proto","https"],["x-forwarded-host","lumi.example.invalid"]])
       assert.equal((await request(undefined,{[name]:value})).status,403,name);
     const saved=process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256;
     delete process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256;
@@ -132,7 +149,7 @@ test("service route answers only from the configured owner's authorized context"
     return Response.json({choices:[{finish_reason:"stop",message:{content:"Synthetic owner answer"}}]});
   };
   try{
-    const res=await request({message:"Co mám příští úterý?"});
+    const res=await request({message:"Co mám příští úterý?"},NEXT_DIRECT);
     const result=await res.json();
     assert.equal(res.status,200,JSON.stringify(result));
     assert.deepEqual(result,{message:"Synthetic owner answer"});
