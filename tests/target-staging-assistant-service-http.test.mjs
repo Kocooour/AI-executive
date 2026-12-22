@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {after,test} from "node:test";
+
+const TOKEN="synthetic-service-token-"+"A".repeat(40);
+const vars=["AI_PROVIDER","LOCAL_AI_BASE_URL","NODE_ENV","AI_EXECUTIVE_DATA_DIR","AI_EXECUTIVE_AUTH_ENABLED",
+  "AI_EXECUTIVE_PASSWORD_HASH","AI_EXECUTIVE_SESSION_SECRET","AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED",
+  "AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_DIRECTORY","AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION",
+  "AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID"];
+const before=Object.fromEntries(vars.map(k=>[k,process.env[k]]));
+const root=mkdtempSync(path.join(os.tmpdir(),"lumi-service-assistant-http-"));
+const legacy=path.join(root,"legacy");
+mkdirSync(legacy);writeFileSync(path.join(legacy,"sentinel"),"unchanged");
+Object.assign(process.env,{
+  NODE_ENV:"production",AI_EXECUTIVE_DATA_DIR:legacy,AI_EXECUTIVE_AUTH_ENABLED:"true",
+  AI_EXECUTIVE_PASSWORD_HASH:"scrypt:"+Buffer.alloc(16,1).toString("base64url")+
+    ":"+Buffer.alloc(64,2).toString("base64url"),
+  AI_EXECUTIVE_SESSION_SECRET:"synthetic-service-assistant-session-secret-longer-than-32",
+  AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256:createHash("sha256").update(TOKEN).digest("hex"),
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED:"true",
+  AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED:"true",
+});
+const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
+const {POST,serviceTokenMatches}=await import("../app/api/target-staging/assistant/service/route.ts");
+const {createSessionToken,sessionCookieName}=await import("./support/owner-session-test-cookie.mjs");
+let serial=0;const fixtures=[];
+const originalFetch=globalThis.fetch;
+after(()=>{
+  globalThis.fetch=originalFetch;
+  for(const fx of fixtures)fx.db.close();
+  for(const [key,value] of Object.entries(before)){
+    if(value===undefined)delete process.env[key];else process.env[key]=value;
+  }
+  assert.equal(readFileSync(path.join(legacy,"sentinel"),"utf8"),"unchanged");
+  rmSync(root,{recursive:true,force:true});
+});
+function fixture(){
+  const stage=bootstrapIsolatedTargetStore({stagingDirectory:path.join(root,"stage-"+(++serial)),ownerUserId:"alice"});
+  const db=new DatabaseSync(stage.databasePath);db.exec("PRAGMA foreign_keys=ON");
+  db.prepare("INSERT INTO identities(id) VALUES ('bob')").run();
+  db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES ('bob-ws','personal','bob')").run();
+  db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) VALUES ('bob-private','bob','private','bob-ws','bob','unassigned')").run();
+  const insert=db.prepare("INSERT INTO tasks(id,area_id,project_id,title,assignee_user_id,due_on) VALUES (?,?,?,?,?,?)");
+  insert.run("p-alice",stage.unassignedAreaId,null,"Alice owner canary",null,"2020-01-01");
+  insert.run("p-bob","bob-private",null,"Bob private canary",null,"2020-01-01");
+  Object.assign(process.env,{
+    AI_EXECUTIVE_TARGET_STAGING_DIRECTORY:stage.directory,
+    AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION:stage.restoreGeneration,
+    AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID:"alice",
+  });
+  const fx={db,stage};fixtures.push(fx);return fx;
+}
+const url="http://127.0.0.1:3000/api/target-staging/assistant/service";
+function request(payload={message:"Co mám dnes?"},extra={},token=TOKEN){
+  const headers={"content-type":"application/json",...extra};
+  if(token!==null)headers.authorization="Bearer "+token;
+  return POST(new Request(url,{method:"POST",headers,body:JSON.stringify(payload)}));
+}
+const local=()=>{process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";};
+
+test("token check is exact, constant-shape and fails closed on misconfiguration",()=>{
+  const hash=createHash("sha256").update(TOKEN).digest("hex");
+  assert.equal(serviceTokenMatches("Bearer "+TOKEN,hash),true);
+  for(const header of [null,"","Bearer","bearer "+TOKEN,"Bearer "+TOKEN+"x","Bearer short","Basic "+TOKEN," Bearer "+TOKEN])
+    assert.equal(serviceTokenMatches(header,hash),false,String(header));
+  for(const configured of ["",hash.toUpperCase(),hash.slice(1),"z".repeat(64)])
+    assert.equal(serviceTokenMatches("Bearer "+TOKEN,configured),false,String(configured));
+});
+
+test("service route refuses when disabled, unauthenticated, from a browser or via a proxy, without a model call",async()=>{
+  fixture();local();let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
+  try{
+    process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED="false";
+    assert.equal((await request()).status,404);
+    process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED="true";
+    assert.equal((await request(undefined,{},null)).status,401);
+    assert.equal((await request(undefined,{},"B".repeat(43))).status,401);
+    // An owner browser cookie never substitutes for the service token.
+    assert.equal((await request(undefined,{cookie:sessionCookieName+"="+createSessionToken()},null)).status,403);
+    for(const [name,value] of [["cookie","x=1"],["origin","http://127.0.0.1:3000"],["sec-fetch-site","same-origin"],
+      ["x-forwarded-for","100.64.0.9"],["forwarded","for=100.64.0.9"],["x-real-ip","100.64.0.9"],
+      ["tailscale-user-login","someone@example.invalid"]])
+      assert.equal((await request(undefined,{[name]:value})).status,403,name);
+    const saved=process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256;
+    delete process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256;
+    assert.equal((await request()).status,401);
+    process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256=saved;
+    // The insecure development bypass never opens the service route.
+    process.env.NODE_ENV="development";process.env.AI_EXECUTIVE_AUTH_ENABLED="false";
+    assert.equal((await request()).status,503);
+    process.env.NODE_ENV="production";process.env.AI_EXECUTIVE_AUTH_ENABLED="true";
+    for(const payload of [{},{message:""},{message:"   "},{message:"a".repeat(2001)},{message:1},
+      {message:"hi",actor:"bob"},{messages:[{role:"user",content:"hi"}]},{message:"a\0b"}])
+      assert.equal((await request(payload)).status,400,JSON.stringify(payload).slice(0,40));
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("service route refuses nonlocal providers without a model call",async()=>{
+  fixture();let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
+  try{
+    for(const provider of ["openai","auto",""]){
+      process.env.AI_PROVIDER=provider;process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+      const res=await request();assert.equal(res.status,503);
+      assert.deepEqual(await res.json(),{error:"private_model_unavailable"});
+    }
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("service route answers only from the configured owner's authorized context",async()=>{
+  fixture();local();const captured=[];
+  globalThis.fetch=async(target,init)=>{
+    assert.match(String(target),/^http:\/\/127\.0\.0\.1:8765\/v1\/chat\/completions$/);
+    captured.push(JSON.parse(init.body));
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Synthetic owner answer"}}]});
+  };
+  try{
+    const res=await request({message:"Co mám příští úterý?"});
+    const result=await res.json();
+    assert.equal(res.status,200,JSON.stringify(result));
+    assert.deepEqual(result,{message:"Synthetic owner answer"});
+    assert.equal(res.headers.get("cache-control"),"no-store");
+    assert.equal(captured.length,1);
+    const [system,user,...rest]=captured[0].messages;
+    assert.equal(rest.length,0);assert.deepEqual(user,{role:"user",content:"Co mám příští úterý?"});
+    assert.equal(captured[0].tools,undefined);
+    assert.match(system.content,/Alice owner canary/);
+    assert.doesNotMatch(system.content,/Bob private canary/);
+    assert.match(system.content,/„příští úterý“ = úterý \d{4}-\d{2}-\d{2}/);
+    assert.match(system.content,/bez formátování Markdown/);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("service route withholds a reply after an in-flight ACL or plan change",async()=>{
+  const f=fixture();local();
+  try{
+    for(const mutate of [
+      ()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run(),
+      ()=>f.db.prepare("UPDATE identities SET revocation_epoch=revocation_epoch+1 WHERE id='alice'").run(),
+    ]){
+      globalThis.fetch=async()=>{mutate();return Response.json({choices:[{finish_reason:"stop",message:{content:"NEVER RELEASE RACE CANARY"}}]});};
+      const res=await request();const text=await res.text();
+      assert.equal(res.status,409,text);assert.doesNotMatch(text,/RACE CANARY/);
+    }
+  }finally{globalThis.fetch=originalFetch;}
+});

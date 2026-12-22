@@ -729,3 +729,14 @@ change or token rotation takes effect after a service restart. Keep connector
 configuration and credential files outside the public repository, readable by
 the Lumi service and writable only by the operator. Step 0 has no route or UI
 consumer.
+
+## Local service assistant (optional, default-off)
+
+`POST /api/target-staging/assistant/service` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.
+
+1. Generate a token on the server, outside Git, and keep only its hash in the service environment:
+   `umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' > /root/service-assistant.token`
+   `printf 'AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256=%s\n' "$(tr -d '\n' < /root/service-assistant.token | sha256sum | cut -d' ' -f1)"`
+2. Add that line and `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=true` to the service environment file, then restart through the normal deployment procedure. The #549 assistant flags must already be enabled.
+3. Hand the token file only to the calling local service account. Rotation: replace the hash, restart, then replace the caller's token. Revocation: set `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=false` or remove the hash and restart.
+4. Verify from the server: a request without the token returns 401; a request with `Origin` or `X-Forwarded-For` returns 403.
