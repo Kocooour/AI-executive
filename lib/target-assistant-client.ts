@@ -2,7 +2,7 @@
  * Generation and the server-issued context MAC fence every replay. The
  * browser also checks the current cookie + MAC before displaying a reply. */
 export type TargetChatMessage={role:"user"|"assistant";content:string};
-export type TargetChatError="private_model_unavailable"|"model_unavailable"|"offline"|"signed_out"|"request_failed";
+export type TargetChatError="private_model_unavailable"|"model_unavailable"|"offline"|"signed_out"|"context_changed"|"request_failed";
 type Snapshot={messages:readonly TargetChatMessage[];text:string;busy:boolean;checking:boolean;error:TargetChatError|null;suspended:boolean};
 export const EMPTY_TARGET_CHAT:Snapshot=Object.freeze({messages:[],text:"",busy:false,checking:false,error:null,suspended:false});
 const maxText=2000;
@@ -59,8 +59,13 @@ export function createTargetChat(options:{
     if(response.status===401){
       clear(false,"signed_out");
       options.onRefusal(typeof body?.code==="string"?body.code:"unauthorized");
-    }else clear(false,"request_failed");
+    }else clear(false,response.status===409?"context_changed":"request_failed");
   }
+  // After a failed send, keep the user's own unsent question for a retry (never across sign-out or conceal).
+  const keepQuestion=(text:string)=>{
+    if(!disposed&&!state.suspended&&state.error&&state.error!=="signed_out"&&!state.busy&&!state.text)
+      emit({...state,text});
+  };
   function cancel(){
     if(!controller)return;
     if(state.checking){clear(false);return;}
@@ -94,7 +99,13 @@ export function createTargetChat(options:{
       emit({...state,busy:false,checking:false,error,messages:reply===undefined?messages:
         [...messages,{role:"assistant",content:reply}]});
     };
-    timer=setTimeout(()=>{if(live())clear(false,"model_unavailable");},options.timeoutMs??100000);
+    timer=setTimeout(()=>{if(live()){clear(false,"model_unavailable");keepQuestion(text);}},options.timeoutMs??100000);
+    try{
+      await post();
+    }finally{
+      if(controller===null)keepQuestion(text);
+    }
+    async function post(){
     try{
       const response=await request({method:"POST",
         headers:{"content-type":"application/json",...authHeaders(witness)},signal:own.signal,
@@ -129,6 +140,7 @@ export function createTargetChat(options:{
       witness=token;finish(null,body.message);
     }catch(error){
       if(live())clear(false,error instanceof TypeError?"offline":"request_failed");
+    }
     }
   }
   return {

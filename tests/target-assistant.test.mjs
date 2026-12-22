@@ -69,7 +69,7 @@ test("generation and context MAC fence replay; cookie is reverified before displ
   assert.match(requests[2].body,/shared canary/);
   valid=false;await chat.revalidate();
   assert.deepEqual(chat.snapshot().messages,[]);
-  assert.equal(chat.snapshot().error,"request_failed");
+  assert.equal(chat.snapshot().error,"context_changed");
   await chat.send("fresh");
   assert.deepEqual(JSON.parse(requests[5].body),{messages:[{role:"user",content:"fresh"}]});
   assert.equal(requests[5].headers["x-lumi-assistant-context"],undefined);
@@ -88,6 +88,24 @@ test("409 refusal discards previous transcript and generation mismatch on final 
   await chat.send("second");assert.deepEqual(chat.snapshot().messages,[]);
   await chat.send("third");assert.deepEqual(chat.snapshot().messages,[]);
   assert.equal(refusalCode,"unauthorized");chat.dispose();
+});
+
+test("failed send keeps the unsent question for retry, but never after sign-out",async()=>{
+  let status=409;
+  const chat=createTargetChat({generation,current:()=>true,onRefusal:()=>{},
+    fetch:async(_,init)=>init.method==="POST"?Response.json({error:status===503?"model_unavailable":"x"},{status}):
+      new Response(null,{status:204})});
+  chat.setText("Co mám zítra?");await chat.send();
+  assert.equal(chat.snapshot().error,"context_changed");
+  assert.equal(chat.snapshot().text,"Co mám zítra?");
+  assert.deepEqual(chat.snapshot().messages,[]);
+  status=503;await chat.send();
+  assert.equal(chat.snapshot().error,"model_unavailable");
+  assert.equal(chat.snapshot().text,"Co mám zítra?");
+  status=401;await chat.send();
+  assert.equal(chat.snapshot().error,"signed_out");
+  assert.equal(chat.snapshot().text,"");
+  chat.dispose();
 });
 
 test("cancel during final cookie verification clears checking state and ignores late verification",async()=>{
