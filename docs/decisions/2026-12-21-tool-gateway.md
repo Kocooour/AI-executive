@@ -50,7 +50,7 @@ v paměti, obnovuje ho 60 sekund před vypršením a nejvýše jednou po 401 v r
 jednoho objevení nástrojů nebo volání. Souběžné požadavky sdílejí jednu obnovu.
 Chybějící `refresh_token` v odpovědi znamená beze změny, odlišný je chyba
 `connector_failed`. Soubor se nikdy nepřepisuje. Redakce výsledků platí pro
-refresh token i vydané přístupové tokeny.
+refresh token i posledních 16 vydaných přístupových tokenů.
 
 Denní limit rezervuje jedno volání ještě před odesláním platného
 `tools/call`, včetně případů, kdy odpověď selže nebo vyprší. Počítadlo

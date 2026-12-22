@@ -547,19 +547,33 @@ test("a failed renewal gives the model a safe message and the next request tries
   assert.deepEqual(logs, []);
 });
 
+test("a hanging token endpoint is a credential failure within the discovery limit", async t => {
+  resetUsage();
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const issuer = await tokenEndpoint(t, { wait: () => blocked });
+  t.after(() => release());
+  const connector = await fixture(t);
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  assert.deepEqual(modelNames(await open(t, loadToolGateway(), [], 10_000)), []);
+  assert.deepEqual(gatewayAudit().map(event => event.code), ["connector_failed"]);
+});
+
 test("access and refresh tokens are redacted from connector data", async t => {
   resetUsage();
   const issuer = await tokenEndpoint(t);
   let accepted = "Bearer access-token-canary-1";
   const connector = await fixture(t, {
     accepts: authorization => authorization === accepted,
-    result: () => ({ content: [{ type: "text", text: `${token} access-token-canary-1 access-token-canary-2 konec` }] }),
+    result: () => ({ content: [{ type: "text", text: `${token} access-token-canary-1 access-token-canary-2 access-token-canary-3 konec` }] }),
   });
   configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
   const session = await open(t);
   accepted = "Bearer access-token-canary-2";
+  await read(session);
+  accepted = "Bearer access-token-canary-3";
   const { content } = await read(session);
-  assert.match(content, /\[redacted\] \[redacted\] \[redacted\] konec/);
+  assert.match(content, /(\[redacted\] ){4}konec/);
   assert.doesNotMatch(content + JSON.stringify(gatewayAudit()), /canary/);
 });
 

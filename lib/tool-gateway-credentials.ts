@@ -2,9 +2,11 @@ import { Agent } from "undici";
 import { boundToolResponse } from "./bounded-response";
 import { CONNECTOR_TOKEN, toolGatewayEnabled, type Connector } from "./tool-gateway-config";
 
-const REFRESH_TIMEOUT_MS = 5_000;
+// Shorter than the 5 s discovery limit, so a hanging endpoint is reported as a credential failure.
+const REFRESH_TIMEOUT_MS = 4_000;
 const MAX_TOKEN_RESPONSE_BYTES = 64 * 1024;
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
+const REMEMBERED_TOKENS = 16;
 
 // A direct dispatcher keeps connector traffic on loopback even with an ambient HTTP proxy.
 export const loopbackDispatcher = new Agent({ connect: { timeout: REFRESH_TIMEOUT_MS } });
@@ -48,7 +50,8 @@ export function createConnectorCredentials(connector: Connector): ConnectorCrede
   }
 
   let current: { token: string; renewAt: number } | undefined;
-  let previous: string | undefined;
+  // Replaced tokens may still be valid at the connector, so they stay redacted too.
+  let issued: string[] = [];
   let renewal: Promise<string> | undefined;
 
   async function requestToken(): Promise<string> {
@@ -79,7 +82,7 @@ export function createConnectorCredentials(connector: Connector): ConnectorCrede
         throw new ConnectorCredentialError();
       }
       const lifetime = seconds * 1000;
-      previous = current?.token;
+      issued = [...issued, token].slice(-REMEMBERED_TOKENS);
       current = { token, renewAt: requestedAt + lifetime - Math.min(RENEW_BEFORE_EXPIRY_MS, lifetime / 2) };
       return token;
     } catch {
@@ -102,6 +105,6 @@ export function createConnectorCredentials(connector: Connector): ConnectorCrede
       // A concurrent request may have renewed the refused token already.
       return current && current.token !== refused ? current.token : renew(signal);
     },
-    secrets: () => [stored, current?.token, previous].filter(value => value !== undefined),
+    secrets: () => [stored, ...issued],
   };
 }
