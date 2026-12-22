@@ -34,7 +34,8 @@ Object.assign(process.env,{
   AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED:"true",
 });
 const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
-const {POST,serviceTokenMatches}=await import("../app/api/target-staging/assistant/service/route.ts");
+const {POST}=await import("../app/api/service/assistant/route.ts");
+const {serviceTokenMatches}=await import("../lib/service-assistant-token.ts");
 const {createSessionToken,sessionCookieName}=await import("./support/owner-session-test-cookie.mjs");
 let serial=0;const fixtures=[];
 const originalFetch=globalThis.fetch;
@@ -63,7 +64,7 @@ function fixture(){
   });
   const fx={db,stage};fixtures.push(fx);return fx;
 }
-const url="http://127.0.0.1:3000/api/target-staging/assistant/service";
+const url="http://127.0.0.1:3000/api/service/assistant";
 function request(payload={message:"Co mám dnes?"},extra={},token=TOKEN){
   const headers={"content-type":"application/json",...extra};
   if(token!==null)headers.authorization="Bearer "+token;

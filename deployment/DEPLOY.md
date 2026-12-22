@@ -732,7 +732,7 @@ consumer.
 
 ## Local service assistant (optional, default-off)
 
-`POST /api/target-staging/assistant/service` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.
+`POST /api/service/assistant` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.
 
 1. Generate a token on the server, outside Git, and keep only its hash in the service environment:
    `umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' > /root/service-assistant.token`

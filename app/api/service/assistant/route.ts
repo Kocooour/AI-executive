@@ -8,19 +8,19 @@
  * the loopback listener directly. No tools, no writes, no history replay.
  */
 import path from "node:path";
-import {createHash,timingSafeEqual} from "node:crypto";
-import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../../lib/http-security";
-import {getAuthState} from "../../../../../lib/auth";
-import {recordSecurityEvent} from "../../../../../lib/security-audit";
-import {stagingAnchorRefusal} from "../../../../../lib/target-staging-http-identity";
+import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../lib/http-security";
+import {getAuthState} from "../../../../lib/auth";
+import {recordSecurityEvent} from "../../../../lib/security-audit";
+import {stagingAnchorRefusal} from "../../../../lib/target-staging-http-identity";
 import {
   readStagingMyPlanTwoDayInChild,readStagingMyPlanDayInChild,
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
-} from "../../../../../lib/target-staging-read-process";
-import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../../lib/target-assistant-context";
-import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../../lib/server-ai-provider";
-import {relativeDatesHint} from "../../../../../lib/relative-dates";
-import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../../lib/target-staging-durable-session";
+} from "../../../../lib/target-staging-read-process";
+import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
+import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
+import {serviceTokenMatches} from "../../../../lib/service-assistant-token";
+import {relativeDatesHint} from "../../../../lib/relative-dates";
+import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
@@ -38,8 +38,6 @@ const enabled=()=>FLAGS.every(flag=>process.env[flag]==="true");
 const answer=(status:number,error:string)=>Response.json({error},{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const actor=/^[A-Za-z0-9_.:@-]{1,120}$/;
-const bearer=/^Bearer ([A-Za-z0-9_-]{43,128})$/;
-const sha256Hex=/^[0-9a-f]{64}$/;
 // A browser or any reverse proxy adds at least one of these. The service talks
 // to the loopback listener directly and sends none of them.
 const FORBIDDEN_HEADERS=["cookie","origin","referer","sec-fetch-site","sec-fetch-mode",
@@ -48,15 +46,6 @@ const FORBIDDEN_HEADERS=["cookie","origin","referer","sec-fetch-site","sec-fetch
 const MAX_MESSAGE=2000;
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
-
-/** Constant-time token check against the configured SHA-256; any misconfiguration refuses. */
-export function serviceTokenMatches(header:string|null,configured=process.env.AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256):boolean{
-  if(!configured||!sha256Hex.test(configured)||!header)return false;
-  const match=bearer.exec(header);
-  if(!match)return false;
-  const presented=createHash("sha256").update(match[1],"utf8").digest();
-  return timingSafeEqual(presented,Buffer.from(configured,"hex"));
-}
 
 function parseMessage(body:unknown):string{
   if(!body||typeof body!=="object"||Array.isArray(body)||Object.keys(body).join(",")!=="message")
