@@ -327,6 +327,10 @@ for(const width of [390,1280]){
     await expect.poll(()=>plan(id)).toBe(localDay(5));
     expect(net.count("/personal-when/command")).toBe(1);
     expect(one("SELECT due_on AS d FROM tasks WHERE id=?",early(id))?.d).toBe(due);
+    // The committed command starts an asynchronous real-store slice refresh.
+    // Wait until a ready Today group excludes this task before the next test seeds SQLite.
+    await expect(root.getByRole("region",{name:/^Dnes a dřívější/})
+      .filter({hasNot:page.getByText(title,{exact:true})})).toBeVisible();
     pop=page.getByTestId("target-when-popover");void pop;
   });
 

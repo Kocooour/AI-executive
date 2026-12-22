@@ -300,6 +300,8 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     await clickWhenDay(popover,localDay(3));
     await expect.poll(()=>withDb(db=>(db.prepare("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id=?")
       .get(id,store!.ownerUserId) as {d?:string}|undefined)?.d??null)).toBe(localDay(3));
+    await expect(root.getByRole("region",{name:/^Dnes a dřívější/})
+      .filter({hasNot:page.getByText(title,{exact:true})})).toBeVisible();
   }finally{resetBrowserClock();}
 });
 
