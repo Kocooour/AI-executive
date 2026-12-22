@@ -162,3 +162,12 @@ export function targetPlanningUiConfig(env:TargetUiEnv):TargetPlanningUi{
       env["AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED"]==="true",
   };
 }
+
+/** #549: independent gate for target assistant, with its source read gates. */
+export const targetAssistantUiEnabled=(env:TargetUiEnv):boolean=>
+  TARGET_UI_MY_PLAN_FLAGS.every(name=>env[name]==="true")&&[
+    "AI_EXECUTIVE_TARGET_UI_ASSISTANT_ENABLED",
+    "AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED",
+    "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED",
+    "AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED",
+  ].every(name=>env[name]==="true");

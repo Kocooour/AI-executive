@@ -16,6 +16,7 @@ import {DatabaseSync} from "node:sqlite";
 import path from "node:path";
 import {clickWhenDay,freezeBrowserClock,localDay,monthGrid,openWhen,resetBrowserClock,revealWhenDay} from "./target-when-helpers";
 import {closeSpecArea,ensureSpecArea,openTasksIn} from "./target-spec-isolation";
+import {PERSONAL_ACCEPTANCE_TIME_ZONE} from "./target-personal-time-zone";
 
 test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E!=="true",
   "requires the isolated real target SQLite and authenticated owner profile");
@@ -267,6 +268,8 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     const utcDay=new Date(frozen).toISOString().slice(0,10);
     expect(localDay(0),"00:30 in Prague is already the next calendar day").not.toBe(utcDay);
     expect(localDay(-1)).toBe(utcDay);
+    expect(withDb(db=>(db.prepare("SELECT time_zone FROM personal_notification_settings WHERE user_id=?")
+      .get(store!.ownerUserId) as {time_zone:string}).time_zone)).toBe(PERSONAL_ACCEPTANCE_TIME_ZONE);
     const t=stamp(),title="534 datum "+t,id="0-534-d-"+t;
     withDb(db=>{
       db.prepare("INSERT INTO tasks(id,area_id,title) VALUES (?,?,?)").run(id,SPEC_AREA,title);
@@ -276,7 +279,7 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const root=page.getByTestId("target-my-plan");
     await expect(root).toBeVisible();
-    expect(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe("Europe/Prague");
+    expect(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(PERSONAL_ACCEPTANCE_TIME_ZONE);
     expect(await page.evaluate(()=>Date.now())).toBe(frozen);
     // Planned for the browser's today: shown in "Dnes a dřívější".
     await expect(page.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();
@@ -285,12 +288,20 @@ test("#534 dates follow the browser's Europe/Prague day with the clock frozen at
     await expect(popover.locator('[data-day="'+localDay(0)+'"]')).toHaveAttribute("aria-current","date");
     // In a calendar month starting on Monday the preceding UTC day may be outside the grid.
     const pastCell=popover.locator('[data-day="'+utcDay+'"]');
-    if(utcDay<monthGrid(localDay(0)).monday)await expect(pastCell).toHaveCount(0);
-    else await expect(pastCell).toBeDisabled(); // the UTC day is already past here
+    await expect(popover.getByTestId("target-when-prev")).toBeDisabled();
+    if(utcDay<monthGrid(localDay(0)).monday){
+      await expect(pastCell).toHaveCount(0);
+    }else{
+      // A rendered UTC day must be explicitly past and cannot be selected.
+      await expect(pastCell).toHaveAttribute("data-past","true");
+      await expect(pastCell).toBeDisabled();
+    }
     await expect(await revealWhenDay(popover,localDay(1))).toHaveAttribute("aria-label",/Zítra/);
     await clickWhenDay(popover,localDay(3));
     await expect.poll(()=>withDb(db=>(db.prepare("SELECT when_on AS d FROM personal_task_plans WHERE task_id=? AND user_id=?")
       .get(id,store!.ownerUserId) as {d?:string}|undefined)?.d??null)).toBe(localDay(3));
+    await expect(root.getByRole("region",{name:/^Dnes a dřívější/})
+      .filter({hasNot:page.getByText(title,{exact:true})})).toBeVisible();
   }finally{resetBrowserClock();}
 });
 

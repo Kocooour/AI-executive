@@ -1330,11 +1330,11 @@ export function parseStagingGlobalProjectPage(
 
 export async function readStagingGlobalProjectPageInChild(
   config:StagingPersonalReadConfig,scope:TargetGlobalTaskScope,
-  limit:number,offset:number,
+  limit:number,offset:number,signal?:AbortSignal,
 ):Promise<TargetGlobalProjectPage|null>{
   const payload=await runChild(config,"target-staging-global-project-child.mjs",[
     scope,String(limit),String(offset),
-  ]);
+  ],signal);
   const parsed=parseStagingGlobalProjectPage(payload,scope,limit);
   if(payload!==null&&!parsed)logStagingFailure("global_projects","invalid_child_dto");
   return parsed;
@@ -1529,11 +1529,11 @@ export function parseStagingMyPlanDayPage(
 export async function readStagingMyPlanDayInChild(
   config:StagingPersonalReadConfig,areaFilter:MyPlanTaskAreaFilter,
   window:MyPlanTaskDayWindow,evaluationDate:string,throughDate:string|null,
-  limit:number,offset:number,
+  limit:number,offset:number,signal?:AbortSignal,
 ):Promise<MyPlanDayTaskPage|null>{
   const payload=await runChild(config,"target-staging-my-plan-day-child.mjs",[
     areaFilter,window,evaluationDate,throughDate??"-",String(limit),String(offset),
-  ]);
+  ],signal);
   const parsed=parseStagingMyPlanDayPage(payload,areaFilter,window,
     evaluationDate,throughDate,limit);
   if(payload!==null&&!parsed)logStagingFailure("my_plan_day","invalid_child_dto");
@@ -1664,11 +1664,11 @@ export function parseStagingAttentionPage(
 }
 export async function readStagingAttentionInChild(
   config:StagingPersonalReadConfig,areaFilter:AttentionAreaFilter,view:AttentionView,
-  evaluatedAtMs:number,limit:number,offset:number,
+  evaluatedAtMs:number,limit:number,offset:number,signal?:AbortSignal,
 ):Promise<TargetAttentionProfilePage|null>{
   const payload=await runChild(config,"target-staging-attention-child.mjs",[
     areaFilter,view,String(evaluatedAtMs),String(limit),String(offset),
-  ]);
+  ],signal);
   const parsed=parseStagingAttentionPage(payload,areaFilter,view,
     evaluatedAtMs,limit);
   if(payload!==null&&!parsed)logStagingFailure("attention","invalid_child_dto");
@@ -1681,12 +1681,12 @@ export async function readStagingAttentionInChild(
 export async function readStagingMyPlanTwoDayInChild(
   config:StagingPersonalReadConfig,areaFilter:MyPlanTaskAreaFilter,
   evaluationDate:string,nextDate:string,limit:number,
-  positions:{today:number;tomorrow:number;undated:number},
+  positions:{today:number;tomorrow:number;undated:number},signal?:AbortSignal,
 ):Promise<{today:MyPlanDayTaskPage;tomorrow:MyPlanDayTaskPage;undated:MyPlanDayTaskPage}|null>{
   const payload=await runChild(config,"target-staging-my-plan-slice-child.mjs",[
     areaFilter,evaluationDate,nextDate,String(limit),
     String(positions.today),String(positions.tomorrow),String(positions.undated),
-  ]);
+  ],signal);
   if(!payload||typeof payload!=="object"||Array.isArray(payload))return null;
   const p=payload as Record<string,unknown>;
   if(Object.keys(p).sort().join(",")!=="ok,today,tomorrow,undated"||

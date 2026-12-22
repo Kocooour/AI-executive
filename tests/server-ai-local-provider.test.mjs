@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import {completeServerAI,localCalendarHint,LOCAL_AI_UNAVAILABLE} from "../lib/server-ai-provider.ts";
+import {completeLocalOnly,completeServerAI,localCalendarHint,LOCAL_AI_UNAVAILABLE} from "../lib/server-ai-provider.ts";
 
 const KEYS=["AI_PROVIDER","LOCAL_AI_BASE_URL","LOCAL_AI_MODEL","OPENAI_API_KEY","HERMES_AI_ENABLED","HERMES_BRIDGE_TOKEN"];
 async function withEnv(env,handler){
@@ -53,6 +53,21 @@ test("AI_PROVIDER=local calls the local endpoint with default_model and strips t
     assert.deepEqual(body.chat_template_kwargs,{enable_thinking:false});
     assert.equal(body.temperature,0,"same greedy profile as the accepted eval");
     assert.equal(calls[0].options.headers.authorization,undefined,"no cloud key leaks to the local server");
+  });
+});
+
+test("legacy local dispatch keeps #554 deterministic user-request date hint",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
+    let sent;
+    globalThis.fetch=async(_,init)=>{sent=JSON.parse(init.body);return chat("Ahoj");};
+    const prompt="Úkoly: Pozítří koupit mléko\nUser request: Co mám dnes?";
+    assert.equal((await completeServerAI(prompt)).message,"Ahoj");
+    assert.equal(sent.messages[1].content,prompt);
+    const system=sent.messages[0].content;
+    const today=system.match(/Dnes je (\S+ \d{4}-\d{2}-\d{2})\./)?.[1];
+    assert.ok(today);
+    assert.ok(system.includes("„dnes“ = "+today));
+    assert.doesNotMatch(system,/„pozítří“\s*=/i);
   });
 });
 
@@ -153,4 +168,47 @@ test("local failures log only a fixed code, never response text or the URL",asyn
       assert.ok(urls.length<=1,c.name);
     });
   }
+});
+
+test("target chat requires explicit local configuration and never makes a cloud request",async()=>{
+  for(const env of [{},{AI_PROVIDER:"hermes"},{AI_PROVIDER:"openai"},{AI_PROVIDER:""},{AI_PROVIDER:"typo"},{AI_PROVIDER:"local",LOCAL_AI_BASE_URL:""}]){
+    await withEnv({OPENAI_API_KEY:"key",HERMES_AI_ENABLED:"true",HERMES_BRIDGE_TOKEN:"token",
+      LOCAL_AI_BASE_URL:"http://local.test/v1",...env},async()=>{
+      let calls=0;
+      globalThis.fetch=async()=>{calls++;return chat("unexpected");};
+      assert.deepEqual(await completeLocalOnly([{role:"user",content:"private"}]),{ok:false,code:"private_model_unavailable"});
+      assert.equal(calls,0);
+    });
+  }
+});
+test("target chat sends only to local endpoint, strips thinking and bounds UTF-8 output",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1",OPENAI_API_KEY:"never"},async()=>{
+    const messages=[{role:"system",content:"private data"},{role:"user",content:"Co mám dnes?"}];
+    let calls=0;
+    globalThis.fetch=async(url,options)=>{
+      calls++;
+      assert.equal(url,"http://local.test/v1/chat/completions");
+      assert.equal(options.redirect,"error");
+      assert.equal(options.headers.authorization,undefined);
+      assert.deepEqual(JSON.parse(options.body).messages,messages);
+      return chat("<think>private reasoning</think>"+"🙂".repeat(3000));
+    };
+    const result=await completeLocalOnly(messages);
+    assert.equal(result.ok,true);
+    assert.ok(Buffer.byteLength(result.message)<=8192);
+    assert.ok(result.message.endsWith("[…]"));
+    assert.ok(!result.message.includes("private reasoning"));
+    assert.equal(calls,1);
+  });
+});
+test("target local failure exposes and logs only fixed codes",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
+    const logged=[],oldError=console.error;
+    console.error=(...args)=>logged.push(args);
+    try{
+      globalThis.fetch=async()=>new Response("SECRET-CANARY",{status:200});
+      assert.deepEqual(await completeLocalOnly([{role:"user",content:"SECRET-CANARY"}]),{ok:false,code:"model_unavailable"});
+      assert.deepEqual(logged,[["Target local AI request failed","invalid_json"]]);
+    }finally{console.error=oldError;}
+  });
 });

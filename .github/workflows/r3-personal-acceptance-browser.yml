@@ -31,9 +31,15 @@ on:
       - "e2e/v2-noc-shell.spec.ts"
       - "e2e/target-personal-defer-complete.spec.ts"
       - "e2e/target-when-helpers.ts"
+      - "e2e/target-personal-time-zone.ts"
       - "app/ui/target-when-popover.css"
       - "e2e/target-personal-quick-actions-532.spec.ts"
       - "e2e/target-personal-lists-534.spec.ts"
+      - "e2e/target-personal-assistant.spec.ts"
+      - "e2e/run-target-personal-assistant.sh"
+      - "e2e/teardown.ts"
+      - "app/ui/views/target-assistant-panel.tsx"
+      - "lib/server-ai-provider.ts"
       - "e2e/target-spec-isolation.ts"
       - "app/ui/target-task-quick-actions.css"
       - "app/ui/target-overview.css"
@@ -77,10 +83,9 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     name: Personal acceptance on the real isolated store (Chromium)
     runs-on: ubuntu-24.04
-    # #532 added the quick-actions suite (~8 min, three tests wait for the real 60 s ACL tick); the whole
-    # job took ~38 min, so 40 cancelled a slower runner before the log checks. Tests are unchanged.
-    # Release gate run 50684950546 on c919c0fb passed every suite it reached but was cancelled at 55 min
-    # on a slower runner. Allow all suites and final evidence checks to finish; no test or assertion changes.
+    # #532 includes real 60 s ACL ticks and #549 adds eight fresh-store invocations.
+    # Slower runs 50546963315 and 50684950546 hit the previous 55-minute limit.
+    # Allow all suites and final evidence checks to finish; assertions are unchanged.
     timeout-minutes: 75
     env:
       CI: "true"
@@ -192,6 +197,25 @@ jobs:
         run: |
           set -o pipefail
           pnpm exec playwright test e2e/target-personal-lists-534.spec.ts --project=desktop --output=test-results/lists-534 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
+      - name: "#549 chat via local-only loopback model (390/1280, Night + Light, real SQLite)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        env:
+          LUMI_TARGET_ASSISTANT_E2E: "local"
+        run: |
+          set -o pipefail
+          bash e2e/run-target-personal-assistant.sh local test-results/assistant "$RUNNER_TEMP/lumi-personal-browser.log"
+          for theme in night light; do
+            for width in 390 1280; do
+              test "$(find test-results/assistant -type f -name "assistant-$theme-$width.png" -size +0c | wc -l)" -eq 1
+            done
+          done
+      - name: "#549 nonlocal configuration refuses target chat without a model request"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        env:
+          LUMI_TARGET_ASSISTANT_E2E: "nonlocal"
+        run: |
+          set -o pipefail
+          bash e2e/run-target-personal-assistant.sh nonlocal test-results/assistant-nonlocal "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         env:

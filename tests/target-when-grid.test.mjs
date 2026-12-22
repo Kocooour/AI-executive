@@ -15,6 +15,23 @@ test("calendar month starts Monday, spans five or six full weeks and crosses the
   assert.equal(feb.length,35);assert.equal(feb[0],"2027-02-01");assert.equal(feb[34],"2027-03-07");
   assert.equal(g.whenGridDays("2028-02-14",0).includes("2028-02-29"),true);
 });
+test("Prague midnight #534: prior UTC day is present only if within the initial month grid",()=>{
+  const cases=[
+    ["2026-12-20T23:30:00Z","2026-12-21","2026-11-30",true], // Sunday -> Monday, same month
+    ["2027-01-31T23:30:00Z","2027-02-01","2027-02-01",false], // Sunday -> Monday, new month
+    ["2026-12-31T23:30:00Z","2027-01-01","2026-12-28",true], // year boundary, visible past padding
+  ];
+  const prague=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit"});
+  for(const [instant,today,first,rendered] of cases){
+    assert.equal(prague.format(new Date(instant)),today);
+    const utcDay=instant.slice(0,10),days=g.whenGridDays(today,0);
+    assert.ok(utcDay<today);
+    assert.equal(days[0],first);
+    assert.ok(days.includes(today));
+    assert.equal(days.includes(utcDay),rendered);
+    assert.deepEqual(g.whenGridDays(today,-1),days,"cannot navigate before this month");
+  }
+});
 test("keyboard moves by day/week, clamps at today and crosses calendar month edges",()=>{
   assert.deepEqual(g.moveWhenFocus("2026-12-09",0,"2026-12-10","ArrowRight"),{day:"2026-12-11",page:0});
   assert.deepEqual(g.moveWhenFocus("2026-12-09",0,"2026-12-10","ArrowDown"),{day:"2026-12-17",page:0});

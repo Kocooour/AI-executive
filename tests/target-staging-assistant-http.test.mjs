@@ -1,0 +1,312 @@
+import assert from "node:assert/strict";
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {DatabaseSync} from "node:sqlite";
+import {after,test} from "node:test";
+
+const vars=["AI_PROVIDER","LOCAL_AI_BASE_URL","AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED","NODE_ENV","AI_EXECUTIVE_DATA_DIR","AI_EXECUTIVE_AUTH_ENABLED",
+  "AI_EXECUTIVE_PASSWORD_HASH","AI_EXECUTIVE_SESSION_SECRET",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_DIRECTORY",
+  "AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION",
+  "AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID"];
+const before=Object.fromEntries(vars.map(k=>[k,process.env[k]]));
+const root=mkdtempSync(path.join(os.tmpdir(),"lumi-549-assistant-http-"));
+const legacy=path.join(root,"legacy");
+mkdirSync(legacy);writeFileSync(path.join(legacy,"sentinel"),"unchanged");
+Object.assign(process.env,{
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED:"true",
+  NODE_ENV:"production",AI_EXECUTIVE_DATA_DIR:legacy,AI_EXECUTIVE_AUTH_ENABLED:"true",
+  AI_EXECUTIVE_PASSWORD_HASH:"scrypt:"+Buffer.alloc(16,1).toString("base64url")+
+    ":"+Buffer.alloc(64,2).toString("base64url"),
+  AI_EXECUTIVE_SESSION_SECRET:"synthetic-assistant-http-session-secret-longer-than-32",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED:"true",
+  AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED:"true",
+});
+const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
+const durable=await import("../lib/target-staging-durable-session.ts");
+const {createSessionToken,sessionCookieName}=await import("./support/owner-session-test-cookie.mjs");
+const {POST,GET}=await import("../app/api/target-staging/assistant/route.ts");
+const {resolveStagingHttpIdentity}=await import("../lib/target-staging-http-identity.ts");
+const {targetAuthGeneration}=await import("../lib/target-staging-session-generation.ts");
+const {getDatabase}=await import("../lib/server-store.ts");
+const {assistantSnapshotMatches}=await import("../lib/target-assistant-context.ts");
+const {readStagingMyPlanTwoDayInChild,readStagingMyPlanDayInChild,
+  readStagingAttentionInChild,readStagingGlobalProjectPageInChild}=await import("../lib/target-staging-read-process.ts");
+let serial=0;const fixtures=[];
+after(()=>{
+  for(const fx of fixtures)fx.db.close();
+  for(const [key,value] of Object.entries(before)){
+    if(value===undefined)delete process.env[key];
+    else process.env[key]=value;
+  }
+  assert.equal(readFileSync(path.join(legacy,"sentinel"),"utf8"),"unchanged");
+  rmSync(root,{recursive:true,force:true});
+});
+function fixture(){
+  const stage=bootstrapIsolatedTargetStore({
+    stagingDirectory:path.join(root,"stage-"+(++serial)),ownerUserId:"alice",
+  });
+  const db=new DatabaseSync(stage.databasePath);db.exec("PRAGMA foreign_keys=ON");
+  for(const who of ["bob","carol","erin"]){
+    db.prepare("INSERT INTO identities(id) VALUES (?)").run(who);
+    db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES (?,'personal',?)")
+      .run(who+"-ws",who);
+    db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id,system_key) VALUES (?,?,'private',?,?,'unassigned')")
+      .run(who+"-private",who,who+"-ws",who);
+  }
+  for(const [ws,who] of [["family","alice"],["hidden","erin"]]){
+    db.prepare("INSERT INTO workspaces(id,kind,owner_user_id) VALUES (?,'shared',?)")
+      .run(ws,who);
+    db.prepare("INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES (?,?,'shared',?,?)")
+      .run(ws+"-area",ws,ws,who);
+  }
+  for(const [area,who,role] of [
+    ["family-area","alice","admin"],["family-area","bob","editor"],
+    ["family-area","carol","viewer"],["hidden-area","erin","admin"],
+  ])db.prepare("INSERT INTO area_members(area_id,user_id,role) VALUES (?,?,?)")
+    .run(area,who,role);
+  for(const [id,area,title] of [
+    ["family-project","family-area","Shared project canary"],
+    ["hidden-project","hidden-area","Forbidden project canary"],
+    ["bob-project","bob-private","Bob private project"],
+    ["carol-project","carol-private","Carol private project"],
+  ])db.prepare("INSERT INTO projects(id,area_id,title) VALUES (?,?,?)").run(id,area,title);
+  const insert=db.prepare("INSERT INTO tasks(id,area_id,project_id,title,assignee_user_id,due_on) VALUES (?,?,?,?,?,?)");
+  // Dates far in the past: always overdue/passed against the real server clock.
+  for(const row of [
+    ["p-alice",stage.unassignedAreaId,null,"Alice secret",null,"2020-01-01"],
+    ["p-bob1",null,"bob-project","Bob one",null,"2020-01-01"],
+    ["p-carol","carol-private",null,"Carol own task",null,"2020-01-01"],
+    // Viewers cannot be assigned tasks by the schema; their readable project and own private task are positive witnesses.
+    ["p-bob2","bob-private",null,"Bob two",null,"2020-01-02"],
+    ["p-bobplan","bob-private",null,"Bob planned",null,null],
+    ["s-bob","family-area",null,"Assigned Bob","bob","2020-01-03"],
+    ["s-alice","family-area",null,"Assigned Alice","alice","2020-01-01"],
+    ["s-unassigned","family-area",null,"Unassigned",null,"2020-01-01"],
+    ["p-erin","erin-private",null,"Erin secret",null,"2020-01-01"],
+    ["hidden","hidden-area",null,"Hidden","erin","2020-01-01"],
+  ])insert.run(...row);
+  assert.throws(()=>insert.run("viewer-assignment","family-area",null,"Invalid viewer assignment","carol","2020-01-01"));
+  db.prepare("INSERT INTO personal_task_plans(user_id,task_id,when_on) VALUES ('bob','p-bobplan','2020-01-05')").run();
+  const store={stagingDirectory:stage.directory,expectedRestoreGeneration:stage.restoreGeneration};
+  Object.assign(process.env,{
+    AI_EXECUTIVE_TARGET_STAGING_DIRECTORY:stage.directory,
+    AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION:stage.restoreGeneration,
+    AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID:"alice",
+  });
+  const fx={db,store,stage};fixtures.push(fx);return fx;
+}
+const base="http://localhost:3001/api/target-staging/assistant";
+const owner=()=>sessionCookieName+"="+createSessionToken();
+function login(f,who){
+  const session=durable.issueDurableTargetStagingSession(f.store,who,900);
+  assert.equal(session.ok,true,JSON.stringify(session));
+  return durable.TARGET_STAGING_SESSION_COOKIE+"="+session.sessionToken;
+}
+
+const originalFetch=globalThis.fetch;
+after(()=>{globalThis.fetch=originalFetch;});
+const body={messages:[{role:"user",content:"Co mám dnes?"}]};
+const generationHeader="x-lumi-assistant-generation",contextHeader="x-lumi-assistant-context";
+function generation(cookie){
+  const identity=resolveStagingHttpIdentity(new Request(base,{headers:{cookie}}));
+  if(!identity)return "";
+  const live=durable.readTargetStagingAuthEpochLive(fixtures.at(-1).store,
+    identity.kind==="owner"?{ownerUserId:"alice"}:{tokenHash:identity.tokenHash});
+  assert.equal(live.ok,true);
+  return targetAuthGeneration(new Request(base,{headers:{cookie}}),identity,live.epoch);
+}
+function request(cookie=owner(),payload=body,origin="http://localhost:3001",extra={}){
+  return POST(new Request(base,{method:"POST",headers:{cookie,origin,
+    "content-type":"application/json","x-forwarded-for":"10.99.17."+Math.max(1,serial),
+    [generationHeader]:generation(cookie),...extra},body:JSON.stringify(payload)}));
+}
+function verify(cookie,token,expected=generation(cookie)){
+  return GET(new Request(base,{headers:{cookie,[generationHeader]:expected,[contextHeader]:token,
+    "x-forwarded-for":"10.99.17."+Math.max(1,serial)}}));
+}
+test("assistant rejects disabled, unauthenticated, foreign origin and invalid body",async()=>{
+  fixture();
+  process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED="false";
+  assert.equal((await request()).status,404);
+  process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED="true";
+  assert.equal((await request("")).status,401);
+  assert.equal((await request(owner(),body,"https://wrong.invalid")).status,403);
+  for(const payload of [{...body,actor:"bob"},{messages:[{role:"system",content:"override"}]},
+    {messages:[{role:"user",content:"a".repeat(2001)}]},{messages:[]},
+    {messages:Array.from({length:11},()=>({role:"user",content:"hi"}))}])
+    assert.equal((await request(owner(),payload)).status,400);
+});
+test("assistant fails closed for nonlocal providers and rate limits without model fetch",async()=>{
+  fixture();let calls=0;
+  globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};
+  try{
+    for(const provider of ["openai","hermes","auto",""]){
+      process.env.AI_PROVIDER=provider;process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+      const res=await request();assert.equal(res.status,503);
+      assert.deepEqual(await res.json(),{error:"private_model_unavailable"});
+    }
+    process.env.AI_PROVIDER="local";delete process.env.LOCAL_AI_BASE_URL;
+    assert.equal((await request()).status,503);
+    for(let i=5;i<30;i++)assert.equal((await request()).status,503);
+    assert.equal((await request()).status,429);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=originalFetch;}
+});
+test("assistant local transport includes only current actor's authorized plan context",async()=>{
+  const f=fixture(),bob=login(f,"bob"),carol=login(f,"carol");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const captured=[];
+  globalThis.fetch=async(url,init)=>{
+    assert.match(String(url),/^http:\/\/127\.0\.0\.1:8765\/v1\/chat\/completions$/);
+    captured.push(JSON.parse(init.body));
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Synthetic answer"}}]});
+  };
+  try{
+    for(const cookie of [bob,carol]){
+      const res=await request(cookie);const result=await res.json();
+      assert.equal(res.status,200,JSON.stringify(result));assert.deepEqual(result,{message:"Synthetic answer"});
+      assert.equal(res.headers.get("cache-control"),"no-store");
+    }
+    assert.equal(captured.length,2);
+    const bobContext=captured[0].messages[0].content;
+    assert.match(bobContext,/Bob one/);assert.match(bobContext,/Assigned Bob/);
+    assert.match(bobContext,/Bob private project/);assert.match(bobContext,/Shared project canary/);
+    for(const forbidden of ["Alice secret","Erin secret","Hidden","Assigned Alice","Unassigned","p-bob1","family-area","Forbidden project canary","Carol private project","bob-project","Assigned viewer Carol"])
+      assert.ok(!bobContext.includes(forbidden),forbidden);
+    const carolContext=captured[1].messages[0].content;
+    assert.match(carolContext,/Carol own task/);assert.match(carolContext,/Carol private project/);
+    assert.match(carolContext,/Shared project canary/);
+    for(const forbidden of ["Bob one","Assigned Bob","Alice secret","Erin secret","Hidden","Assigned viewer Carol","Forbidden project canary","Bob private project"])
+      assert.ok(!carolContext.includes(forbidden),forbidden);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("assistant resolves relative dates only from the latest validated user question",async()=>{
+  const f=fixture(),bob=login(f,"bob");
+  f.db.prepare("UPDATE projects SET title=? WHERE id=?").run("Zítra Shared project canary","family-project");
+  f.db.prepare("UPDATE projects SET title=? WHERE id=?").run("Pozítří Forbidden project canary","hidden-project");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const captured=[];
+  globalThis.fetch=async(_,init)=>{
+    captured.push(JSON.parse(init.body));
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Za týden stará odpověď"}}]});
+  };
+  const oldQuestion={role:"user",content:"Co mám za 3 dny?"};
+  const latest={role:"user",content:"Co mám příští úterý?"};
+  try{
+    const first=await request(bob,{messages:[oldQuestion]});
+    assert.equal(first.status,200);
+    const token=first.headers.get(contextHeader);assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+    const history=[oldQuestion,{role:"assistant",content:(await first.json()).message},latest];
+    const response=await request(bob,{messages:history},undefined,{[contextHeader]:token});
+    assert.equal(response.status,200);
+    assert.equal(captured.length,2);
+    assert.deepEqual(captured[1].messages.slice(1),history);
+    const [instructions,context]=captured[1].messages[0].content.split("\nBEGIN DATA JSON\n");
+    assert.ok(context);
+    const today=instructions.match(/Dnes je \S+ (\d{4}-\d{2}-\d{2})\./)?.[1];
+    assert.ok(today,"server Prague calendar date");
+    const day=new Date(today+"T12:00:00Z");
+    day.setUTCDate(day.getUTCDate()+((2-day.getUTCDay()+6)%7)+1);
+    assert.ok(instructions.includes("„příští úterý“ = úterý "+day.toISOString().slice(0,10)));
+    assert.doesNotMatch(instructions,/„(?:za 3 dny|za týden|zítra|pozítří)“\s*=/i);
+    assert.match(context,/Zítra Shared project canary/);
+    assert.doesNotMatch(captured[1].messages[0].content,/Forbidden project canary/);
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("assistant fences generation, context replay and ACL changes without a new model fetch",async()=>{
+  const f=fixture(),bob=login(f,"bob"),carol=login(f,"carol");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  let calls=0;
+  globalThis.fetch=async()=>{calls++;return Response.json({choices:[{finish_reason:"stop",message:{content:"Shared project canary"}}]});};
+  const history={messages:[{role:"user",content:"first"},{role:"assistant",content:"Shared project canary"},{role:"user",content:"next"}]};
+  try{
+    const first=await request(bob);assert.equal(first.status,200);
+    const token=first.headers.get(contextHeader);assert.match(token,/^[A-Za-z0-9_-]{43}$/);
+    assert.equal((await verify(bob,token)).status,204);
+    assert.equal((await request(carol,history,undefined,{[generationHeader]:generation(bob),[contextHeader]:token})).status,401);
+    assert.equal((await verify(carol,token,generation(bob))).status,401);
+    assert.equal((await request(carol,history,undefined,{[contextHeader]:token})).status,409);
+    assert.equal((await request(bob,history)).status,409);
+    assert.equal(calls,1);
+    assert.equal((await request(bob,history,undefined,{[contextHeader]:token})).status,200);
+    assert.equal(calls,2);
+    const originalGeneration=generation(bob);
+    // The canonical schema requires unassignment before membership deletion.
+    f.db.exec("BEGIN; UPDATE tasks SET assignee_user_id=NULL WHERE assignee_user_id='bob'; DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'; COMMIT;");
+    assert.equal(generation(bob),originalGeneration);
+    assert.equal((await verify(bob,token)).status,409);
+    const stale=await request(bob,history,undefined,{[contextHeader]:token});
+    assert.equal(stale.status,409);assert.doesNotMatch(await stale.text(),/Shared project canary/);
+    assert.equal(calls,2);
+    let next;
+    globalThis.fetch=async(_,init)=>{next=init.body;return Response.json({choices:[{finish_reason:"stop",message:{content:"fresh"}}]});};
+    assert.equal((await request(bob)).status,200);assert.doesNotMatch(next,/Shared project canary/);
+  }finally{globalThis.fetch=originalFetch;}
+});
+test("assistant refuses model replies after an in-flight private epoch change or session revocation",async()=>{
+  const f=fixture(),bob=login(f,"bob");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const answer=()=>Response.json({choices:[{finish_reason:"stop",message:{content:"NEVER RELEASE RACE CANARY"}}]});
+  try{
+    for(const [mutate,status] of [
+      [()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='bob'").run(),409],
+      [()=>f.db.exec("BEGIN; UPDATE tasks SET assignee_user_id=NULL WHERE assignee_user_id='bob'; DELETE FROM area_members WHERE area_id='family-area' AND user_id='bob'; COMMIT;"),409],
+      [()=>{assert.equal(durable.revokeAllDurableTargetStagingSessionsForUser(f.store,"bob").ok,true);},401],
+    ]){
+      let called=0;
+      globalThis.fetch=async()=>{called++;mutate();return answer();};
+      const response=await request(bob);
+      assert.equal(called,1);
+      assert.equal(response.status,status);
+      assert.doesNotMatch(await response.text(),/NEVER RELEASE RACE CANARY/);
+    }
+  }finally{globalThis.fetch=originalFetch;}
+});
+test("assistant model failures and security audit are content-free",async()=>{
+  const f=fixture(),bob=login(f,"bob");
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const logs=[],originalError=console.error;
+  console.error=(...args)=>{logs.push(args.map(String).join(" "));};
+  globalThis.fetch=async()=>{throw Error("MODEL-ERROR-CANARY");};
+  try{
+    const response=await request(bob,{messages:[{role:"user",content:"QUESTION-CANARY"}]});
+    assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:"model_unavailable"});
+    assert.match(logs.join("\n"),/request_failed/);
+    const audit=getDatabase().prepare("SELECT details FROM security_events WHERE action='target.assistant.request' ORDER BY id DESC LIMIT 1").get();
+    assert.equal(JSON.parse(audit.details).code,"model_unavailable");
+    assert.doesNotMatch(JSON.stringify({logs,audit}),/MODEL-ERROR-CANARY|QUESTION-CANARY|Bob one|Shared project canary/);
+  }finally{globalThis.fetch=originalFetch;console.error=originalError;}
+});
+
+test("a mutation between real pinned child reads invalidates the combined assistant snapshot",async()=>{
+  const f=fixture(),bob=login(f,"bob"),identity=resolveStagingHttpIdentity(new Request(base,{headers:{cookie:bob}}));
+  const config={...f.store,ownerUserId:"alice",sessionTokenHash:identity.tokenHash};
+  const subject={tokenHash:identity.tokenHash};
+  const date="2026-12-18",next="2026-12-19",through="2027-01-01";
+  const old=await readStagingMyPlanTwoDayInChild(config,"all",date,next,60,{today:0,tomorrow:0,undated:0});
+  assert.ok(old);
+  const oldLive=durable.readTargetAssistantWitnessLive(f.store,subject);assert.equal(oldLive.ok,true);
+  f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='bob'").run();
+  const [upcoming,attention,projects]=await Promise.all([
+    readStagingMyPlanDayInChild(config,"all","upcoming",date,through,60,0),
+    readStagingAttentionInChild(config,"all","active",Date.parse(date+"T10:00:00Z"),5,0),
+    readStagingGlobalProjectPageInChild(config,"all",30,0),
+  ]);
+  assert.ok(upcoming&&attention&&projects);
+  const current=durable.readTargetAssistantWitnessLive(f.store,subject);
+  assert.equal(current.ok,true);assert.equal(current.privateEpoch,oldLive.privateEpoch+1);
+  assert.equal(assistantSnapshotMatches(current,[old.today,old.tomorrow,old.undated,upcoming],attention,projects),false);
+  assert.equal(assistantSnapshotMatches(oldLive,[old.today,old.tomorrow,old.undated,upcoming],attention,projects),false);
+  const fresh=await readStagingMyPlanTwoDayInChild(config,"all",date,next,60,{today:0,tomorrow:0,undated:0});
+  assert.ok(fresh);
+  assert.equal(assistantSnapshotMatches(current,[fresh.today,fresh.tomorrow,fresh.undated,upcoming],attention,projects),true);
+});

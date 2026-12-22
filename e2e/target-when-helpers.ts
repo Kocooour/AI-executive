@@ -1,6 +1,7 @@
 /** Helpers for the #529 When popover. No mocking: they drive the real UI. */
 import {expect} from "@playwright/test";
 import type {Locator,Page} from "@playwright/test";
+import {PERSONAL_ACCEPTANCE_TIME_ZONE} from "./target-personal-time-zone";
 
 /** Date text the My Plan row prints for a personal day ("Naplánováno: 7. prosince 2026"). */
 export const plannedDayText=(day:string)=>new Intl.DateTimeFormat("cs-CZ",{timeZone:"UTC",
@@ -60,7 +61,7 @@ export async function removeWhen(page:Page,scope:Locator,title:string){
 /** #534: the browser runs in Europe/Prague (playwright.config.ts timezoneId), while the test process
  * may run in UTC (CI). Every expected calendar day is therefore computed in Europe/Prague, never in the
  * process zone: between 22:00/23:00 and 24:00 UTC the two days differ. */
-export const BROWSER_TIME_ZONE="Europe/Prague";
+export const BROWSER_TIME_ZONE=PERSONAL_ACCEPTANCE_TIME_ZONE;
 let referenceNow=():number=>Date.now();
 /** The Europe/Prague calendar day of the instant `ms`, moved by `offset` calendar days (DST-safe). */
 export function browserDay(ms:number,offset=0):string{

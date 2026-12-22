@@ -7,7 +7,7 @@ import {TARGET_PERSONAL_V1_PROFILE,TARGET_PERSONAL_V1_EXCLUDED,
   TARGET_PERSONAL_V1_EXCLUDED_PREFIXES,TARGET_PERSONAL_V1_REQUIRED_SETTINGS,
   TARGET_PERSONAL_V1_NOT_SETTINGS,targetPersonalV1Env}
   from "../lib/target-personal-profile.ts";
-import {targetUiConfig,targetPlanningUiConfig,targetHomeSummaryEnabled,targetHomeAttentionEnabled,targetInboxUiEnabled} from "../lib/target-ui-config.ts";
+import {targetUiConfig,targetPlanningUiConfig,targetHomeSummaryEnabled,targetHomeAttentionEnabled,targetInboxUiEnabled,targetAssistantUiEnabled} from "../lib/target-ui-config.ts";
 import {targetMainTitleSearchEnabled} from "../lib/target-main-title-search-ui.ts";
 import {targetPrivateNoteAreaUiEnabled} from "../lib/target-private-note-area-ui-gate.ts";
 import {targetPrivateNoteCreateUiEnabled} from "../lib/target-private-note-create-ui-gate.ts";
@@ -166,7 +166,7 @@ test("removing any single profile flag turns at least one gate or route off (no 
     targetPrivateNoteAreaUiEnabled(e),targetPrivateNoteCreateUiEnabled(e),
     targetPrivateTaskCreateUiEnabled(e),targetPrivateProjectCreateUiEnabled(e),
     targetProjectTaskCreateUiEnabled(e),targetProjectTitleEditUiEnabled(e),targetNoteEditUiEnabled(e),
-    targetHomeSummaryEnabled(e),targetInboxUiEnabled(e),targetHomeAttentionEnabled(e),targetPushFlagsEnabled(e),
+    targetHomeSummaryEnabled(e),targetInboxUiEnabled(e),targetAssistantUiEnabled(e),targetHomeAttentionEnabled(e),targetPushFlagsEnabled(e),
     e.AI_EXECUTIVE_TARGET_STAGING_HTTP_C3B_ENABLED==="true" &&
       targetInboxUiEnabled(e)]);
   const base=gates(env);
@@ -200,4 +200,13 @@ test("E-3: only task attention and notifications are added; VAPID remains option
   assert.equal(targetPushDeliveryConfigured(bound),false,"missing VAPID does not stop Home");
   assert.equal(targetHomeAttentionEnabled({}),false);
   assert.equal(targetPushOwnsAttention({}),false);
+});
+
+test("#549: both target assistant flags are required in the approved personal profile",()=>{
+  assert.equal(targetAssistantUiEnabled(env),true);
+  for(const flag of ["AI_EXECUTIVE_TARGET_UI_ASSISTANT_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED"]){
+    assert.ok(TARGET_PERSONAL_V1_PROFILE.includes(flag));
+    assert.equal(targetAssistantUiEnabled({...env,[flag]:"false"}),false);
+  }
+  assert.equal(targetAssistantUiEnabled({}),false);
 });
