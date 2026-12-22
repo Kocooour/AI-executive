@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
+import {czechDates,resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
 import {localSystemPrompt} from "../lib/server-ai-provider.ts";
 
 const SAT=new Date("2026-12-19T12:00:00Z"); // Saturday in Prague
@@ -83,4 +83,12 @@ test("review: explicit date after a next-week weekday, past-tense weekday",()=>{
   assert.deepEqual(dates("Ve středu byla porada. Zítra ji shrň."),["Zítra=2026-12-20"]);
   assert.deepEqual(dates("V úterý jsme měli schůzku, příští úterý další"),["příští úterý=2026-12-22"],"příští stays future");
   assert.deepEqual(dates("V úterý jdu k lékaři"),["V úterý=2026-12-22"]);
+});
+
+test("chat answers show ISO dates in the Czech form",()=>{
+  assert.equal(czechDates("Příští úterý je 2026-12-29."),"Příští úterý je 29. 12. 2026.");
+  assert.equal(czechDates("2027-01-03 a 2026-12-30"),"3. 1. 2027 a 30. 12. 2026");
+  // Invalid dates, timestamps, longer numbers and hyphenated ranges stay unchanged.
+  for(const text of ["2026-02-30","2026-13-01","2026-12-29T10:00","12026-12-29","2026-12-29-2026-12-30","id-2026-12-29"])
+    assert.equal(czechDates(text),text);
 });
