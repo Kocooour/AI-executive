@@ -143,10 +143,12 @@ export function relativeDatesHint(text: string, now: Date = new Date(), timeZone
   return `Relativní data z dotazu jsou už přepočtená: ${list}. Použij přesně tato data, nepočítej je znovu.`;
 }
 
-const ISO_DATE = /(?<![\p{L}\p{N}-])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}-])/gu;
+// Not inside a word, number, URL, path, query or file name; a sentence-final "." may follow.
+const ISO_DATE = /(?<![\p{L}\p{N}\p{M}\-\/_=.&#])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}\p{M}\-\/_=&#]|\.[\p{L}\p{N}])/gu;
 
 /** Shows ISO dates from a model answer in the Czech form "29. 12. 2026".
- * Only valid calendar dates standing alone are changed; timestamps, IDs and ranges stay as they are. */
+ * Only valid calendar dates standing alone are changed; timestamps, IDs, URLs, paths, file names
+ * and hyphen-joined ranges stay as they are. */
 export function czechDates(text: string): string {
   return text.replace(ISO_DATE, (match, y: string, m: string, d: string) => {
     const year = Number(y), month = Number(m), day = Number(d);
