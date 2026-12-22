@@ -727,5 +727,7 @@ describes the connector file, startup validation and persistent daily quotas.
 The gateway defaults to disabled and requires the local AI provider. A configuration
 change or token rotation takes effect after a service restart. Keep connector
 configuration and credential files outside the public repository, readable by
-the Lumi service and writable only by the operator. Step 0 has no route or UI
-consumer.
+the Lumi service and writable only by the operator. A connector may use
+`oauthRefresh`; its credential file then holds a non-rotating refresh token that
+Lumi never rewrites. When enabled, the target chat offers the read tools to the
+instance owner only.

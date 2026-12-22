@@ -41,6 +41,17 @@ tokeny povolených konektorů se načítají při startu. Neplatná konfigurace
 vypne celou bránu a zaznamená jeden kód bez hodnot a cest. Úprava konfigurace
 nebo rotace tokenu vyžaduje restart.
 
+Volitelné pole konektoru `oauthRefresh` je objekt `{ "tokenUrl", "clientId" }`.
+S ním obsahuje `tokenFile` nerotující refresh token, bez něj statický bearer.
+Pro `tokenUrl` platí stejná loopback kontrola jako pro `url`, přímé spojení a
+zákaz přesměrování. Lumi posílá formulář `grant_type=refresh_token` s `client_id`.
+Přístupový token (`token_type` Bearer, kladné číselné `expires_in`) drží pouze
+v paměti, obnovuje ho 60 sekund před vypršením a nejvýše jednou po 401 v rámci
+jednoho objevení nástrojů nebo volání. Souběžné požadavky sdílejí jednu obnovu.
+Chybějící `refresh_token` v odpovědi znamená beze změny, odlišný je chyba
+`connector_failed`. Soubor se nikdy nepřepisuje. Redakce výsledků platí pro
+refresh token i vydané přístupové tokeny.
+
 Denní limit rezervuje jedno volání ještě před odesláním platného
 `tools/call`, včetně případů, kdy odpověď selže nebo vyprší. Počítadlo
 je v samostatné tabulce legacy aplikační SQLite mimo cílové úložiště
@@ -60,5 +71,14 @@ požadavku.
   limity, vypnutí, redakci tokenů a neúplné odpovědi modelu.
 
 Skutečné konektory, vykonávání a potvrzování zápisů, aktivace chatu
-`personal-v1`, eval sada a nasazení jsou samostatné milníky. Tento krok nemá
-spotřebitele v API ani UI.
+`personal-v1`, eval sada a nasazení jsou samostatné milníky.
+
+## Krok 1: Lumi Chat
+
+`POST /api/target-staging/assistant` použije bránu, jen když je zapnutá a
+přihlášený aktér je vlastník instance (`AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID`).
+Konektory čtou vlastníkovy externí účty, proto je další členové nedostanou a chat
+jim funguje bez nástrojů. S vypnutou bránou je požadavek na model beze změny.
+Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
+výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a
+před vydáním odpovědi zůstávají v platnosti. Celá smyčka má společný limit 90 sekund.
