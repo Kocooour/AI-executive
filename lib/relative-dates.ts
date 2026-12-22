@@ -143,17 +143,28 @@ export function relativeDatesHint(text: string, now: Date = new Date(), timeZone
   return `Relativní data z dotazu jsou už přepočtená: ${list}. Použij přesně tato data, nepočítej je znovu.`;
 }
 
-// Not inside a word, number, URL, path, query or file name; a sentence-final "." may follow.
-const ISO_DATE = /(?<![\p{L}\p{N}\p{M}\-\/_=.&#])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}\p{M}\-\/_=&#]|\.[\p{L}\p{N}])/gu;
+// Not inside a word, number, path, query or file name (also "name (date).ext"); a sentence-final "." may follow.
+const ISO_DATE = /(?<![\p{L}\p{N}\p{M}\-\/_=.&#])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}\p{M}\-\/_=&#]|[)\]'"’]*\.[\p{L}\p{N}])/gu;
+// Whole URL tokens are copied unchanged, whatever they contain.
+const URL_TOKEN = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/giu;
 
-/** Shows ISO dates from a model answer in the Czech form "29. 12. 2026".
- * Only valid calendar dates standing alone are changed; timestamps, IDs, URLs, paths, file names
- * and hyphen-joined ranges stay as they are. */
-export function czechDates(text: string): string {
+function convertIsoDates(text: string): string {
   return text.replace(ISO_DATE, (match, y: string, m: string, d: string) => {
     const year = Number(y), month = Number(m), day = Number(d);
     const date = new Date(Date.UTC(year, month - 1, day));
     if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return match;
     return `${day}. ${month}. ${year}`;
   });
+}
+
+/** Shows ISO dates from a model answer in the Czech form "29. 12. 2026".
+ * Only valid calendar dates standing alone in prose are changed; URLs, timestamps, IDs, paths,
+ * file names and hyphen-joined ranges stay as they are. */
+export function czechDates(text: string): string {
+  let out = "", last = 0;
+  for (const url of text.matchAll(URL_TOKEN)) {
+    out += convertIsoDates(text.slice(last, url.index)) + url[0];
+    last = url.index! + url[0].length;
+  }
+  return out + convertIsoDates(text.slice(last));
 }

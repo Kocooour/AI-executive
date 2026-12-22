@@ -90,7 +90,11 @@ test("chat answers show ISO dates in the Czech form",()=>{
   assert.equal(czechDates("2027-01-03 a 2026-12-30"),"3. 1. 2027 a 30. 12. 2026");
   // Invalid dates, timestamps, longer numbers and hyphenated ranges stay unchanged.
   assert.equal(czechDates("Termín (2026-12-29), pak 2026-12-30!"),"Termín (29. 12. 2026), pak 30. 12. 2026!");
+  // A date in prose parentheses is converted; a URL next to it is copied unchanged.
+  assert.equal(czechDates("Porada (2026-12-29). Odkaz: https://calendar.example/?range=(2026-12-29) a pak 2026-12-30."),
+    "Porada (29. 12. 2026). Odkaz: https://calendar.example/?range=(2026-12-29) a pak 30. 12. 2026.");
   for(const text of ["2026-02-30","2026-13-01","2026-12-29T10:00","12026-12-29","2026-12-29-2026-12-30","id-2026-12-29",
-    "https://cal.example/2026-12-29/event","?d=2026-12-29&e=1","report_2026-12-29.pdf","v1.2026-12-29","e\u03012026-12-29"])
+    "https://cal.example/2026-12-29/event","?d=2026-12-29&e=1","report_2026-12-29.pdf","v1.2026-12-29","e\u03012026-12-29",
+    "https://calendar.example/?range=(2026-12-29)","report (2026-12-29).pdf","www.example.cz/(2026-12-29)"])
     assert.equal(czechDates(text),text);
 });
