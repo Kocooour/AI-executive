@@ -1,6 +1,6 @@
 import {parseInboxAIChoice,validInboxAIAllowedInput} from "./target-inbox-suggestions";
 import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions";
-import { CZ_WEEKDAYS, relativeDatesHint } from "./relative-dates";
+import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
 
@@ -179,8 +179,10 @@ export async function completeLocalOnly(
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
   try {
-    const {message} = await requestLocalModel(baseUrl, messages, callerSignal);
+    const {message: raw} = await requestLocalModel(baseUrl, messages, callerSignal);
     if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
+    // The prompt hands the model ISO dates; the owner reads them in the Czech form.
+    const message = czechDates(raw);
     if (Buffer.byteLength(message, "utf8") <= 8192) return {ok: true, message};
     const marker = "\n[…]";
     // Preserve Unicode code points and keep the marker within the byte cap.

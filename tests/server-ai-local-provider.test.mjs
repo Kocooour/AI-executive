@@ -212,3 +212,10 @@ test("target local failure exposes and logs only fixed codes",async()=>{
     }finally{console.error=oldError;}
   });
 });
+test("target local chat answer shows dates in the Czech form",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
+    globalThis.fetch=async()=>chat("Za týden ve středu bude datum 2026-12-30.");
+    assert.deepEqual(await completeLocalOnly([{role:"user",content:"Jaké datum bude za týden ve středu?"}]),
+      {ok:true,message:"Za týden ve středu bude datum 30. 12. 2026."});
+  });
+});
