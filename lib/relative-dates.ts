@@ -145,8 +145,8 @@ export function relativeDatesHint(text: string, now: Date = new Date(), timeZone
 
 // Not inside a word, number, path, query or file name (also "name (date).ext"); a sentence-final "." may follow.
 const ISO_DATE = /(?<![\p{L}\p{N}\p{M}\-\/_=.&#])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}\p{M}\-\/_=&#]|[)\]'"’]*\.[\p{L}\p{N}])/gu;
-// Whole URL tokens are copied unchanged, whatever they contain.
-const URL_TOKEN = /(?:[a-z][a-z0-9+.-]*:\/\/|www\.)\S+/giu;
+// A URL token: optional opening punctuation, then a scheme or "www." at the very start of the token.
+const URL_START = /^[^\p{L}\p{N}]*(?:[a-z][a-z0-9+.-]*:\/\/|www\.)/iu;
 
 function convertIsoDates(text: string): string {
   return text.replace(ISO_DATE, (match, y: string, m: string, d: string) => {
@@ -157,14 +157,11 @@ function convertIsoDates(text: string): string {
   });
 }
 
-/** Shows ISO dates from a model answer in the Czech form "29. 12. 2026".
- * Only valid calendar dates standing alone in prose are changed; URLs, timestamps, IDs, paths,
- * file names and hyphen-joined ranges stay as they are. */
+/** Formats running prose of a model answer: ISO dates become the Czech form "29. 12. 2026".
+ * Guaranteed unchanged: whole URL tokens, timestamps, IDs, paths, queries, hyphen-joined ranges and
+ * file names where the date touches the name or extension ("report_2026-12-29.pdf",
+ * "report (2026-12-29).pdf"). Any other text, including a file name with words between the date and
+ * its extension, is treated as prose. One pass over whitespace-separated tokens (linear time). */
 export function czechDates(text: string): string {
-  let out = "", last = 0;
-  for (const url of text.matchAll(URL_TOKEN)) {
-    out += convertIsoDates(text.slice(last, url.index)) + url[0];
-    last = url.index! + url[0].length;
-  }
-  return out + convertIsoDates(text.slice(last));
+  return text.replace(/\S+/gu, (token) => (URL_START.test(token) ? token : convertIsoDates(token)));
 }

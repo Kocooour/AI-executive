@@ -98,3 +98,14 @@ test("chat answers show ISO dates in the Czech form",()=>{
     "https://calendar.example/?range=(2026-12-29)","report (2026-12-29).pdf","www.example.cz/(2026-12-29)"])
     assert.equal(czechDates(text),text);
 });
+
+test("chat date formatting: prose contract and one linear pass",()=>{
+  // Words between the date and the extension make it prose by contract (documented in czechDates).
+  assert.equal(czechDates("report (2026-12-29) FINAL.pdf"),"report (29. 12. 2026) FINAL.pdf");
+  assert.equal(czechDates("(https://x.example/2026-12-29) a 2026-12-30"),"(https://x.example/2026-12-29) a 30. 12. 2026");
+  // Long text without URLs: a generous bound that a superlinear URL search on 64 KiB would exceed.
+  const text="ab1:".repeat(16384)+" 2026-12-29";
+  const start=performance.now();
+  assert.ok(czechDates(text).endsWith(" 29. 12. 2026"));
+  assert.ok(performance.now()-start<500);
+});
