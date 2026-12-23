@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
+import {czechDates,resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
 import {localSystemPrompt} from "../lib/server-ai-provider.ts";
 
 const SAT=new Date("2026-12-19T12:00:00Z"); // Saturday in Prague
@@ -83,4 +83,29 @@ test("review: explicit date after a next-week weekday, past-tense weekday",()=>{
   assert.deepEqual(dates("Ve středu byla porada. Zítra ji shrň."),["Zítra=2026-12-20"]);
   assert.deepEqual(dates("V úterý jsme měli schůzku, příští úterý další"),["příští úterý=2026-12-22"],"příští stays future");
   assert.deepEqual(dates("V úterý jdu k lékaři"),["V úterý=2026-12-22"]);
+});
+
+test("chat answers show ISO dates in the Czech form",()=>{
+  assert.equal(czechDates("Příští úterý je 2026-12-29."),"Příští úterý je 29. 12. 2026.");
+  assert.equal(czechDates("2027-01-03 a 2026-12-30"),"3. 1. 2027 a 30. 12. 2026");
+  // Invalid dates, timestamps, longer numbers and hyphenated ranges stay unchanged.
+  assert.equal(czechDates("Termín (2026-12-29), pak 2026-12-30!"),"Termín (29. 12. 2026), pak 30. 12. 2026!");
+  // A date in prose parentheses is converted; a URL next to it is copied unchanged.
+  assert.equal(czechDates("Porada (2026-12-29). Odkaz: https://calendar.example/?range=(2026-12-29) a pak 2026-12-30."),
+    "Porada (29. 12. 2026). Odkaz: https://calendar.example/?range=(2026-12-29) a pak 30. 12. 2026.");
+  for(const text of ["2026-02-30","2026-13-01","2026-12-29T10:00","12026-12-29","2026-12-29-2026-12-30","id-2026-12-29",
+    "https://cal.example/2026-12-29/event","?d=2026-12-29&e=1","report_2026-12-29.pdf","v1.2026-12-29","e\u03012026-12-29",
+    "https://calendar.example/?range=(2026-12-29)","report (2026-12-29).pdf","www.example.cz/(2026-12-29)"])
+    assert.equal(czechDates(text),text);
+});
+
+test("chat date formatting: prose contract and one linear pass",()=>{
+  // Words between the date and the extension make it prose by contract (documented in czechDates).
+  assert.equal(czechDates("report (2026-12-29) FINAL.pdf"),"report (29. 12. 2026) FINAL.pdf");
+  assert.equal(czechDates("(https://x.example/2026-12-29) a 2026-12-30"),"(https://x.example/2026-12-29) a 30. 12. 2026");
+  // Long text without URLs: a generous bound that a superlinear URL search on 64 KiB would exceed.
+  const text="ab1:".repeat(16384)+" 2026-12-29";
+  const start=performance.now();
+  assert.ok(czechDates(text).endsWith(" 29. 12. 2026"));
+  assert.ok(performance.now()-start<500);
 });

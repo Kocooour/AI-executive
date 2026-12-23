@@ -348,12 +348,12 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
     const sent=JSON.parse(init.body);bodies.push(sent);
     return sent.tools&&!sent.messages.some(message=>message.role==="tool")
       ?reply("tool_calls",{content:null,tool_calls:[{id:"read-1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]})
-      :reply("stop",{content:"Synthetic answer"});
+      :reply("stop",{content:"Synthetic answer 2026-12-30"});
   };
   const plainPrompt=/^Jsi Lumi, osobní asistent pouze pro čtení\. Odpovídej česky, jen z níže uvedených dat\. Pokud údaj nemáš/;
   const ask=async cookie=>{
     bodies=[];const response=await request(cookie);
-    assert.equal(response.status,200);assert.deepEqual(await response.json(),{message:"Synthetic answer"});
+    assert.equal(response.status,200);assert.deepEqual(await response.json(),{message:"Synthetic answer 30. 12. 2026"});
     return bodies;
   };
   try{

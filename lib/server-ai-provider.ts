@@ -1,6 +1,6 @@
 import {parseInboxAIChoice,validInboxAIAllowedInput} from "./target-inbox-suggestions";
 import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions";
-import { CZ_WEEKDAYS, relativeDatesHint } from "./relative-dates";
+import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
 
@@ -171,7 +171,9 @@ export function privateLocalModelConfigured(): boolean {
     Boolean(process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, ""));
 }
 
-function boundTargetReply(message: string): string {
+function targetReply(raw: string): string {
+  // The prompt hands the model ISO dates; the owner reads them in the Czech form.
+  const message = czechDates(raw);
   if (Buffer.byteLength(message, "utf8") <= 8192) return message;
   const marker = "\n[…]";
   // Preserve Unicode code points and keep the marker within the byte cap.
@@ -193,9 +195,9 @@ export async function completeLocalOnly(
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
   try {
-    const {message} = await requestLocalModel(baseUrl, messages, callerSignal);
+    const {message: raw} = await requestLocalModel(baseUrl, messages, callerSignal);
     if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
-    return {ok: true, message: boundTargetReply(message)};
+    return {ok: true, message: targetReply(raw)};
   } catch (error) {
     console.error("Target local AI request failed", localFailureCode(error));
     return {ok: false, code: "model_unavailable"};
@@ -387,7 +389,7 @@ export async function completeLocalOnlyWithTools(
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request);
   if (!result || request.signal.aborted) return {ok: false, code: "model_unavailable"};
-  return {ok: true, message: boundTargetReply(result.message)};
+  return {ok: true, message: targetReply(result.message)};
 }
 
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
