@@ -47,7 +47,9 @@ const publicHandlers: Record<string, { statuses: number[]; reason: string; conte
 // Handlers that authenticate with the integration bearer token instead of the session cookie.
 const bearerHandlers = new Set(["POST /api/integrations/aifred", "POST /api/integrations/aifred/tools"]);
 // #404: 404 is allowed only for these explicitly default-off API namespaces.
-const defaultOffPrefixes = ["/api/target-staging/", "/api/humanwiki/"] as const;
+// /api/service/: the bearer-token service assistant (#562) is default-off and answers 404 until enabled;
+// enabled, it refuses browsers (cookie/origin) with 403 and a missing token with 401.
+const defaultOffPrefixes = ["/api/target-staging/", "/api/humanwiki/", "/api/service/"] as const;
 const mayBeHidden = (url: string) => defaultOffPrefixes.some((prefix) => url.startsWith(prefix));
 
 const addressOf = (name: string) => {
