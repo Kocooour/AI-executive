@@ -731,3 +731,19 @@ the Lumi service and writable only by the operator. A connector may use
 `oauthRefresh`; its credential file then holds a non-rotating refresh token that
 Lumi never rewrites. When enabled, the target chat offers the read tools to the
 instance owner only.
+
+## Local service assistant (optional, default-off)
+
+`POST /api/service/assistant` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.
+
+1. Generate a token on the server, outside Git, into a file owned by the calling service account (placeholders `<token-file>`, `<caller-user>`); only its hash goes into the Lumi environment:
+   `umask 077; node -e 'process.stdout.write(require("crypto").randomBytes(32).toString("base64url"))' > <token-file>; chown <caller-user> <token-file>; chmod 0400 <token-file>`
+   `printf 'AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256=%s\n' "$(tr -d '\n' < <token-file> | sha256sum | cut -d' ' -f1)"`
+2. Add that line and `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=true` to the service environment file, then restart through the normal deployment procedure. The #549 assistant flags must already be enabled.
+3. Rotation (short outage, only one hash is accepted): write a new token, replace the hash, restart, then restart the caller. Revocation: set `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=false` or remove the hash and restart. Signing out everywhere or rotating the session secret does **not** revoke the service token.
+4. Verify on the server against the loopback listener (the route refuses anything that came through a proxy). The token is passed on stdin, never as a process argument:
+   `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'content-type: application/json' --data '{"message":"Co mám dnes?"}' http://127.0.0.1:3000/api/service/assistant` → `401`
+   the same with `-H 'Origin: http://127.0.0.1:3000'` → `403`
+   `{ printf 'authorization: Bearer '; cat <token-file>; printf '\n'; } | curl -s -w ' %{http_code}\n' -X POST -H @- -H 'content-type: application/json' --data '{"message":"Co mám dnes?"}' http://127.0.0.1:3000/api/service/assistant` → `200` and `{"message":…}` (`503 private_model_unavailable` while the local model is not configured).
+5. Required topology, verified once per deployment: the Next.js listener binds only to `127.0.0.1`, and the only ingress in front of it is a proxy that **replaces** `X-Forwarded-For` with the remote client address (Tailscale Serve does, and also adds `Tailscale-User-*`). The route trusts header values, not the socket, so do not enable it behind any other proxy, port forward or listener on a non-loopback address. Integration check from the server through the real ingress with the valid token:
+   `{ printf 'authorization: Bearer '; cat <token-file>; printf '\n'; } | curl -s -w ' %{http_code}\n' -X POST -H @- -H 'content-type: application/json' --data '{"message":"x"}' https://<ingress-host>:<ingress-port>/api/service/assistant` → `403 Forbidden`. Any other status: disable the route (step 3) before continuing.
