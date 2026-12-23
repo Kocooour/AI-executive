@@ -142,3 +142,26 @@ export function relativeDatesHint(text: string, now: Date = new Date(), timeZone
   const list = items.map((i) => `„${i.phrase}“ = ${i.weekday} ${i.date}`).join(", ");
   return `Relativní data z dotazu jsou už přepočtená: ${list}. Použij přesně tato data, nepočítej je znovu.`;
 }
+
+// Not inside a word, number, path, query or file name (also "name (date).ext"); a sentence-final "." may follow.
+const ISO_DATE = /(?<![\p{L}\p{N}\p{M}\-\/_=.&#])(\d{4})-(\d{2})-(\d{2})(?![\p{L}\p{N}\p{M}\-\/_=&#]|[)\]'"’]*\.[\p{L}\p{N}])/gu;
+// A URL token: optional opening punctuation, then a scheme or "www." at the very start of the token.
+const URL_START = /^[^\p{L}\p{N}]*(?:[a-z][a-z0-9+.-]*:\/\/|www\.)/iu;
+
+function convertIsoDates(text: string): string {
+  return text.replace(ISO_DATE, (match, y: string, m: string, d: string) => {
+    const year = Number(y), month = Number(m), day = Number(d);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return match;
+    return `${day}. ${month}. ${year}`;
+  });
+}
+
+/** Formats running prose of a model answer: ISO dates become the Czech form "29. 12. 2026".
+ * Guaranteed unchanged: whole URL tokens, timestamps, IDs, paths, queries, hyphen-joined ranges and
+ * file names where the date touches the name or extension ("report_2026-12-29.pdf",
+ * "report (2026-12-29).pdf"). Any other text, including a file name with words between the date and
+ * its extension, is treated as prose. One pass over whitespace-separated tokens (linear time). */
+export function czechDates(text: string): string {
+  return text.replace(/\S+/gu, (token) => (URL_START.test(token) ? token : convertIsoDates(token)));
+}
