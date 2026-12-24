@@ -202,6 +202,15 @@ test("a follow-up question keeps, replaces or moves the period it refers to",()=
       "A co plánuju?","a v rijnu?","a za zari?","a vcera?","a zitra?","a tento tyden?","A naposledy?","A kdy jsem poprvé četl noviny?",
       "A předtím?","A za říjnové knihy?","A za dnešek?","A o prázdninách?","A za celou dobu?","A kolik toho letos přečtu?",
       "Kdy znovu pojedu do Prahy?"].map(turn=>["",november,turn]),
+    // The same after a round of attempts to break it.
+    ...["A v lednu pojedeme do Itálie?","A 5. ledna letíme v kolik?","A 28. prosince přijede babička?","A co v lednu plánuju?",
+      "A na čem pracuju?","A s kým obědvám?","A za kolik pojedu?","A za další?","A v desátém?","A za půlrok?","A za advent?",
+      "A kolik jsem toho četl doteď?","Kolik to bylo loni?"].map(turn=>["",november,turn]),
+    ["","Co mám tento týden?","A minulý týden?","A v lednu?"],["","Co jsem četl o Vánocích?","A o dopravě?","A loni?"],
+    ["",november,"Děkuju.","A loni?"],["","Co jsem četl loni v létě?","A letos?"],["","Co jsem četl loni?","A od října?"],
+    ["","Co jsem četl tento měsíc?","A 27. prosince?"],["","Co jsem četl v listopadu 2025?","Díky.","A co jsem četl v říjnu?"],
+    ["2026-10-01..2026-10-31",november,"A v říjnu o dopravě?"],["2026-10-01..2026-10-15",november,"A od 1. do 15. října?"],
+    ["2026-10-01..2026-10-31",november,"A říjen?"],
     ["","Co jsem dělal 28. prosince?","A 5. ledna?"],["","Co jsem četl od prosince 2024 do ledna 2025?","A v prosinci?"],
     ["","Co jsem četl koncem října?","A loni?"],["2025-01-01..2025-12-31","Co jsem četl?","A loni?"],
   ])assert.equal(range(...turns),expected,turns.join(" → "));

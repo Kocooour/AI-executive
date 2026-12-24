@@ -338,13 +338,14 @@ function periodsSentence(items: readonly ResolvedPeriod[]): string {
 
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "");
 // Forms of a follow-up we understand. Any other wording gets no period: the model still sees the conversation.
-const TOPIC = "(?:za|na|o|u|v|ve|pro|s|z)\\s+\\p{L}+(?:\\s+\\p{L}+)?";
+const TOPIC = "(?:za|na|o|u|v|ve|pro|s|z)\\s+(?!(?:co|čem|cem|čeho|ceho|čím|cim|kolik|koho|kom|kým|kym)(?!\\p{L}))\\p{L}+(?:\\s+\\p{L}+)?";
 const END = "\\s*[?.!]*\\s*$";
 // "A za dopravu?", "A kolik jsem utratil za dopravu?", "Zkontroluj to znovu." (without diacritics)
 const SAME_PERIOD = new RegExp(`^\\s*(?:a\\s+(?:co\\s+|kolik\\s+)?${TOPIC}|(?:prosim\\s+)?(?:zkus|zkontroluj|over|prepocitej)\\s+(?:to\\s+)?(?:prosim\\s+)?(?:znovu|jeste\\s+jednou))${END}`, "iu");
 const SAME_PAST = /^\s*a\s+kolik\s/iu;
 // "A v říjnu?", "A od 1. do 15. října?"
 const OTHER_MONTH = new RegExp(`^\\s*a\\s+(?:co\\s+)?(?:(?:v|ve|za)\\s+)?(?:(?:od|mezi)\\s+)?(?:\\d|(?:${MONTH})${R})`, "iu");
+const ONLY_TOPIC = new RegExp(`^\\s*a\\s+(?:co\\s+)?(?:(?:v|ve|za)\\s+)?#(?:\\s+${TOPIC})?${END}`, "iu"); // "#" stands for the period
 const MONTH_OR_DAY = new RegExp(`\\d\\.|${L}(?:${MONTH})${R}`, "iu");
 // "A loni?", "A co loni za dopravu?" after a question about November mean last November.
 const OTHER_YEAR = new RegExp(`^\\s*(?:a\\s+)?(?:co\\s+)?(?:v?loni|letos)(?:\\s+${TOPIC})?${END}`, "iu");
@@ -361,7 +362,10 @@ const TIME = new RegExp("\\d|(?<!\\p{L})(?:" +
   "den|dne|dni|dnu|dny|dnech|tyd\\p{L}+|vikend\\p{L}*|mesi\\p{L}+|rok\\p{L}*|roce|rocni|let|ctvrt\\p{L}*|kvartal\\p{L}*|polo[lv]\\p{L}+|" +
   "jar[aoeun]\\p{L}*|let[aeno]\\p{L}*|podzim\\p{L}*|zim\\p{L}+|vanoc\\p{L}*|velikono\\p{L}+|silvestr\\p{L}*|prazdnin\\p{L}*|svat[ce]\\p{L}+|svatk\\p{L}+|" +
   "ponde\\p{L}+|uter\\p{L}+|stred[auyo]\\p{L}*|pat(?:ek|k\\p{L}+)|sobot\\p{L}*|nedel\\p{L}*|rano|dopoledne|odpoledne|vecer|" +
-  "kdy|naposled\\p{L}*|poprve|nedavno|driv\\p{L}*|predtim|potom|pak|dosud|zatim|jindy|dob[aeuy]|tento|tenhle|zacat\\p{L}+|kon(?:ec|ce|cem)" +
+  "kdy|naposled\\p{L}*|poprve|nedavno|driv\\p{L}*|predtim|potom|pak|dosud|zatim|jindy|dob[aeuy]|tento|tenhle|zacat\\p{L}+|kon(?:ec|ce|cem)|" +
+  "dalsi\\p{L}*|nasleduj\\p{L}*|predesl\\p{L}*|tamt\\p{L}+|prvni\\p{L}*|druh[yeao]\\p{L}*|treti\\p{L}*|pat[yeao]\\p{L}*|sest\\p{L}+|sedm\\p{L}+|osm\\p{L}+|devat\\p{L}+|desat\\p{L}+|" +
+  "jedenact\\p{L}*|dvanact\\p{L}*|pulro\\p{L}+|advent\\p{L}*|mikulas\\p{L}*|valentyn\\p{L}*|covid\\p{L}*|dote[dc]|doposud|tenkrat|tehdy|" +
+  "narozenin\\p{L}*|zivot\\p{L}*|dovolen\\p{L}+" +
   ")(?!\\p{L})", "iu");
 
 /** periodsHint for the last question of a conversation: its own period, else the one it follows up on.
@@ -369,30 +373,38 @@ const TIME = new RegExp("\\d|(?<!\\p{L})(?:" +
 export function conversationPeriods(
   earlier: readonly { question: string; at: Date }[], question: string, now: Date, timeZone = "Europe/Prague",
 ): { hint: string; inherited: boolean } {
-  let periods: ResolvedPeriod[] = [], past = false, vague = false, inherited = false;
+  // `known` is what a follow-up may refer to; `vague` says that a time was mentioned, but we lost track of it.
+  let known: ResolvedPeriod[] = [], periods: ResolvedPeriod[] = [], past = false, vague = false, inherited = false;
   for (const { question: asked, at } of [...earlier, { question, at: now }]) {
-    const text = asked.trim().replace(/\s+/g, " "), plain = fold(text), previous = periods;
+    const text = asked.trim().replace(/\s+/g, " "), plain = fold(text);
+    const without = (items: readonly ResolvedPeriod[]) => items.reduce((left, { phrase }) => left.replace(phrase, "#"), text);
     const hasTime = TIME.test(plain), follows = /^a /iu.test(text) && !NOT_PAST.test(plain);
+    const own = resolvePeriods(asked, at, timeZone);
+    const monthOnly = !ANY_YEAR.test(text) && own.every(({ phrase }) => MONTH_OR_DAY.test(phrase));
     let continues = false;
     inherited = false;
-    periods = resolvePeriods(asked, at, timeZone);
-    if (periods.length === 1 && YEAR_PHRASE.test(periods[0].phrase) && (previous.length || vague) &&
+    periods = own;
+    if (own.length === 1 && YEAR_PHRASE.test(own[0].phrase) && (known.length || vague) &&
         (follows || OTHER_YEAR.test(text)) && !WHOLE.test(plain)) {
-      const rest = fold(text.replace(periods[0].phrase, " "));
-      periods = OTHER_YEAR.test(text) && !TIME.test(rest) ? inYear(previous, periods[0]) : [];
+      periods = OTHER_YEAR.test(text) && !TIME.test(fold(without(own))) ? inYear(known, own[0]) : [];
       continues = true;
-    } else if (previous.length && !hasTime && !NOT_PAST.test(plain) &&
+    } else if (known.length && !hasTime && !NOT_PAST.test(plain) &&
         (SAME_PERIOD.test(plain) || (past && SAME_PAST.test(plain) && PAST.test(text)))) {
-      periods = previous;
+      periods = known;
       inherited = continues = true;
-    } else if (past && previous.length && follows && !ANY_YEAR.test(text) &&
-        (periods.length ? periods.every(({ phrase }) => MONTH_OR_DAY.test(phrase)) : OTHER_MONTH.test(text))) {
-      periods = sameYear(previous, asked, at, timeZone);
-      if (TIME.test(fold(periods.reduce((left, { phrase }) => left.replace(phrase, " "), text)))) periods = [];
+    } else if (past && known.length && follows && monthOnly && (own.length || OTHER_MONTH.test(text))) {
+      periods = sameYear(known, asked, at, timeZone);
+      // Without a past-tense verb only "A v říjnu?" or "A v říjnu za dopravu?" is surely about the past.
+      if (TIME.test(fold(without(periods))) || (!own.length && !ONLY_TOPIC.test(without(periods)))) periods = [];
       continues = true;
+    } else if (own.length && (known.length || vague) &&
+        ((follows && vague && monthOnly) || (/(?<!\p{L})to(?!\p{L})/iu.test(text) && !WHOLE.test(plain)))) {
+      periods = []; // "Kolik to bylo v říjnu?" refers to something we cannot place in time.
     }
-    vague = hasTime && !periods.length;
-    past = PAST.test(text) || (continues && past);
+    const partial = !inherited && TIME.test(fold(without(periods)));
+    vague = partial || (!periods.length && (vague || known.length > 0));
+    known = partial ? [] : periods;
+    past = PAST.test(text.replace(/minul\p{L}*/giu, " ")) || (continues && past);
   }
   return { hint: periodsSentence(periods), inherited: inherited && periods.length > 0 };
 }
@@ -402,6 +414,7 @@ function sameYear(previous: readonly ResolvedPeriod[], text: string, at: Date, t
   const [{ from, to }] = previous, year = Number(to.slice(0, 4));
   if (previous.some((item) => Number(item.from.slice(0, 4)) !== year || Number(item.to.slice(0, 4)) !== year)) return [];
   const periods = resolvePeriods(text, at, timeZone, year);
+  if (periods.some((item) => Number(item.from.slice(0, 4)) !== year || Number(item.to.slice(0, 4)) !== year)) return [];
   if (year >= localToday(at, timeZone).y || (from.endsWith("-01-01") && to.endsWith("-12-31"))) return periods;
   // January after December 2025 may well be January 2026.
   const month = (date: string) => Number(date.slice(5, 7));
