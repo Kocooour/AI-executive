@@ -421,6 +421,15 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
         {role:"assistant",content:text},
         {role:"user",content:"Nástroj rovnou použij a pak odpověz na můj dotaz."}]);
     }
+    // A failed second attempt keeps the first answer; an ordinary answer is not questioned.
+    for(const [text,rounds] of [["Zkuste použít nástroj pro položky.",2],["Zítra máš úkol Koupit nástroje.",1]]){
+      let sent=0;
+      globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
+        :++sent===1?reply("stop",{content:text}):new Response(null,{status:500});
+      console.error=()=>{};
+      const kept=await request(owner()).finally(()=>{console.error=originalError;});
+      assert.equal(kept.status,200);assert.deepEqual(await kept.json(),{message:text});assert.equal(sent,rounds);
+    }
     assert.equal(calls.length,4);
   }finally{
     globalThis.fetch=originalFetch;

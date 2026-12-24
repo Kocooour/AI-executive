@@ -130,6 +130,21 @@ test("periods of a question resolve to finished ISO dates",()=>{
     ["Co mám v lednu?"],["Schůzka 5. ledna"],
     // Invalid dates, inflected adjectives and version numbers are not periods.
     ["31. listopadu 2025"],["od 7. do 4. listopadu 2025"],["květnová zpráva, dubový stůl"],["verze 1.2.3"],
+    // A year named next to the month, or given once for both ends of a range.
+    ["Kolik to stálo loni v listopadu?","listopadu=2025-11-01..2025-11-30"],
+    ["v listopadu loňského roku","listopadu loňského roku=2025-11-01..2025-11-30"],
+    ["Co jsem četl minulý rok v listopadu?","listopadu=2025-11-01..2025-11-30"],
+    ["od října do prosince 2025","od října do prosince 2025=2025-10-01..2025-12-31"],
+    ["Co jsem četl od prosince do ledna?","od prosince do ledna=2025-12-01..2026-01-31"],
+    ["od 5. ledna 2025 do 7. února","od 5. ledna 2025 do 7. února=2025-01-05..2025-02-07"],
+    ["1-5. listopadu 2025","1-5. listopadu 2025=2025-11-01..2025-11-05"],
+    ["Co jsem četl od 1. listopadu do dneška?","od 1. listopadu=2026-11-01..2026-12-24"],
+    // Unclear: no period at all rather than a wrong one.
+    ["Četl jsem v listopadu víc než loni?"],["Co jsem četl v říjnu a listopadu 2025?"],
+    ["Co jsem četl 4. 11. 25?"],["Co jsem četl v listopadu 1999?"],["Co jsem četl předloni v listopadu?"],
+    ["Co jsem četl 1. listopadu a 2. prosince?"],["Porovnej 1. 11. 2024 a 1. 11. 2025"],
+    ["Co jsem četl koncem listopadu?"],["Co jsem četl od listopadu do 5. prosince?"],
+    ["Co jsem si naplánoval na 5. ledna?"],
   ]) assert.deepEqual(periods(text),expected,text);
   assert.deepEqual(resolvePeriods("minulý měsíc",new Date("2027-01-05T12:00:00Z")).map((i)=>i.from),["2026-12-01"]);
   assert.equal(periodsHint("minulý měsíc",now),

@@ -46,7 +46,8 @@ Nástroj může mít dvě volitelná pole. `description` (1 až 500 znaků bez
 popis z MCP serveru se nikdy nepřebírá. `resultFields` je seznam klíčů, které
 se ponechají v objektech výsledku na všech úrovních, tedy i klíčů, které obsahují
 další objekty. Platí pro text ve formátu JSON a `structuredContent`, ostatní
-druhy obsahu se zahodí a prostý text zůstává. Limit `maxResultBytes`
+druhy obsahu se zahodí a prostý text zůstává (i JSON uvnitř textu), pole proto
+neslouží k ochraně soukromí. Limit `maxResultBytes`
 se počítá až z upraveného výsledku.
 
 Volitelné pole konektoru `oauthRefresh` je objekt `{ "tokenUrl", "clientId" }`.
@@ -91,8 +92,9 @@ S nástroji má model vlastní zadání (`lib/target-assistant-prompt.ts`): co n
 v datech Lumi, zjišťuje nástrojem. Období a data z posledního dotazu
 („minulý měsíc“, „od 1. do 30. listopadu 2025“) dostane přepočtená, protože
 lokální model české názvy měsíců plete. Datum bez roku se přepočítá jen ve větě
-v minulém čase, na poslední výskyt. Když model v prvním kole o nástroji jen píše
-a nezavolá ho, dostane jednou výzvu, aby ho použil.
+v minulém čase, na poslední výskyt. Při nejasném období se nepřepočítá nic. Když model
+v prvním kole o nástroji jen píše a nezavolá ho, dostane jednou výzvu, aby ho použil.
+Když druhý pokus selže, platí první odpověď.
 Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
 výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a
 před vydáním odpovědi zůstávají v platnosti. Celá smyčka má společný limit 90 sekund.

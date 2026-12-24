@@ -180,21 +180,33 @@ const MONTHS = [
 ];
 const MONTH = MONTHS.join("|");
 const MONTH_FORMS = MONTHS.map((form) => new RegExp(`^(?:${form})$`, "iu"));
-const YEAR = "(?:\\s*(20\\d{2}))?";
+// "loni v listopadu" and "v listopadu loňského roku" name the year as well as a number does.
+const YEAR_NAME = "v?loni|letos|(?:minulého|loňského|letošního|tohoto)\\s+roku|(?:minulý|loňský|tento|letošní)\\s+rok|(?:minulém|loňském|tomto|letošním)\\s+roce";
+const YEAR = `(?:\\s*(20\\d{2}|(?:${YEAR_NAME})${R}))?`;
+const YEAR_BEFORE = new RegExp(`${L}(${YEAR_NAME})\\s+(?:(?:v|ve|za|od|mezi|během)\\s+)?$`, "iu");
+const ANY_YEAR = new RegExp(`${L}(?:(?:19|20)\\d{2}|předloni|v?loni|letos|loňsk\\p{L}+|letošn\\p{L}+|rok(?:u|em)?|roce)${R}`, "iu");
+// Words that change what the following period means: "do listopadu", "koncem listopadu", "na leden".
+const BEFORE = new RegExp(`${L}(od|do|až|po|před|na|kon(?:ec|ce|ci|cem)|začát\\p{L}+|polovin\\p{L}+|půl\\p{L}*|týd\\p{L}+)\\s+$`, "iu");
+const UNTIL_NOW = new RegExp(`^\\s+do\\s+(?:dnes(?:ka)?|dneška|teď|současnosti)${R}`, "iu");
 // A day with its month in words or digits: "4. listopadu 2025", "4. 11. 2025".
 const DAY_MONTH = `(\\d{1,2})\\.\\s*(?:(${MONTH})${R}|(\\d{1,2})\\.)${YEAR}`;
 const RANGE = new RegExp(
-  `${L}(?:(?:od|mezi)\\s+)?(\\d{1,2})\\.(?:\\s*(?:(${MONTH})${R}|(\\d{1,2})\\.)${YEAR})?\\s*(?:do|a|až|[-–])\\s*${DAY_MONTH}${R}`, "giu");
+  `${L}(?<![-–])(?:(od|mezi)\\s+)?(\\d{1,2})(?:\\.(?:\\s*(?:(${MONTH})${R}|(\\d{1,2})\\.)${YEAR})?|(?=\\s*(?:do|až|[-–])))\\s*(do|a|až|[-–])\\s*${DAY_MONTH}${R}`, "giu");
+const MONTH_RANGE = new RegExp(
+  `${L}(?:(od|mezi)\\s+)?(${MONTH})${R}${YEAR}\\s*(do|a|až|[-–])\\s*(${MONTH})${R}${YEAR}${R}`, "giu");
 const SINGLE_DAY = new RegExp(`${L}${DAY_MONTH}${R}`, "giu");
 const WHOLE_MONTH = new RegExp(`${L}(${MONTH})${R}${YEAR}${R}`, "giu");
 const NAMED = new RegExp(
   `${L}(tento|tohoto|tomto|minul(?:ý|ého|ém)|posledních?\\s+(\\d{1,3}))\\s+(týden|týdne|týdnu|měsíc|měsíce|měsíci|rok|roku|roce|dní|dnů|dny)${R}`, "giu");
 const YEAR_WORD = new RegExp(`${L}(letos|loni|vloni)${R}`, "giu");
 
+type Period = [from: string, to: string];
+
 /**
  * Periods and absolute dates in a question about the past ("minulý měsíc", "od 1. do 30. listopadu 2025").
  * The local model mistakes Czech month names, so it gets finished ISO dates for tool arguments.
  * A date without a year is resolved to its last occurrence, and only in a past-tense sentence.
+ * The model is told to use the result as it is, so one unclear phrase drops all of them.
  */
 export function resolvePeriods(text: string, now: Date = new Date(), timeZone = "Europe/Prague"): ResolvedPeriod[] {
   const { y, m, d } = localToday(now, timeZone);
@@ -205,42 +217,92 @@ export function resolvePeriods(text: string, now: Date = new Date(), timeZone = 
     word ? MONTH_FORMS.findIndex((form) => form.test(word)) + 1 : Number(digits);
   const valid = (year: number, month: number, day: number) =>
     month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
-  // The given year, else the last one in which `month`/`day` is not in the future.
-  const yearOf = (given: string | undefined, month: number, day: number, index: number): number | null =>
-    given ? Number(given) : !PAST.test(sentenceAt(text.replace(/(\d)\./g, "$1 "), index)) ? null : iso(y, month, day) <= today ? y : y - 1;
+  const before = (index: number) => text.slice(Math.max(0, index - 40), index);
 
+  let unclear = false;
   const found: Array<{ start: number; end: number; item: ResolvedPeriod | null }> = [];
-  const each = (re: RegExp, resolve: (match: RegExpExecArray) => [string, string] | null) => {
+  // The year next to the date, else the last one in which `month`/`day` is not in the future.
+  const yearOf = (given: string | undefined, month: number, day: number, match: RegExpExecArray): number | null => {
+    const named = given ? null : YEAR_BEFORE.exec(before(match.index));
+    if (named) {
+      const start = match.index - named[0].length;
+      found.push({ start, end: start + named[1].length, item: null });
+    }
+    const year = given ?? named?.[1];
+    if (year) return /^\d/.test(year) ? Number(year) : /^(?:letos|to)/iu.test(year) ? y : y - 1;
+    if (!PAST.test(sentenceAt(text.replace(/(\d)\./g, "$1 "), match.index))) return null;
+    // "v listopadu víc než loni", "4. 11. 25": some year is there, but not one we can assign.
+    if (ANY_YEAR.test(text) || /^\s*\d/.test(text.slice(match.index + match[0].length)) ||
+        /(?:^|\s)na\s+$/iu.test(before(match.index))) unclear = true;
+    return iso(y, month, day) <= today ? y : y - 1;
+  };
+  const each = (re: RegExp, resolve: (match: RegExpExecArray) => Period | null, single = true) => {
     re.lastIndex = 0;
     for (let match = re.exec(text); match; match = re.exec(text)) {
       const start = match.index, end = start + match[0].length;
       // Patterns run from the longest, so a part of a phrase already taken is not reported again.
       if (found.some((f) => start < f.end && end > f.start)) continue;
-      const period = resolve(match);
+      let period = resolve(match);
+      const word = single && period ? BEFORE.exec(before(start))?.[1].toLowerCase() : undefined;
+      if (period && word) {
+        // "od listopadu" runs until today; other words before a period change it in ways we do not resolve.
+        const after = text.slice(end);
+        if (word === "od" && period[0] <= today && (UNTIL_NOW.test(after) || !/^\s*(?:do|až|[-–])(?!\p{L})/iu.test(after))) {
+          period = [period[0], today];
+        } else if (word !== "na") unclear = true;
+      }
+      const phrase = (word === "od" ? "od " : "") + match[0].replace(/\s+/g, " ");
       // An unresolved phrase is taken too: half of an invalid range must not become a date.
-      found.push({ start, end, item: period && { phrase: match[0].replace(/\s+/g, " "), from: period[0], to: period[1] } });
+      found.push({ start, end, item: period && { phrase, from: period[0], to: period[1] } });
     }
   };
+  // The start and end year of a range; a year given once belongs to both ends.
+  const years = (fromYear: string | undefined, toYear: string | undefined, fromMonth: number, toMonth: number,
+    toDay: number, match: RegExpExecArray): [number, number] | null => {
+    const wraps = fromMonth > toMonth ? 1 : 0;
+    if (fromYear && !toYear) {
+      const from = yearOf(fromYear, fromMonth, 1, match);
+      return from === null ? null : [from, from + wraps];
+    }
+    const to = yearOf(toYear, toMonth, toDay, match);
+    if (to === null) return null;
+    const from = fromYear ? yearOf(fromYear, fromMonth, 1, match) : to - wraps;
+    return from === null ? null : [from, to];
+  };
+  const ordered = (from: string, to: string): Period | null => (from <= to ? [from, to] : null);
+  // "1. listopadu a 2. prosince" are two dates, only "mezi … a …" is a range.
+  const isList = (opening: string | undefined, joint: string) => joint.toLowerCase() === "a" && !/^mezi$/iu.test(opening ?? "");
 
   each(RANGE, (match) => {
-    const [, fromDay, fromWord, fromDigits, fromYear, toDay, toWord, toDigits, toYear] = match;
+    const [, opening, fromDay, fromWord, fromDigits, fromYear, joint, toDay, toWord, toDigits, toYear] = match;
+    if (isList(opening, joint)) {
+      unclear = true;
+      return null;
+    }
     const toMonth = monthOf(toWord, toDigits);
-    const year = yearOf(toYear, toMonth, Number(toDay), match.index);
-    if (year === null || !valid(year, toMonth, Number(toDay))) return null;
     const fromMonth = fromWord || fromDigits ? monthOf(fromWord, fromDigits) : toMonth;
-    const startYear = fromYear ? Number(fromYear) : fromMonth > toMonth ? year - 1 : year;
-    if (!valid(startYear, fromMonth, Number(fromDay))) return null;
-    const period: [string, string] = [iso(startYear, fromMonth, Number(fromDay)), iso(year, toMonth, Number(toDay))];
-    return period[0] <= period[1] ? period : null;
-  });
+    const range = years(fromYear, toYear, fromMonth, toMonth, Number(toDay), match);
+    if (!range || !valid(range[0], fromMonth, Number(fromDay)) || !valid(range[1], toMonth, Number(toDay))) return null;
+    return ordered(iso(range[0], fromMonth, Number(fromDay)), iso(range[1], toMonth, Number(toDay)));
+  }, false);
+  each(MONTH_RANGE, (match) => {
+    const [, opening, fromWord, fromYear, joint, toWord, toYear] = match;
+    if (isList(opening, joint)) {
+      unclear = true;
+      return null;
+    }
+    const fromMonth = monthOf(fromWord), toMonth = monthOf(toWord);
+    const range = years(fromYear, toYear, fromMonth, toMonth, 1, match);
+    return range && ordered(iso(range[0], fromMonth, 1), iso(range[1], toMonth + 1, 0));
+  }, false);
   each(SINGLE_DAY, (match) => {
     const month = monthOf(match[2], match[3]), day = Number(match[1]);
-    const year = yearOf(match[4], month, day, match.index);
+    const year = yearOf(match[4], month, day, match);
     return year !== null && valid(year, month, day) ? [iso(year, month, day), iso(year, month, day)] : null;
   });
   each(WHOLE_MONTH, (match) => {
     const month = monthOf(match[1]);
-    const year = yearOf(match[2], month, 1, match.index);
+    const year = yearOf(match[2], month, 1, match);
     return year === null ? null : [iso(year, month, 1), iso(year, month + 1, 0)];
   });
   each(NAMED, (match) => {
@@ -257,6 +319,7 @@ export function resolvePeriods(text: string, now: Date = new Date(), timeZone = 
     const year = /^letos$/iu.test(match[1]) ? y : y - 1;
     return [iso(year, 1, 1), iso(year, 12, 31)];
   });
+  if (unclear) return [];
   return found.sort((a, b) => a.start - b.start).flatMap((f) => f.item ?? []).slice(0, 10);
 }
 
