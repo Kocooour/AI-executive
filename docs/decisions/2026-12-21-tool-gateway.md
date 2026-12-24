@@ -87,7 +87,8 @@ Skutečné konektory, vykonávání a potvrzování zápisů, aktivace chatu
 `POST /api/target-staging/assistant` použije bránu, jen když je zapnutá a
 přihlášený aktér je vlastník instance (`AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID`).
 Konektory čtou vlastníkovy externí účty, proto je další členové nedostanou a chat
-jim funguje bez nástrojů. S vypnutou bránou je požadavek na model beze změny.
+jim funguje bez nástrojů. Stejně ji používá `POST /api/service/assistant`, který
+odpovídá vždy jen jménem vlastníka. S vypnutou bránou je požadavek na model beze změny.
 S nástroji má model vlastní zadání (`lib/target-assistant-prompt.ts`): co není
 v datech Lumi, zjišťuje nástrojem. Období a data z posledního dotazu
 („minulý měsíc“, „od 1. do 30. listopadu 2025“) dostane přepočtená, protože

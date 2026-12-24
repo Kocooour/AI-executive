@@ -730,7 +730,8 @@ configuration and credential files outside the public repository, readable by
 the Lumi service and writable only by the operator. A connector may use
 `oauthRefresh`; its credential file then holds a non-rotating refresh token that
 Lumi never rewrites. When enabled, the target chat offers the read tools to the
-instance owner only.
+instance owner only, and so does the local service assistant below if it is enabled:
+its token then also gives access to connector data.
 
 ## Local service assistant (optional, default-off)
 
