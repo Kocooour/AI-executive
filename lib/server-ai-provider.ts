@@ -171,6 +171,22 @@ export function privateLocalModelConfigured(): boolean {
     Boolean(process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, ""));
 }
 
+function targetReply(raw: string): string {
+  // The prompt hands the model ISO dates; the owner reads them in the Czech form.
+  const message = czechDates(raw);
+  if (Buffer.byteLength(message, "utf8") <= 8192) return message;
+  const marker = "\n[…]";
+  // Preserve Unicode code points and keep the marker within the byte cap.
+  const max = 8192 - Buffer.byteLength(marker, "utf8");
+  let end = 0, bytes = 0;
+  for (const point of message) {
+    bytes += Buffer.byteLength(point, "utf8");
+    if (bytes > max) break;
+    end += point.length;
+  }
+  return message.slice(0, end) + marker;
+}
+
 /** Target chat never dispatches to Hermes/OpenAI, including on failure. */
 export async function completeLocalOnly(
   messages: readonly LocalAIMessage[], callerSignal?: AbortSignal,
@@ -181,19 +197,7 @@ export async function completeLocalOnly(
   try {
     const {message: raw} = await requestLocalModel(baseUrl, messages, callerSignal);
     if (callerSignal?.aborted) return {ok: false, code: "model_unavailable"};
-    // The prompt hands the model ISO dates; the owner reads them in the Czech form.
-    const message = czechDates(raw);
-    if (Buffer.byteLength(message, "utf8") <= 8192) return {ok: true, message};
-    const marker = "\n[…]";
-    // Preserve Unicode code points and keep the marker within the byte cap.
-    const max = 8192 - Buffer.byteLength(marker, "utf8");
-    let end = 0, bytes = 0;
-    for (const point of message) {
-      bytes += Buffer.byteLength(point, "utf8");
-      if (bytes > max) break;
-      end += point.length;
-    }
-    return {ok: true, message: message.slice(0, end) + marker};
+    return {ok: true, message: targetReply(raw)};
   } catch (error) {
     console.error("Target local AI request failed", localFailureCode(error));
     return {ok: false, code: "model_unavailable"};
@@ -370,10 +374,32 @@ export async function completeServerAIWithTools(
     timeoutMs?: number;
   } = {},
 ): Promise<(ServerAIResult & { proposals: ToolProposal[] }) | null> {
+  if (!privateLocalModelConfigured()) return null;
+  const result = await runLocalToolLoop([
+    { role: "system", content: localSystemPrompt(prompt) },
+    { role: "user", content: prompt },
+  ], request, options);
+  return { message: LOCAL_AI_UNAVAILABLE, proposals: [], ...result, provider: "local" };
+}
+
+/** completeLocalOnly for the target chat with the read tools of an enabled gateway. No proposals. */
+export async function completeLocalOnlyWithTools(
+  messages: readonly LocalAIMessage[], request: Request,
+): Promise<LocalOnlyResult> {
+  if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
+  const result = await runLocalToolLoop(messages, request);
+  if (!result || request.signal.aborted) return {ok: false, code: "model_unavailable"};
+  return {ok: true, message: targetReply(result.message)};
+}
+
+/** Returns null after any failure; only a fixed diagnostic code is logged. */
+async function runLocalToolLoop(
+  initialMessages: readonly LocalAIMessage[],
+  request: Request,
+  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
+): Promise<{ message: string; proposals: ToolProposal[] } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
-  if (!local()) return null;
-  const baseUrl = process.env.LOCAL_AI_BASE_URL?.trim().replace(/\/$/, "");
-  if (!baseUrl) return null;
+  const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
   let gateway: ToolGatewayRequest | null | undefined;
   let expired = () => false;
@@ -394,13 +420,10 @@ export async function completeServerAIWithTools(
     }
 
     const messages: Array<
-      { role: "system" | "user"; content: string } |
+      LocalAIMessage |
       { role: "assistant"; content: null; tool_calls: ToolChatCall[] } |
       { role: "tool"; tool_call_id: string; content: string }
-    > = [
-      { role: "system", content: localSystemPrompt(prompt) },
-      { role: "user", content: prompt },
-    ];
+    > = [...initialMessages];
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
     for (let round = 0; round <= maxToolCalls; round++) {
@@ -435,7 +458,7 @@ export async function completeServerAIWithTools(
         }
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
-        return { message, provider: "local", proposals };
+        return { message, proposals };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {
@@ -454,9 +477,9 @@ export async function completeServerAIWithTools(
     }
   } catch {
     console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
-    return { message: LOCAL_AI_UNAVAILABLE, provider: "local", proposals: [] };
+    return null;
   } finally {
     await gateway?.close();
   }
-  return { message: LOCAL_AI_UNAVAILABLE, provider: "local", proposals: [] };
+  return null;
 }

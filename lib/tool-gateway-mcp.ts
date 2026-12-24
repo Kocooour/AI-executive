@@ -1,19 +1,20 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { CallToolResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { Agent } from "undici";
 import { boundToolResponse } from "./bounded-response";
 import { toolGatewayEnabled, type Connector } from "./tool-gateway-config";
+import { loopbackDispatcher, type ConnectorCredentials } from "./tool-gateway-credentials";
 
 const CONNECT_TIMEOUT_MS = 5_000;
 const CALL_TIMEOUT_MS = 8_000;
 const MAX_WIRE_BYTES = 1024 * 1024;
 const MAX_LIST_PAGES = 8;
 
-// A direct dispatcher keeps connector traffic on loopback even with an ambient HTTP proxy.
-const dispatcher = new Agent({ connect: { timeout: CONNECT_TIMEOUT_MS } });
-
-export function createMcpConnection(connector: Connector, requestSignal: AbortSignal) {
+export function createMcpConnection(
+  connector: Connector, credentials: ConnectorCredentials, requestSignal: AbortSignal,
+) {
+  // One renewal after a 401 per operation (discovery or a tool call). Session cleanup gets none.
+  let mayReplaceToken = false;
   const client = new Client({ name: "lumi-tool-gateway", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(connector.url, {
     reconnectionOptions: {
@@ -31,18 +32,29 @@ export function createMcpConnection(connector: Connector, requestSignal: AbortSi
       const signals = [requestSignal, AbortSignal.timeout(timeout)];
       if (init?.signal) signals.push(init.signal);
       const signal = AbortSignal.any(signals);
-      const headers = new Headers(init?.headers);
-      headers.set("authorization", "Bearer " + connector.token);
-      const options = {
-        ...init, headers, signal, redirect: "error" as const, cache: "no-store" as const, dispatcher,
+      const send = (token: string) => {
+        const headers = new Headers(init?.headers);
+        headers.set("authorization", "Bearer " + token);
+        const options = {
+          ...init, headers, signal, redirect: "error" as const, cache: "no-store" as const,
+          dispatcher: loopbackDispatcher,
+        };
+        return fetch(connector.url, options);
       };
-      const response = await fetch(connector.url, options);
+      const token = await credentials.bearer(signal);
+      let response = await send(token);
+      if (response.status === 401 && credentials.renewable && mayReplaceToken) {
+        mayReplaceToken = false;
+        await response.body?.cancel();
+        response = await send(await credentials.replace(token, signal));
+      }
       return boundToolResponse(response, MAX_WIRE_BYTES);
     },
   });
 
   return {
     async list() {
+      mayReplaceToken = true;
       const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(CONNECT_TIMEOUT_MS)]);
       await client.connect(transport, { signal, timeout: CONNECT_TIMEOUT_MS });
       const available = new Set<string>();
@@ -60,6 +72,7 @@ export function createMcpConnection(connector: Connector, requestSignal: AbortSi
       throw new Error("connector_discovery_limit");
     },
     async call(name: string, args: Record<string, unknown>) {
+      mayReplaceToken = true;
       const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(CALL_TIMEOUT_MS)]);
       return client.request(
         { method: "tools/call", params: { name, arguments: args } },
@@ -67,6 +80,7 @@ export function createMcpConnection(connector: Connector, requestSignal: AbortSi
       );
     },
     async close() {
+      mayReplaceToken = false;
       try {
         await transport.terminateSession();
       } catch {

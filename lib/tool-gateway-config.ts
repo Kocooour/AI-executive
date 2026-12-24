@@ -2,6 +2,7 @@ import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import Ajv, { type AnySchemaObject, type ValidateFunction } from "ajv";
 
 export const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
+export const CONNECTOR_TOKEN = /^[a-zA-Z0-9._~+/-]{16,}={0,}$/;
 
 export interface ProposalTool {
   name: `${string}.propose`;
@@ -24,6 +25,7 @@ interface ConnectorConfig {
   id: string;
   url: string;
   tokenFile: string;
+  oauthRefresh?: { tokenUrl: string; clientId: string };
   enabled: boolean;
   dailyLimit: number;
   tools: ReadToolConfig[];
@@ -45,7 +47,9 @@ export interface ReadTool extends RegisteredTool {
 export interface Connector {
   id: string;
   url: URL;
+  /** Contents of tokenFile: a static bearer or, with oauthRefresh, a non-rotating refresh token. */
   token: string;
+  oauthRefresh?: { tokenUrl: URL; clientId: string };
   dailyLimit: number;
   tools: ReadTool[];
 }
@@ -65,6 +69,14 @@ const validateConfig = ajv.compile({
           id: { type: "string", pattern: "^[a-z][a-z0-9_-]{0,20}$" },
           url: { type: "string", maxLength: 2048 },
           tokenFile: { type: "string", minLength: 1, maxLength: 4096 },
+          oauthRefresh: {
+            type: "object", additionalProperties: false,
+            required: ["tokenUrl", "clientId"],
+            properties: {
+              tokenUrl: { type: "string", maxLength: 2048 },
+              clientId: { type: "string", pattern: "^[\\x21-\\x7e]{1,256}$" },
+            },
+          },
           enabled: { type: "boolean" },
           dailyLimit: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
           tools: {
@@ -141,6 +153,10 @@ export function loadConnectorConfig(file: string): Connector[] {
   for (const connector of connectors) {
     const { id, dailyLimit } = connector;
     const url = loopbackUrl(connector.url);
+    const oauthRefresh = connector.oauthRefresh && {
+      tokenUrl: loopbackUrl(connector.oauthRefresh.tokenUrl),
+      clientId: connector.oauthRefresh.clientId,
+    };
     if (ids.has(id) || endpoints.has(url.href)) invalidConfiguration();
     ids.add(id);
     endpoints.add(url.href);
@@ -158,9 +174,9 @@ export function loadConnectorConfig(file: string): Connector[] {
     });
     if (!connector.enabled) continue;
     const token = readBoundedFile(connector.tokenFile, 4096).trim();
-    if (!/^[a-zA-Z0-9._~+/-]{16,}={0,}$/.test(token) || tokens.has(token)) invalidConfiguration();
+    if (!CONNECTOR_TOKEN.test(token) || tokens.has(token)) invalidConfiguration();
     tokens.add(token);
-    enabled.push({ id, url, token, dailyLimit, tools });
+    enabled.push({ id, url, token, oauthRefresh, dailyLimit, tools });
   }
   return enabled;
 }

@@ -4,6 +4,7 @@ import {
   loadConnectorConfig, registerTool, toolGatewayEnabled,
   type Connector, type ProposalTool, type RegisteredTool,
 } from "./tool-gateway-config";
+import { ConnectorCredentialError, createConnectorCredentials } from "./tool-gateway-credentials";
 import { createMcpConnection } from "./tool-gateway-mcp";
 
 export type { ProposalTool, ToolProposal } from "./tool-gateway-config";
@@ -82,7 +83,9 @@ export function loadToolGateway() {
     console.error("Tool gateway disabled", "invalid_configuration");
     return null;
   }
-  const tokens = connectors.map(connector => connector.token);
+  // Shared by all requests, so concurrent ones reuse a single access token and renewal.
+  const credentials = new Map(connectors.map(connector => [connector, createConnectorCredentials(connector)]));
+  const secrets = () => Array.from(credentials.values()).flatMap(credential => credential.secrets());
 
   return {
     async openRequest(
@@ -108,7 +111,7 @@ export function loadToolGateway() {
       const connections: McpConnection[] = [];
       await Promise.all(connectors.filter(connector => connector.tools.length).map(async connector => {
         const startedAt = performance.now();
-        const connection = createMcpConnection(connector, budget.signal);
+        const connection = createMcpConnection(connector, credentials.get(connector)!, budget.signal);
         connections.push(connection);
         try {
           const available = await connection.list();
@@ -116,8 +119,10 @@ export function loadToolGateway() {
           for (const tool of connector.tools) {
             if (available.has(tool.mcpName)) reads.set(tool.modelName, { tool, connector, connection });
           }
-        } catch {
-          audit(request, connector.id, "discovery", withinBudget() ? "discovery_failed" : "deadline", startedAt);
+        } catch (error) {
+          const code = !withinBudget() ? "deadline"
+            : error instanceof ConnectorCredentialError ? "connector_failed" : "discovery_failed";
+          audit(request, connector.id, "discovery", code, startedAt);
         }
       }));
 
@@ -174,7 +179,7 @@ export function loadToolGateway() {
             if (result.isError) return reject("connector_failed");
             const formatted = externalData(
               { content: result.content, structuredContent: result.structuredContent },
-              read.tool, tokens, read.tool.maxResultBytes,
+              read.tool, secrets(), read.tool.maxResultBytes,
             );
             receivedExternalData = true;
             report(formatted.truncated ? "truncated" : "ok", formatted.bytes);

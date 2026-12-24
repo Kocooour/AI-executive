@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -51,12 +51,13 @@ async function listen(handler) {
 }
 
 async function fixture(t, options = {}) {
+  const accepts = options.accepts ?? (authorization => authorization === "Bearer " + token);
   const calls = [];
   let lists = 0;
   let requests = 0;
   const http = await listen(async (req, res) => {
     requests++;
-    if (req.headers.authorization !== "Bearer " + token) {
+    if (!accepts(req.headers.authorization)) {
       res.writeHead(401).end();
       return;
     }
@@ -390,6 +391,212 @@ test("local completion uses tools, treats external text as data, and rechecks R5
     assert.equal(result.message, LOCAL_AI_UNAVAILABLE);
     assert.deepEqual(logs, [["Local AI tool request failed", "timeout"]]);
   });
+});
+
+// Synthetic authorization server: issues access-token-canary-N and never rotates unless told to.
+async function tokenEndpoint(t, options = {}) {
+  const forms = [];
+  const http = await listen(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    forms.push({ type: req.headers["content-type"], ...Object.fromEntries(new URLSearchParams(body)) });
+    await options.wait?.();
+    const { status = 200, headers = {}, ...grant } = options.reply?.(forms.length) ?? {};
+    res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify({
+      access_token: `access-token-canary-${forms.length}`, token_type: "Bearer", expires_in: 7000,
+      refresh_token: token, ...grant,
+    }));
+  });
+  t.after(() => http.close());
+  return { url: http.url.replace("/mcp", "/token"), forms };
+}
+
+function gatewayAudit() {
+  return getDatabase().prepare("SELECT details FROM security_events WHERE action = ? ORDER BY id")
+    .all("ai.tool_gateway").map(row => JSON.parse(row.details));
+}
+
+test("oauthRefresh keeps the access token in memory and renews it ahead of expiry", async t => {
+  resetUsage();
+  let latest = 0;
+  const seen = [];
+  const issuer = await tokenEndpoint(t, { reply: count => { latest = count; } });
+  const connector = await fixture(t, {
+    accepts: authorization => {
+      seen.push(authorization);
+      return authorization === `Bearer access-token-canary-${latest}`;
+    },
+  });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  const gateway = loadToolGateway();
+  assert.equal(issuer.forms.length, 0, "nothing is requested before the first use");
+  const first = await open(t, gateway);
+  assert.match((await read(first)).content, /external_tool_data/);
+  assert.deepEqual(issuer.forms, [{
+    type: "application/x-www-form-urlencoded", grant_type: "refresh_token",
+    client_id: "demo-client", refresh_token: token,
+  }]);
+  Date.now = () => realNow() + 6_900_000;
+  assert.match((await read(await open(t, gateway))).content, /external_tool_data/);
+  assert.equal(issuer.forms.length, 1, "still valid outside the renewal margin");
+  Date.now = () => realNow() + 6_950_000;
+  assert.match((await read(first)).content, /external_tool_data/);
+  assert.equal(issuer.forms.length, 2, "renewed less than a minute before expiry");
+  assert.ok(seen.every(authorization => authorization !== "Bearer " + token), "the refresh token stays off the connector");
+});
+
+test("a 401 renews the token once per operation and concurrent requests share the renewal", async t => {
+  resetUsage();
+  let accepted = "Bearer access-token-canary-1";
+  const issuer = await tokenEndpoint(t, { wait: () => new Promise(resolve => setTimeout(resolve, 30)) });
+  const connector = await fixture(t, { accepts: authorization => authorization === accepted });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  const gateway = loadToolGateway();
+  const [first, second] = await Promise.all([open(t, gateway), open(t, gateway)]);
+  assert.equal(issuer.forms.length, 1, "initial token is requested once for both");
+  accepted = "Bearer access-token-canary-2";
+  const results = await Promise.all([read(first), read(second)]);
+  assert.ok(results.every(result => result.content.includes("external_tool_data")));
+  assert.equal(issuer.forms.length, 2, "one renewal replaces the revoked token for both");
+  assert.equal(connector.calls.length, 2);
+
+  accepted = "nothing is accepted any more";
+  const before = connector.requests();
+  assert.equal((await read(first)).content, "connector_failed");
+  assert.equal(issuer.forms.length, 3);
+  assert.equal(connector.requests() - before, 2, "one retry only");
+  assert.equal(connector.calls.length, 2);
+});
+
+test("a request that gives up does not cancel a renewal shared with another", async t => {
+  resetUsage();
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const issuer = await tokenEndpoint(t, { wait: () => blocked });
+  const connector = await fixture(t, { accepts: authorization => authorization === "Bearer access-token-canary-1" });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  const gateway = loadToolGateway();
+  const controller = new AbortController();
+  const abandoned = gateway.openRequest(request(), {
+    signal: controller.signal, expired: () => controller.signal.aborted,
+  });
+  const waiting = open(t, gateway);
+  while (issuer.forms.length === 0) await new Promise(resolve => setTimeout(resolve, 5));
+  controller.abort();
+  const session = await abandoned;
+  assert.deepEqual(modelNames(session), []);
+  await session.close();
+  release();
+  assert.deepEqual(modelNames(await waiting), ["demo__read_items"]);
+  assert.equal(issuer.forms.length, 1);
+});
+
+test("rotated, malformed, refused and redirected token responses fail with a fixed code", async t => {
+  const logs = captureErrors(t);
+  const secret = "leaked-response-canary-1";
+  for (const reply of [
+    { refresh_token: "rotated-refresh-canary-1" },
+    { refresh_token: null },
+    { access_token: "short" },
+    { access_token: token },
+    { token_type: "mac" },
+    { expires_in: 0 },
+    { expires_in: "7000" },
+    { status: 400, error_description: secret },
+    { status: 307, headers: { location: "/elsewhere" } },
+    { padding: "x".repeat(70_000) },
+  ]) {
+    resetUsage();
+    const issuer = await tokenEndpoint(t, { reply: () => reply });
+    const connector = await fixture(t, { accepts: () => true });
+    configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+    const session = await open(t);
+    const label = JSON.stringify(reply).slice(0, 80);
+    assert.deepEqual(modelNames(session), [], label);
+    assert.equal(connector.requests(), 0, label);
+    assert.equal(issuer.forms.length, 1, label);
+    assert.deepEqual(gatewayAudit().map(event => [event.tool, event.code]), [["discovery", "connector_failed"]], label);
+    assert.doesNotMatch(JSON.stringify(gatewayAudit()), /canary/, label);
+  }
+  assert.deepEqual(logs, []);
+  assert.equal(readFileSync(tokenFile, "utf8"), token + "\n", "the credential file is never rewritten");
+  // Omitting refresh_token means it did not change (RFC 6749, section 6).
+  const issuer = await tokenEndpoint(t, { reply: () => ({ refresh_token: undefined }) });
+  const connector = await fixture(t, { accepts: () => true });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  assert.deepEqual(modelNames(await open(t)), ["demo__read_items"]);
+});
+
+test("a failed renewal gives the model a safe message and the next request tries again", async t => {
+  resetUsage();
+  const logs = captureErrors(t);
+  let down = false;
+  let accepted = "Bearer access-token-canary-1";
+  const issuer = await tokenEndpoint(t, { reply: () => (down ? { status: 503 } : {}) });
+  const connector = await fixture(t, { accepts: authorization => authorization === accepted });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  const session = await open(t);
+  down = true;
+  accepted = "Bearer access-token-canary-3";
+  assert.equal((await read(session)).content, "connector_failed");
+  down = false;
+  assert.match((await read(session)).content, /external_tool_data/);
+  assert.deepEqual(gatewayAudit().map(event => event.code), ["connector_failed", "ok"]);
+  assert.deepEqual(logs, []);
+});
+
+test("a hanging token endpoint is a credential failure within the discovery limit", async t => {
+  resetUsage();
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const issuer = await tokenEndpoint(t, { wait: () => blocked });
+  t.after(() => release());
+  const connector = await fixture(t);
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  assert.deepEqual(modelNames(await open(t, loadToolGateway(), [], 10_000)), []);
+  assert.deepEqual(gatewayAudit().map(event => event.code), ["connector_failed"]);
+});
+
+test("access and refresh tokens are redacted from connector data", async t => {
+  resetUsage();
+  const issuer = await tokenEndpoint(t);
+  let accepted = "Bearer access-token-canary-1";
+  const connector = await fixture(t, {
+    accepts: authorization => authorization === accepted,
+    result: () => ({ content: [{ type: "text", text: `${token} access-token-canary-1 access-token-canary-2 access-token-canary-3 konec` }] }),
+  });
+  configure(connector.url, { oauthRefresh: { tokenUrl: issuer.url, clientId: "demo-client" } });
+  const session = await open(t);
+  accepted = "Bearer access-token-canary-2";
+  await read(session);
+  accepted = "Bearer access-token-canary-3";
+  const { content } = await read(session);
+  assert.match(content, /(\[redacted\] ){4}konec/);
+  assert.doesNotMatch(content + JSON.stringify(gatewayAudit()), /canary/);
+});
+
+test("oauthRefresh follows the loopback rule and a closed schema even for a disabled connector", async t => {
+  const logs = captureErrors(t);
+  const url = "http://127.0.0.1:9/mcp";
+  const tokenUrl = "http://127.0.0.1:9/token";
+  const invalid = [
+    ...["http://outside.invalid/token", "http://localhost/token", "https://127.0.0.1/token",
+      "http://user:secret@127.0.0.1/token"].map(outside => ({ tokenUrl: outside, clientId: "demo-client" })),
+    { tokenUrl }, { clientId: "demo-client" }, { tokenUrl, clientId: "" }, { tokenUrl, clientId: "a b" },
+    { tokenUrl, clientId: "demo-client", clientSecret: "not-supported" }, null,
+  ];
+  for (const enabled of [true, false]) {
+    for (const oauthRefresh of invalid) {
+      configure(url, { enabled, oauthRefresh });
+      assert.equal(loadToolGateway(), null, JSON.stringify(oauthRefresh));
+    }
+  }
+  assert.equal(logs.length, invalid.length * 2);
+  assert.ok(logs.every(entry => entry[1] === "invalid_configuration"));
+  configure(url, { oauthRefresh: { tokenUrl, clientId: "demo-client" } });
+  assert.ok(loadToolGateway());
 });
 
 test.after(() => {

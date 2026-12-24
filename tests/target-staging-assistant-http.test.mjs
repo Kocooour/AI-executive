@@ -5,7 +5,7 @@ import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
 import {after,test} from "node:test";
 
-const vars=["AI_PROVIDER","LOCAL_AI_BASE_URL","AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED","NODE_ENV","AI_EXECUTIVE_DATA_DIR","AI_EXECUTIVE_AUTH_ENABLED",
+const vars=["AI_PROVIDER","AI_EXECUTIVE_TOOL_GATEWAY","AI_EXECUTIVE_CONNECTORS_FILE","LOCAL_AI_BASE_URL","AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED","NODE_ENV","AI_EXECUTIVE_DATA_DIR","AI_EXECUTIVE_AUTH_ENABLED",
   "AI_EXECUTIVE_PASSWORD_HASH","AI_EXECUTIVE_SESSION_SECRET",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED",
@@ -309,4 +309,103 @@ test("a mutation between real pinned child reads invalidates the combined assist
   const fresh=await readStagingMyPlanTwoDayInChild(config,"all",date,next,60,{today:0,tomorrow:0,undated:0});
   assert.ok(fresh);
   assert.equal(assistantSnapshotMatches(current,[fresh.today,fresh.tomorrow,fresh.undated,upcoming],attention,projects),true);
+});
+
+test("assistant offers gateway tools to the instance owner only and is unchanged while the gateway is off",async()=>{
+  const {createServer}=await import("node:http");
+  const {Server}=await import("@modelcontextprotocol/sdk/server/index.js");
+  const {StreamableHTTPServerTransport}=await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+  const {CallToolRequestSchema,ListToolsRequestSchema}=await import("@modelcontextprotocol/sdk/types.js");
+  const f=fixture(),bob=login(f,"bob");
+  const token="synthetic-connector-canary-1";
+  let requests=0;const calls=[];
+  const connector=createServer(async(req,res)=>{
+    requests++;
+    if(req.headers.authorization!=="Bearer "+token){res.writeHead(401).end();return;}
+    const server=new Server({name:"synthetic-demo",version:"1.0.0"},{capabilities:{tools:{}}});
+    server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[
+      {name:"read_items",inputSchema:{type:"object"}},{name:"write_item",inputSchema:{type:"object"}}]}));
+    server.setRequestHandler(CallToolRequestSchema,({params})=>{
+      calls.push(params);return {content:[{type:"text",text:"CONNECTOR-DATA-CANARY"}]};});
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+    await server.connect(transport);
+    try{await transport.handleRequest(req,res);}finally{await server.close();}
+  });
+  await new Promise(resolve=>connector.listen(0,"127.0.0.1",resolve));
+  const connectorUrl=`http://127.0.0.1:${connector.address().port}/mcp`;
+  const tokenFile=path.join(root,"connector-token"),configFile=path.join(root,"connectors.json");
+  writeFileSync(tokenFile,token);
+  writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:5,
+    tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
+      argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
+  process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  process.env.AI_EXECUTIVE_CONNECTORS_FILE=configFile;
+  let bodies=[];
+  const reply=(finish_reason,message)=>Response.json({choices:[{finish_reason,message:{role:"assistant",...message}}]});
+  globalThis.fetch=async(url,init)=>{
+    if(String(url)===connectorUrl)return originalFetch(url,init);
+    assert.equal(String(url),"http://127.0.0.1:8765/v1/chat/completions");
+    const sent=JSON.parse(init.body);bodies.push(sent);
+    return sent.tools&&!sent.messages.some(message=>message.role==="tool")
+      ?reply("tool_calls",{content:null,tool_calls:[{id:"read-1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]})
+      :reply("stop",{content:"Synthetic answer 2026-12-30"});
+  };
+  const plainPrompt=/^Jsi Lumi, osobní asistent pouze pro čtení\. Odpovídej česky, jen z níže uvedených dat\. Pokud údaj nemáš/;
+  const ask=async cookie=>{
+    bodies=[];const response=await request(cookie);
+    assert.equal(response.status,200);assert.deepEqual(await response.json(),{message:"Synthetic answer 30. 12. 2026"});
+    return bodies;
+  };
+  try{
+    delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;
+    const [off,...more]=await ask(owner());
+    assert.equal(more.length,0);
+    assert.deepEqual(Object.keys(off).sort(),["chat_template_kwargs","max_tokens","messages","model","temperature"]);
+    assert.match(off.messages[0].content,plainPrompt);
+    assert.doesNotMatch(off.messages[0].content,/nástroj/i);
+
+    process.env.AI_EXECUTIVE_TOOL_GATEWAY="1";
+    const [member,...none]=await ask(bob);
+    assert.equal(none.length,0);
+    assert.equal(member.tools,undefined);
+    assert.match(member.messages[0].content,plainPrompt);
+    assert.equal(requests,0,"another member never reaches the owner's connector");
+
+    const [first,second,...rest]=await ask(owner());
+    assert.equal(rest.length,0);
+    assert.deepEqual(first.tools.map(tool=>tool.function.name),["demo__read_items"]);
+    assert.match(first.messages[0].content,/z výsledků nabídnutých nástrojů/);
+    assert.match(first.messages[0].content,/BEGIN DATA JSON[\s\S]*Alice secret/);
+    assert.deepEqual(first.messages.slice(1),body.messages);
+    assert.match(second.messages.at(-1).content,/^<external_tool_data source="demo.read_items" truncated="false">.*CONNECTOR-DATA-CANARY/);
+    assert.deepEqual(calls,[{name:"read_items",arguments:{}}]);
+    const audit=getDatabase().prepare("SELECT details FROM security_events WHERE action='ai.tool_gateway'").all();
+    assert.deepEqual(audit.map(row=>JSON.parse(row.details).code),["ok"]);
+    assert.doesNotMatch(JSON.stringify(audit),/CANARY|canary/);
+
+    // Access revoked while a tool result is being processed: nothing is released.
+    const passthrough=globalThis.fetch;
+    globalThis.fetch=async(url,init)=>{
+      const response=await passthrough(url,init);
+      if(String(url)!==connectorUrl&&bodies.at(-1).messages.some(message=>message.role==="tool"))
+        f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
+      return response;
+    };
+    const stale=await request(owner());
+    assert.equal(stale.status,409);
+    assert.doesNotMatch(await stale.text(),/Synthetic answer/);
+    assert.equal(calls.length,2);
+    // A failed model round is the same fixed error as without tools.
+    globalThis.fetch=async()=>{throw Error("MODEL-ERROR-CANARY");};
+    const logs=[],originalError=console.error;
+    console.error=(...args)=>{logs.push(args);};
+    try{
+      const failed=await request(owner());
+      assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:"model_unavailable"});
+    }finally{console.error=originalError;}
+    assert.deepEqual(logs,[["Local AI tool request failed","request_failed"]]);
+  }finally{
+    globalThis.fetch=originalFetch;
+    connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));
+  }
 });
