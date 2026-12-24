@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {czechDates,resolveRelativeDates,relativeDatesHint,resolvePeriods,periodsHint} from "../lib/relative-dates.ts";
+import {czechDates,resolveRelativeDates,relativeDatesHint,resolvePeriods,periodsHint,conversationPeriods} from "../lib/relative-dates.ts";
 import {targetAssistantSystemPrompt} from "../lib/target-assistant-prompt.ts";
 import {localSystemPrompt} from "../lib/server-ai-provider.ts";
 
@@ -161,4 +161,30 @@ test("target chat prompt: tool rules and periods only with tools",()=>{
   assert.match(tools,/„minulý měsíc“ = od 2026-11-01 do 2026-11-30/);
   assert.doesNotMatch(targetAssistantSystemPrompt("Co mám?",context,now,true),/Období z dotazu/,"data never resolve periods");
   for(const prompt of [plain,tools])assert.ok(prompt.endsWith("\nBEGIN DATA JSON\n"+context+"\nEND DATA JSON"));
+});
+
+test("a follow-up question keeps, replaces or moves the period it refers to",()=>{
+  const now=new Date("2026-12-24T12:00:00Z");
+  const range=(...questions)=>{
+    const last=questions.pop();
+    const {hint,inherited}=conversationPeriods(questions.map(question=>({question,at:now})),last,now);
+    return (inherited?"~":"")+(hint.match(/od (\S+) do (\d{4}-\d{2}-\d{2})/)?.slice(1).join("..")??"");
+  };
+  const november="Co jsem četl v listopadu?";
+  assert.equal(range(november),"2026-11-01..2026-11-30");
+  assert.equal(range(november,"A o dopravě?"),"~2026-11-01..2026-11-30");
+  assert.equal(range(november,"A v říjnu?"),"2026-10-01..2026-10-31","no past-tense verb needed any more");
+  assert.equal(range(november,"A v říjnu?","A o dopravě?"),"~2026-10-01..2026-10-31");
+  assert.equal(range(november,"A loni?"),"2025-11-01..2025-11-30");
+  assert.equal(range(november,"Co jsem četl loni celkem?"),"2025-01-01..2025-12-31");
+  assert.equal(range("Co jsem četl v únoru 2024?","A loni?"),"2025-02-01..2025-02-28");
+  assert.equal(range("Co mám dnes?","A v lednu?"),"~","a plan is not about the past");
+  // Resolved against the day it was asked.
+  assert.match(conversationPeriods([{question:"Co jsem četl tento měsíc?",at:new Date("2026-11-30T22:30:00Z")}],"A o dopravě?",
+    new Date("2026-11-30T23:10:00Z")).hint,/od 2026-11-01 do 2026-11-30/);
+  // Without history the prompt is exactly the single-question one.
+  assert.equal(conversationPeriods([],november,now).hint,periodsHint(november,now));
+  const prompt=targetAssistantSystemPrompt("A o dopravě?","{}",now,true,[{question:november,at:now}]);
+  assert.match(prompt,/Starší zprávy slouží jen k pochopení.*Pokud poslední dotaz navazuje.*„listopadu“ = od 2026-11-01/);
+  assert.doesNotMatch(targetAssistantSystemPrompt("A o dopravě?","{}",now,true),/Starší zprávy|Období z dotazu/);
 });

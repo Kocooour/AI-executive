@@ -237,3 +237,46 @@ test("service route offers the gateway's read tools for the owner and returns pl
     connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));
   }
 });
+
+test("service history: bounded, forgotten after an hour or a changed scope",async()=>{
+  const {asMessages,recallExchanges,rememberExchange}=await import("../lib/service-assistant-history.ts");
+  const at=minutes=>new Date(Date.UTC(2026,11,24,12,minutes));
+  const questions=(scope,now)=>recallExchanges(scope,now).map(e=>e.question);
+  assert.deepEqual(questions("s1",at(0)),[]);
+  for(let i=0;i<7;i++)rememberExchange("s1",{question:"q"+i,answer:"a"+i,at:at(i)});
+  assert.deepEqual(questions("s1",at(7)),["q2","q3","q4","q5","q6"]);
+  assert.deepEqual(asMessages(recallExchanges("s1",at(7))).slice(0,2),[{role:"user",content:"q2"},{role:"assistant",content:"a2"}]);
+  rememberExchange("s1",{question:"long",answer:"x".repeat(7999),at:at(8)});
+  assert.deepEqual(questions("s1",at(9)),[],"an oversized exchange is not kept");
+  rememberExchange("s1",{question:"kept",answer:"a",at:at(10)});
+  assert.deepEqual(questions("s1",at(70)),["kept"]);
+  assert.deepEqual(questions("s1",at(71)),[]);
+  rememberExchange("s1",{question:"old scope",answer:"a",at:at(72)});
+  assert.deepEqual(questions("s2",at(72)),[]);
+  rememberExchange("s1",{question:"late reply",answer:"a",at:at(72)});
+  assert.deepEqual(questions("s2",at(72)),[]);assert.deepEqual(questions("s1",at(72)),[]);
+});
+
+test("service route remembers completed answers only and drops them when access changes",async()=>{
+  const f=fixture();local();const sent=[];let reply="First answer",onModel=()=>{};
+  globalThis.fetch=async(_target,init)=>{
+    sent.push(JSON.parse(init.body).messages);onModel();
+    return Response.json({choices:[{finish_reason:"stop",message:{content:reply}}]});
+  };
+  const conversation=()=>sent.at(-1).slice(1).map(m=>m.role+":"+m.content);
+  try{
+    assert.equal((await request({message:"Co mám dnes?"})).status,200);
+    assert.deepEqual(conversation(),["user:Co mám dnes?"]);
+    assert.doesNotMatch(sent[0][0].content,/Starší zprávy/);
+    // A withheld or failed answer is not remembered.
+    onModel=()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
+    assert.equal((await request({message:"Withheld"})).status,409);
+    onModel=()=>{};reply="Second answer";
+    assert.equal((await request({message:"A zítra?"})).status,200);
+    assert.deepEqual(conversation(),["user:Co mám dnes?","assistant:First answer","user:A zítra?"]);
+    assert.match(sent.at(-1)[0].content,/Starší zprávy slouží jen k pochopení/);
+    f.db.prepare("UPDATE identities SET revocation_epoch=revocation_epoch+1 WHERE id='alice'").run();
+    assert.equal((await request({message:"A pak?"})).status,200);
+    assert.deepEqual(conversation(),["user:A pak?"]);
+  }finally{globalThis.fetch=originalFetch;}
+});
