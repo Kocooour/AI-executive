@@ -339,7 +339,10 @@ for(const width of [390,1280]){
     const dayControl=page.locator(".pageTitleRow .targetPlanDateEditor");
     const dateInput=dayControl.locator('input[type="date"]');
     await expect(dayControl.getByRole("button",{name:/^Den: (po|út|st|čt|pá|so|ne) \d{1,2}\. \d{1,2}\. \d{4}$/})).toHaveCount(1);
+    const currentDay=plan.getByRole("button",{name:"Aktuální den",exact:true});
+    await expect(currentDay).toHaveCount(0);
     await dateInput.fill(day(now+3*DAY));
+    await expect(currentDay).toBeVisible();
     await expect(plan.getByRole("region",{name:"Do vybraného dne včetně"})).toBeVisible();
     await expect(row).toHaveCount(0);
     await dateInput.fill(future);

@@ -578,9 +578,9 @@ for(const width of [390,1280]){
     await openMyPlan();
     await planRow(taskRenamed).click();
     await detail.getByTestId("target-detail-edit-delete").click();
+    const planMark=calls.length;
     await detail.getByTestId("target-detail-edit-confirm-yes").click();
     await expect(detail.getByTestId("target-detail-edit-deleted")).toBeVisible();
-    const planMark=calls.length;
     await closeDetail();
     await expect(page.getByTestId("target-my-plan").getByRole("button",{name:"Obnovit",exact:true})).toHaveCount(0);
     await expect.poll(()=>readsAfter(planMark,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
