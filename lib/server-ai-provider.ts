@@ -392,6 +392,10 @@ export async function completeLocalOnlyWithTools(
   return {ok: true, message: targetReply(result.message)};
 }
 
+const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
+// "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
+const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}*\s+(?:\p{L}+\s+){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
+
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(
   initialMessages: readonly LocalAIMessage[],
@@ -403,6 +407,7 @@ async function runLocalToolLoop(
   let diagnostic = "request_failed";
   let gateway: ToolGatewayRequest | null | undefined;
   let expired = () => false;
+  let firstAnswer: string | null = null;
   try {
     const startedAt = performance.now();
     const maxToolCalls = 4;
@@ -458,6 +463,15 @@ async function runLocalToolLoop(
         }
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
+        // The model sometimes writes about a tool instead of calling it. Ask once more, on top of the
+        // usual rounds, and keep this answer in case the second attempt fails.
+        if (round === 0 && firstAnswer === null && tools.length &&
+            (WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)))) {
+          firstAnswer = message;
+          messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
+          round--;
+          continue;
+        }
         return { message, proposals };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
@@ -477,7 +491,7 @@ async function runLocalToolLoop(
     }
   } catch {
     console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
-    return null;
+    return firstAnswer !== null && local() && !expired() ? { message: firstAnswer, proposals: [] } : null;
   } finally {
     await gateway?.close();
   }

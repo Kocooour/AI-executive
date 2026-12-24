@@ -374,7 +374,7 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
     const [first,second,...rest]=await ask(owner());
     assert.equal(rest.length,0);
     assert.deepEqual(first.tools.map(tool=>tool.function.name),["demo__read_items"]);
-    assert.match(first.messages[0].content,/z výsledků nabídnutých nástrojů/);
+    assert.match(first.messages[0].content,/Všechno ostatní zjistíš jen nabídnutými nástroji/);
     assert.match(first.messages[0].content,/BEGIN DATA JSON[\s\S]*Alice secret/);
     assert.deepEqual(first.messages.slice(1),body.messages);
     assert.match(second.messages.at(-1).content,/^<external_tool_data source="demo.read_items" truncated="false">.*CONNECTOR-DATA-CANARY/);
@@ -404,6 +404,33 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:"model_unavailable"});
     }finally{console.error=originalError;}
     assert.deepEqual(logs,[["Local AI tool request failed","request_failed"]]);
+    // The model only writes about a tool: one more round, then its text is returned as it is.
+    for(const [uses,text] of [[true,"Zavolej nástroj demo__read_items."],[true,"Zkus demo__read_items."],
+      [false,"Zkuste použít nástroj pro položky."]]){
+      bodies=[];
+      globalThis.fetch=async(url,init)=>{
+        if(String(url)===connectorUrl||(uses&&bodies.length))return passthrough(url,init);
+        bodies.push(JSON.parse(init.body));
+        return reply("stop",{content:text});
+      };
+      const retried=await request(owner());
+      assert.equal(retried.status,200);
+      assert.deepEqual(await retried.json(),{message:uses?"Synthetic answer 30. 12. 2026":text});
+      assert.equal(bodies.length,uses?3:2);
+      assert.deepEqual(bodies[1].messages.slice(-2),[
+        {role:"assistant",content:text},
+        {role:"user",content:"Nástroj rovnou použij a pak odpověz na můj dotaz."}]);
+    }
+    // A failed second attempt keeps the first answer; an ordinary answer is not questioned.
+    for(const [text,rounds] of [["Zkuste použít nástroj pro položky.",2],["Zítra máš úkol Koupit nástroje.",1]]){
+      let sent=0;
+      globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
+        :++sent===1?reply("stop",{content:text}):new Response(null,{status:500});
+      console.error=()=>{};
+      const kept=await request(owner()).finally(()=>{console.error=originalError;});
+      assert.equal(kept.status,200);assert.deepEqual(await kept.json(),{message:text});assert.equal(sent,rounds);
+    }
+    assert.equal(calls.length,4);
   }finally{
     globalThis.fetch=originalFetch;
     connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));

@@ -1,3 +1,4 @@
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordSecurityEvent } from "./security-audit";
 import { getDatabase } from "./server-store";
 import {
@@ -48,6 +49,30 @@ function reserveDailyCall(connector: Connector): boolean {
   return Number(result.changes) === 1;
 }
 
+function keepFields(value: unknown, fields: ReadonlySet<string>): unknown {
+  if (Array.isArray(value)) return value.map(item => keepFields(item, fields));
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => fields.has(key)).map(([key, item]) => [key, keepFields(item, fields)]));
+}
+
+/** Keeps the configured fields of JSON text and structured content. Plain text stays, other content is dropped. */
+function projectResult(result: CallToolResult, fields: ReadonlySet<string>) {
+  return {
+    content: result.content.flatMap(item => {
+      if (item.type !== "text") return [];
+      let value: unknown;
+      try {
+        value = JSON.parse(item.text);
+      } catch {
+        return [{ type: item.type, text: item.text }];
+      }
+      return [{ type: item.type, text: JSON.stringify(keepFields(value, fields)) }];
+    }),
+    structuredContent: result.structuredContent && keepFields(result.structuredContent, fields),
+  };
+}
+
 function externalData(result: unknown, tool: RegisteredTool, tokens: string[], limit: number) {
   // Process JSON string values and keys alike. Keep payload text from closing the data block.
   const clean = JSON.stringify(result).replace(/"(?:[^"\\]|\\[\s\S])*"/g, encoded => {
@@ -70,7 +95,7 @@ function externalData(result: unknown, tool: RegisteredTool, tokens: string[], l
 function toolDescription(tool: RegisteredTool) {
   return {
     type: "function" as const,
-    function: { name: tool.modelName, description: tool.name, parameters: tool.argumentsSchema },
+    function: { name: tool.modelName, description: tool.description ?? tool.name, parameters: tool.argumentsSchema },
   };
 }
 
@@ -178,7 +203,8 @@ export function loadToolGateway() {
             if (!active()) return reject(withinBudget() ? "tool_unavailable" : "deadline");
             if (result.isError) return reject("connector_failed");
             const formatted = externalData(
-              { content: result.content, structuredContent: result.structuredContent },
+              read.tool.resultFields ? projectResult(result, read.tool.resultFields)
+                : { content: result.content, structuredContent: result.structuredContent },
               read.tool, secrets(), read.tool.maxResultBytes,
             );
             receivedExternalData = true;

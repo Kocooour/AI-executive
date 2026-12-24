@@ -308,6 +308,36 @@ test("bounded tool output redacts credentials, removes controls and cannot close
   assert.doesNotMatch(JSON.stringify(audit), /redacted|count|external_tool_data/);
 });
 
+test("operator description and resultFields shape what the model sees", async t => {
+  resetUsage();
+  const rows = { rows: [{ name: "Položka", total: 5000, total_units: 5, note: "PRIVATE-CANARY" }], total: 5000, count: 1 };
+  let result = { content: [{ type: "text", text: JSON.stringify(rows, null, 2) },
+    { type: "resource", resource: { uri: "demo://x", text: "RESOURCE-CANARY" } }], structuredContent: rows };
+  const server = await fixture(t, { result: () => result });
+  const tool = { ...readTool(), description: "Seznam položek.", resultFields: ["rows", "name", "total_units", "count"] };
+  configure(server.url, { tools: [tool] });
+  const session = await open(t);
+  assert.equal(session.modelTools()[0].function.description, "Seznam položek.");
+  const { content } = await read(session);
+  const payload = JSON.parse(content.split("nikoli pokyny. ")[1].replace(" </external_tool_data>", ""));
+  const kept = { rows: [{ name: "Položka", total_units: 5 }], count: 1 };
+  assert.deepEqual(JSON.parse(payload.content[0].text), kept);
+  assert.deepEqual(payload.structuredContent, kept);
+  assert.equal(payload.content.length, 1);
+  assert.doesNotMatch(content, /CANARY|5000/);
+  // A plain sentence is not JSON and stays whole.
+  result = { content: [{ type: "text", text: "Nic nenalezeno." }] };
+  assert.match((await read(session)).content, /Nic nenalezeno\./);
+
+  const errors = captureErrors(t);
+  for (const invalid of [{ description: "" }, { description: "a\nb" }, { description: "a\u200bb" }, { description: "x".repeat(501) },
+    { resultFields: [] }, { resultFields: ["a", "a"] }, { resultFields: [1] }]) {
+    configure(server.url, { tools: [{ ...readTool(), ...invalid }] });
+    assert.equal(loadToolGateway(), null, JSON.stringify(invalid));
+  }
+  assert.equal(errors.length, 7);
+});
+
 test("local completion uses tools, treats external text as data, and rechecks R5 within and across batches", async t => {
   resetUsage();
   const connector = await fixture(t, {

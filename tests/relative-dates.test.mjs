@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {czechDates,resolveRelativeDates,relativeDatesHint} from "../lib/relative-dates.ts";
+import {czechDates,resolveRelativeDates,relativeDatesHint,resolvePeriods,periodsHint} from "../lib/relative-dates.ts";
+import {targetAssistantSystemPrompt} from "../lib/target-assistant-prompt.ts";
 import {localSystemPrompt} from "../lib/server-ai-provider.ts";
 
 const SAT=new Date("2026-12-19T12:00:00Z"); // Saturday in Prague
@@ -108,4 +109,56 @@ test("chat date formatting: prose contract and one linear pass",()=>{
   const start=performance.now();
   assert.ok(czechDates(text).endsWith(" 29. 12. 2026"));
   assert.ok(performance.now()-start<500);
+});
+
+test("periods of a question resolve to finished ISO dates",()=>{
+  const now=new Date("2026-12-24T12:00:00Z");
+  const periods=(text)=>resolvePeriods(text,now).map((i)=>`${i.phrase}=${i.from}..${i.to}`);
+  for(const [text,...expected] of [
+    ["Kolik to stálo od 1. do 30. listopadu 2025?","od 1. do 30. listopadu 2025=2025-11-01..2025-11-30"],
+    ["mezi 4. a 7. listopadem 2025 včetně","mezi 4. a 7. listopadem 2025=2025-11-04..2025-11-07"],
+    ["od 28. 12. do 3. 1. 2026","od 28. 12. do 3. 1. 2026=2025-12-28..2026-01-03"],
+    ["4.–7. 11. 2025","4.–7. 11. 2025=2025-11-04..2025-11-07"],
+    ["za  červen 2026 a v červenci 2026","červen 2026=2026-06-01..2026-06-30","červenci 2026=2026-07-01..2026-07-31"],
+    ["tento měsíc a minulý měsíc","tento měsíc=2026-12-01..2026-12-31","minulý měsíc=2026-11-01..2026-11-30"],
+    ["v minulém týdnu","minulém týdnu=2026-12-14..2026-12-20"],
+    ["letos i loni","letos=2026-01-01..2026-12-31","loni=2025-01-01..2025-12-31"],
+    ["za posledních 30 dní","posledních 30 dní=2026-11-25..2026-12-24"],
+    // Without a year: the last occurrence, and only in a past-tense sentence.
+    ["Co jsem četl v listopadu?","listopadu=2026-11-01..2026-11-30"],
+    ["Co jsem četl 28. prosince?","28. prosince=2025-12-28..2025-12-28"],
+    ["Co mám v lednu?"],["Schůzka 5. ledna"],
+    // Invalid dates, inflected adjectives and version numbers are not periods.
+    ["31. listopadu 2025"],["od 7. do 4. listopadu 2025"],["květnová zpráva, dubový stůl"],["verze 1.2.3"],
+    // A year named next to the month, or given once for both ends of a range.
+    ["Kolik to stálo loni v listopadu?","listopadu=2025-11-01..2025-11-30"],
+    ["v listopadu loňského roku","listopadu loňského roku=2025-11-01..2025-11-30"],
+    ["Co jsem četl minulý rok v listopadu?","listopadu=2025-11-01..2025-11-30"],
+    ["od října do prosince 2025","od října do prosince 2025=2025-10-01..2025-12-31"],
+    ["Co jsem četl od prosince do ledna?","od prosince do ledna=2025-12-01..2026-01-31"],
+    ["od 5. ledna 2025 do 7. února","od 5. ledna 2025 do 7. února=2025-01-05..2025-02-07"],
+    ["1-5. listopadu 2025","1-5. listopadu 2025=2025-11-01..2025-11-05"],
+    ["Co jsem četl od 1. listopadu do dneška?","od 1. listopadu=2026-11-01..2026-12-24"],
+    // Unclear: no period at all rather than a wrong one.
+    ["Četl jsem v listopadu víc než loni?"],["Co jsem četl v říjnu a listopadu 2025?"],
+    ["Co jsem četl 4. 11. 25?"],["Co jsem četl v listopadu 1999?"],["Co jsem četl předloni v listopadu?"],
+    ["Co jsem četl 1. listopadu a 2. prosince?"],["Porovnej 1. 11. 2024 a 1. 11. 2025"],
+    ["Co jsem četl koncem listopadu?"],["Co jsem četl od listopadu do 5. prosince?"],
+    ["Co jsem si naplánoval na 5. ledna?"],
+  ]) assert.deepEqual(periods(text),expected,text);
+  assert.deepEqual(resolvePeriods("minulý měsíc",new Date("2027-01-05T12:00:00Z")).map((i)=>i.from),["2026-12-01"]);
+  assert.equal(periodsHint("minulý měsíc",now),
+    "Období z dotazu jsou už přepočtená: „minulý měsíc“ = od 2026-11-01 do 2026-11-30. Použij přesně tato data, nepočítej je znovu.");
+  assert.equal(periodsHint("Co mám dnes?",now),"");
+});
+
+test("target chat prompt: tool rules and periods only with tools",()=>{
+  const now=new Date("2026-12-24T12:00:00Z"),context='{"tasks":[{"title":"minulý měsíc"}]}';
+  const plain=targetAssistantSystemPrompt("Kolik to bylo minulý měsíc?",context,now,false);
+  const tools=targetAssistantSystemPrompt("Kolik to bylo minulý měsíc?",context,now,true);
+  assert.doesNotMatch(plain,/nástroj|Období z dotazu/);
+  assert.match(tools,/hned zavolej nejvhodnější nástroj/);
+  assert.match(tools,/„minulý měsíc“ = od 2026-11-01 do 2026-11-30/);
+  assert.doesNotMatch(targetAssistantSystemPrompt("Co mám?",context,now,true),/Období z dotazu/,"data never resolve periods");
+  for(const prompt of [plain,tools])assert.ok(prompt.endsWith("\nBEGIN DATA JSON\n"+context+"\nEND DATA JSON"));
 });
