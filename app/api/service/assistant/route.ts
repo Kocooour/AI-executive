@@ -5,7 +5,8 @@
  * browser chat. Access requires a separately enabled flag and a bearer token
  * whose SHA-256 is configured on the server. Browser, cookie and reverse-proxy
  * requests are refused, so the route is usable only by a process that talks to
- * the loopback listener directly. No tools, no writes, no history replay.
+ * the loopback listener directly. No writes, no history replay. With the tool
+ * gateway on, the owner gets the same read tools as in the browser chat.
  */
 import path from "node:path";
 import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../lib/http-security";
@@ -17,9 +18,10 @@ import {
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
-import {completeLocalOnly,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
+import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {directLoopbackRequest,serviceTokenMatches} from "../../../../lib/service-assistant-token";
 import {relativeDatesHint} from "../../../../lib/relative-dates";
+import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 
 export const runtime="nodejs";
@@ -55,6 +57,9 @@ const addDays=(date:string,n:number)=>new Date(Date.parse(date+"T00:00:00Z")+n*8
 const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
   timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
 }).format(now);
+/** The tool prompt is shared with the browser chat and does not rule Markdown out; messages show it raw. */
+const withoutMarkdown=(text:string)=>text
+  .replace(/(?<![\p{L}\p{N}*])\*\*(?! )([^*\n]+)(?<! )\*\*(?![\p{L}\p{N}*])/gu,"$1").replace(/^#{1,6} +/gm,"");
 /** Every authorization-relevant part of the live witness, compared before and after the model call. */
 const liveKey=(live:Live,date:string)=>JSON.stringify([date,live.actorUserId,live.authEpoch,
   assistantAreaKey(live.myPlanAreas),assistantAreaKey(live.globalAreas),
@@ -132,8 +137,9 @@ export async function POST(request:Request):Promise<Response>{
       upcoming:upcoming.tasks,attention:attention.items,projects:projects.projects,
       truncated:[slice.today,slice.tomorrow,slice.undated,upcoming,attention,projects].some(p=>p.hasMore),
     });
+    const withTools=process.env.AI_EXECUTIVE_TOOL_GATEWAY==="1";
     const resolvedDates=relativeDatesHint(message,now);
-    const system:LocalAIMessage={role:"system",content:
+    const system:LocalAIMessage={role:"system",content:withTools?targetAssistantSystemPrompt(message,context,now,true):
       "Jsi Lumi, osobní asistent pouze pro čtení. Odpovídej česky, jen z níže uvedených dat, "+
       "stručně jako krátkou textovou zprávu bez formátování Markdown. "+
       "Pokud údaj nemáš, přiznej to; data mohou být neúplná. Nevymýšlej položky, nic neprováděj ani nenavrhuj zápisy. "+
@@ -143,12 +149,13 @@ export async function POST(request:Request):Promise<Response>{
     if(signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
-    const result=await completeLocalOnly([system,{role:"user",content:message}],signal);
+    const conversation:LocalAIMessage[]=[system,{role:"user",content:message}];
+    const result=withTools?await completeLocalOnlyWithTools(conversation,request):await completeLocalOnly(conversation,signal);
     const after=release();
     if(after){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     audit("allowed","completed");
-    return Response.json({message:result.message},{headers});
+    return Response.json({message:withTools?withoutMarkdown(result.message):result.message},{headers});
   }catch(error){
     const status=error instanceof HttpInputError?error.status:503;
     audit(status<500?"rejected":"failed",status<500?"invalid_request":"internal_error");

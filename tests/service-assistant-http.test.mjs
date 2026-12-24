@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {createServer} from "node:http";
 import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -14,8 +15,9 @@ const vars=["AI_PROVIDER","LOCAL_AI_BASE_URL","NODE_ENV","AI_EXECUTIVE_DATA_DIR"
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_DIRECTORY","AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION",
-  "AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID"];
+  "AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID","AI_EXECUTIVE_TOOL_GATEWAY","AI_EXECUTIVE_CONNECTORS_FILE"];
 const before=Object.fromEntries(vars.map(k=>[k,process.env[k]]));
+delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;
 const root=mkdtempSync(path.join(os.tmpdir(),"lumi-service-assistant-http-"));
 const legacy=path.join(root,"legacy");
 mkdirSync(legacy);writeFileSync(path.join(legacy,"sentinel"),"unchanged");
@@ -177,4 +179,61 @@ test("service route withholds a reply after an in-flight ACL or plan change",asy
       assert.equal(res.status,409,text);assert.doesNotMatch(text,/RACE CANARY/);
     }
   }finally{globalThis.fetch=originalFetch;}
+});
+
+test("service route offers the gateway's read tools for the owner and returns plain text",async()=>{
+  const {Server}=await import("@modelcontextprotocol/sdk/server/index.js");
+  const {StreamableHTTPServerTransport}=await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+  const {CallToolRequestSchema,ListToolsRequestSchema}=await import("@modelcontextprotocol/sdk/types.js");
+  const f=fixture();local();const calls=[];
+  const connector=createServer(async(req,res)=>{
+    const server=new Server({name:"synthetic-demo",version:"1.0.0"},{capabilities:{tools:{}}});
+    server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[
+      {name:"read_items",inputSchema:{type:"object"}},{name:"write_item",inputSchema:{type:"object"}}]}));
+    server.setRequestHandler(CallToolRequestSchema,({params})=>{
+      calls.push(params.name);return {content:[{type:"text",text:"CONNECTOR-DATA-CANARY"}]};});
+    const transport=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});
+    await server.connect(transport);
+    try{await transport.handleRequest(req,res);}finally{await server.close();}
+  });
+  await new Promise(resolve=>connector.listen(0,"127.0.0.1",resolve));
+  const connectorUrl=`http://127.0.0.1:${connector.address().port}/mcp`;
+  const tokenFile=path.join(root,"connector-token"),configFile=path.join(root,"connectors.json");
+  writeFileSync(tokenFile,"synthetic-connector-token");
+  writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:5,
+    tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
+      argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
+  process.env.AI_EXECUTIVE_CONNECTORS_FILE=configFile;process.env.AI_EXECUTIVE_TOOL_GATEWAY="1";
+  let bodies=[],race=()=>{};
+  globalThis.fetch=async(target,init)=>{
+    if(String(target)===connectorUrl)return originalFetch(target,init);
+    assert.match(String(target),/^http:\/\/127\.0\.0\.1:8765\/v1\/chat\/completions$/);
+    bodies.push(JSON.parse(init.body));
+    if(bodies.length===1)return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
+      tool_calls:[{id:"c1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}]});
+    race();
+    return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"## Položky\n- **Drogerie**: 910\n- 2 * 3, 2**3 a 3**2"}}]});
+  };
+  try{
+    const res=await request({message:"Kolik to bylo minulý měsíc?"},NEXT_DIRECT);
+    const result=await res.json();
+    assert.equal(res.status,200,JSON.stringify(result));
+    assert.deepEqual(result,{message:"Položky\n- Drogerie: 910\n- 2 * 3, 2**3 a 3**2"});
+    assert.deepEqual(calls,["read_items"]);
+    assert.deepEqual(bodies[0].tools.map(tool=>tool.function.name),["demo__read_items"]);
+    assert.match(bodies[0].messages[0].content,/Alice owner canary/);
+    assert.doesNotMatch(bodies[0].messages[0].content,/Bob private canary/);
+    assert.match(bodies[0].messages[0].content,/„minulý měsíc“ = od \d{4}-\d{2}-01 do/);
+    assert.match(bodies[1].messages.at(-1).content,/CONNECTOR-DATA-CANARY/);
+    // The token still decides first, and a change during the tool loop withholds the reply.
+    bodies=[];
+    assert.equal((await request(undefined,{},null)).status,401);
+    assert.equal(bodies.length,0);
+    race=()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
+    const raced=await request();
+    assert.equal(raced.status,409);assert.doesNotMatch(await raced.text(),/Drogerie/);
+  }finally{
+    globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;
+    connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));
+  }
 });
