@@ -398,7 +398,7 @@ export function conversationPeriods(
       if (TIME.test(fold(without(periods))) || (!own.length && !ONLY_TOPIC.test(without(periods)))) periods = [];
       continues = true;
     } else if (own.length && (known.length || vague) &&
-        ((follows && vague && monthOnly) || (/(?<!\p{L})to(?!\p{L})/iu.test(text) && !WHOLE.test(plain)))) {
+        ((follows && vague && monthOnly) || ((monthOnly || YEAR_PHRASE.test(own[0].phrase)) && /(?<!\p{L})to(?!\p{L})/iu.test(text) && !WHOLE.test(plain)))) {
       periods = []; // "Kolik to bylo v říjnu?" refers to something we cannot place in time.
     }
     const partial = !inherited && TIME.test(fold(without(periods)));
@@ -415,8 +415,8 @@ function sameYear(previous: readonly ResolvedPeriod[], text: string, at: Date, t
   if (previous.some((item) => Number(item.from.slice(0, 4)) !== year || Number(item.to.slice(0, 4)) !== year)) return [];
   const periods = resolvePeriods(text, at, timeZone, year);
   if (periods.some((item) => Number(item.from.slice(0, 4)) !== year || Number(item.to.slice(0, 4)) !== year)) return [];
-  if (year >= localToday(at, timeZone).y || (from.endsWith("-01-01") && to.endsWith("-12-31"))) return periods;
-  // January after December 2025 may well be January 2026.
+  if (from.endsWith("-01-01") && to.endsWith("-12-31")) return periods;
+  // January after December may well be the next one.
   const month = (date: string) => Number(date.slice(5, 7));
   return periods.some((item) => Math.abs(month(item.from) - month(from)) > 6) ? [] : periods;
 }
