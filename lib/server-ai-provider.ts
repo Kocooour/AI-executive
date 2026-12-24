@@ -394,7 +394,7 @@ export async function completeLocalOnlyWithTools(
 
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 // "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
-const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}*\s+(?:\p{L}+\s+){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
+const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
 
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(

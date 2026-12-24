@@ -212,13 +212,13 @@ test("service route offers the gateway's read tools for the owner and returns pl
     if(bodies.length===1)return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
       tool_calls:[{id:"c1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}]});
     race();
-    return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"## Položky\n- **Drogerie**: 910\n- 2 * 3"}}]});
+    return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"## Položky\n- **Drogerie**: 910\n- 2 * 3, 2**3 a 3**2"}}]});
   };
   try{
     const res=await request({message:"Kolik to bylo minulý měsíc?"},NEXT_DIRECT);
     const result=await res.json();
     assert.equal(res.status,200,JSON.stringify(result));
-    assert.deepEqual(result,{message:"Položky\n- Drogerie: 910\n- 2 * 3"});
+    assert.deepEqual(result,{message:"Položky\n- Drogerie: 910\n- 2 * 3, 2**3 a 3**2"});
     assert.deepEqual(calls,["read_items"]);
     assert.deepEqual(bodies[0].tools.map(tool=>tool.function.name),["demo__read_items"]);
     assert.match(bodies[0].messages[0].content,/Alice owner canary/);

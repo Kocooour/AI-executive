@@ -58,7 +58,8 @@ const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
   timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
 }).format(now);
 /** The tool prompt is shared with the browser chat and does not rule Markdown out; messages show it raw. */
-const withoutMarkdown=(text:string)=>text.replace(/\*\*([^*\n]+)\*\*/g,"$1").replace(/^#{1,6} +/gm,"");
+const withoutMarkdown=(text:string)=>text
+  .replace(/(?<![\p{L}\p{N}*])\*\*(?! )([^*\n]+)(?<! )\*\*(?![\p{L}\p{N}*])/gu,"$1").replace(/^#{1,6} +/gm,"");
 /** Every authorization-relevant part of the live witness, compared before and after the model call. */
 const liveKey=(live:Live,date:string)=>JSON.stringify([date,live.actorUserId,live.authEpoch,
   assistantAreaKey(live.myPlanAreas),assistantAreaKey(live.globalAreas),
