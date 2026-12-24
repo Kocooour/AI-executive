@@ -108,8 +108,9 @@ export async function POST(request:Request):Promise<Response>{
     const now=new Date(),today=localDate(now);
     const pinned=liveKey(first,today);
     // Whoever loses access or signs out everywhere also loses the remembered conversation.
+    // Content revisions are left out: a finished task must not end it.
     const scope=JSON.stringify([stagingDirectory,expectedRestoreGeneration,first.actorUserId,first.authEpoch,
-      assistantAreaKey(first.myPlanAreas),assistantAreaKey(first.globalAreas)]);
+      ...[first.myPlanAreas,first.globalAreas].map(areas=>areas.map(a=>[a.areaId,a.areaKind,a.access,a.policyRevision]))]);
     const earlier=recallExchanges(scope,now);
     // The owner path of the read children: no session token hash is passed.
     const config={...store,ownerUserId};

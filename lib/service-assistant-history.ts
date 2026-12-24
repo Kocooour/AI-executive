@@ -30,6 +30,8 @@ export function recallExchanges(currentScope: string, now: Date): readonly Excha
 export function rememberExchange(currentScope: string, exchange: Exchange): void {
   if (scope !== currentScope) return;
   exchanges.push(exchange);
+  // Two overlapping requests may finish in the other order than they were asked.
+  exchanges.sort((a, b) => a.at.getTime() - b.at.getTime());
   const size = () => exchanges.reduce((sum, item) => sum + item.question.length + item.answer.length, 0);
   while (exchanges.length > MAX_EXCHANGES || size() > MAX_CHARACTERS) exchanges.shift();
 }

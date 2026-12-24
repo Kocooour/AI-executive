@@ -241,6 +241,9 @@ test("service route offers the gateway's read tools for the owner and returns pl
 test("service history: bounded, forgotten after an hour or a changed scope",async()=>{
   const {asMessages,recallExchanges,rememberExchange}=await import("../lib/service-assistant-history.ts");
   const at=minutes=>new Date(Date.UTC(2026,11,24,12,minutes));
+  recallExchanges("s0",at(0));
+  for(const minute of [1,0])rememberExchange("s0",{question:"asked "+minute,answer:"a",at:at(minute)});
+  assert.deepEqual(recallExchanges("s0",at(2)).map(e=>e.question),["asked 0","asked 1"],"order of asking, not of finishing");
   const questions=(scope,now)=>recallExchanges(scope,now).map(e=>e.question);
   assert.deepEqual(questions("s1",at(0)),[]);
   for(let i=0;i<7;i++)rememberExchange("s1",{question:"q"+i,answer:"a"+i,at:at(i)});
@@ -272,6 +275,8 @@ test("service route remembers completed answers only and drops them when access 
     onModel=()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
     assert.equal((await request({message:"Withheld"})).status,409);
     onModel=()=>{};reply="Second answer";
+    // A changed task is no reason to forget.
+    f.db.prepare("INSERT INTO tasks(id,area_id,project_id,title,assignee_user_id,due_on) SELECT 'history-new',area_id,project_id,'New',assignee_user_id,due_on FROM tasks WHERE assignee_user_id='alice' LIMIT 1").run();
     assert.equal((await request({message:"A zítra?"})).status,200);
     assert.deepEqual(conversation(),["user:Co mám dnes?","assistant:First answer","user:A zítra?"]);
     assert.match(sent.at(-1)[0].content,/Starší zprávy slouží jen k pochopení/);

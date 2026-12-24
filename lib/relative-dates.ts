@@ -207,9 +207,9 @@ type Period = [from: string, to: string];
  * The local model mistakes Czech month names, so it gets finished ISO dates for tool arguments.
  * A date without a year is resolved to its last occurrence, and only in a past-tense sentence.
  * The model is told to use the result as it is, so one unclear phrase drops all of them.
- * `aboutPast`: the conversation is already about a past period ("a v říjnu?").
+ * `pastYear`: the text follows up on a past period of that year ("a v říjnu?"), so it needs no past-tense verb.
  */
-export function resolvePeriods(text: string, now: Date = new Date(), timeZone = "Europe/Prague", aboutPast = false): ResolvedPeriod[] {
+export function resolvePeriods(text: string, now: Date = new Date(), timeZone = "Europe/Prague", pastYear?: number): ResolvedPeriod[] {
   const { y, m, d } = localToday(now, timeZone);
   const iso = (year: number, month: number, day: number) =>
     new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
@@ -231,10 +231,11 @@ export function resolvePeriods(text: string, now: Date = new Date(), timeZone = 
     }
     const year = given ?? named?.[1];
     if (year) return /^\d/.test(year) ? Number(year) : /^(?:letos|to)/iu.test(year) ? y : y - 1;
-    if (!aboutPast && !PAST.test(sentenceAt(text.replace(/(\d)\./g, "$1 "), match.index))) return null;
+    if (pastYear === undefined && !PAST.test(sentenceAt(text.replace(/(\d)\./g, "$1 "), match.index))) return null;
     // "v listopadu víc než loni", "4. 11. 25": some year is there, but not one we can assign.
     if (ANY_YEAR.test(text) || /^\s*\d/.test(text.slice(match.index + match[0].length)) ||
         /(?:^|\s)na\s+$/iu.test(before(match.index))) unclear = true;
+    if (pastYear !== undefined && pastYear < y) return pastYear;
     return iso(y, month, day) <= today ? y : y - 1;
   };
   const each = (re: RegExp, resolve: (match: RegExpExecArray) => Period | null, single = true) => {
@@ -335,32 +336,61 @@ function periodsSentence(items: readonly ResolvedPeriod[]): string {
   return `Období z dotazu jsou už přepočtená: ${list}. Použij přesně tato data, nepočítej je znovu.`;
 }
 
-// "A loni?" after a question about November means last November.
-const ONLY_YEAR = /^\s*(?:a\s+)?(?:co\s+)?(?:v?loni|letos|minulý rok|tento rok)\s*[?.]?\s*$/iu;
+// "A za dopravu?", "Zkus to znovu." continue the conversation; anything else is a new question.
+const FOLLOW_UP = new RegExp(`^\\s*a\\s|${L}(?:znovu|ještě\\s+jednou|opravdu)${R}`, "iu");
+// "A kolik mi zbývá?", "A co mám v lednu?" ask about now or the future, whatever came before.
+const NOT_PAST = new RegExp(`${L}(?:zbýv\\p{L}*|zůstat\\p{L}*|m[áa]m(?:e)?|je|jsou|bud\\p{L}+|čeká)${R}`, "iu");
+// Any mention of time. What of it we could not resolve must not be replaced by an older period.
+const TIME = new RegExp(`\\d|${L}(?:${MONTH}|dnes\\p{L}*|dneška|včer\\p{L}*|předevčírem|zítr\\p{L}*|pozítří|teď|nyní|aktuáln\\p{L}+|` +
+  "příšt\\p{L}+|minul\\p{L}+|posledn\\p{L}+|předchoz\\p{L}+|předloni|v?loni|letos|loňsk\\p{L}+|letošn\\p{L}+|" +
+  "d(?:en|ne|ní|nů|ny|nech)|týd\\p{L}+|víkend\\p{L}*|měsí\\p{L}+|rok\\p{L}*|roce|let|čtvrtlet\\p{L}*|kvartál\\p{L}*|polol\\p{L}+|" +
+  "jar[aoeu]|jaře|lét\\p{L}*|podzim\\p{L}*|zim\\p{L}+|vánoc\\p{L}*|velikono\\p{L}+|silvestr\\p{L}*|" +
+  "pondě\\p{L}+|úter\\p{L}+|střed[auyo]\\p{L}*|čtvrt\\p{L}+|pát(?:ek|k\\p{L}+)|sobot\\p{L}*|neděl\\p{L}*|" +
+  `ráno|dopoledne|odpoledne|večer)${R}`, "iu");
+// "A loni?" after a question about November means last November, "a celkem loni?" the whole year.
+const YEAR_ONLY = new RegExp(`${L}(?:v?loni|letos)${R}`, "iu");
+const WHOLE = new RegExp(`${L}(?:celkem|celkov\\p{L}+|cel(?:ý|ého|ém|ou|é))${R}`, "iu");
 
-/** periodsHint for the last question of a conversation: its own period, else the one it follows up on. */
+/** periodsHint for the last question of a conversation: its own period, else the one it follows up on.
+ * In doubt there is no hint, as for a single question. */
 export function conversationPeriods(
   earlier: readonly { question: string; at: Date }[], question: string, now: Date, timeZone = "Europe/Prague",
 ): { hint: string; inherited: boolean } {
-  const resolve = (text: string, at: Date, previous: readonly ResolvedPeriod[]): ResolvedPeriod[] => {
-    const own = resolvePeriods(text, at, timeZone, previous.length > 0);
-    if (own.length !== 1 || previous.length !== 1 || !ONLY_YEAR.test(text)) return own;
-    const [{ phrase, from }] = own, [before] = previous;
-    if (before.from.slice(0, 4) !== before.to.slice(0, 4)) return [];
-    const move = (date: string) => {
-      const [, month, day] = date.split("-").map(Number), year = Number(from.slice(0, 4));
-      const lastDay = (of: number) => new Date(Date.UTC(of, month, 0)).getUTCDate();
-      // The end of February stays the end of February.
-      const target = day === lastDay(Number(date.slice(0, 4))) ? lastDay(year) : day;
-      return new Date(Date.UTC(year, month - 1, target)).toISOString().slice(0, 10);
-    };
-    return [{ phrase, from: move(before.from), to: move(before.to) }];
-  };
-  let previous: ResolvedPeriod[] = [];
-  for (const { question: text, at } of earlier) {
-    const own = resolve(text, at, previous);
-    if (own.length) previous = own;
+  let periods: ResolvedPeriod[] = [], past = false, inherited = false;
+  for (const { question: text, at } of [...earlier, { question, at: now }]) {
+    const previous = periods;
+    const followsUp = previous.length > 0 && FOLLOW_UP.test(text) && !NOT_PAST.test(text);
+    const rest = (own: readonly ResolvedPeriod[]) => own.reduce((left, { phrase }) => left.replace(phrase, " "), text.replace(/\s+/g, " "));
+    inherited = false;
+    periods = resolvePeriods(text, at, timeZone);
+    if (followsUp && periods.length === 1 && YEAR_ONLY.test(periods[0].phrase) && !WHOLE.test(text)) {
+      periods = TIME.test(rest(periods)) ? [] : inYear(previous, periods[0]);
+    } else if (followsUp && !periods.length) {
+      if (!TIME.test(text)) {
+        periods = previous;
+        inherited = true;
+      } else if (past) {
+        periods = resolvePeriods(text, at, timeZone, Number(previous[previous.length - 1].to.slice(0, 4)));
+        if (TIME.test(rest(periods))) periods = [];
+      }
+    }
+    past = PAST.test(text) || (followsUp && past);
   }
-  const own = resolve(question, now, previous);
-  return { hint: periodsSentence(own.length ? own : previous), inherited: !own.length };
+  return { hint: periodsSentence(periods), inherited: inherited && periods.length > 0 };
+}
+
+/** The same days in the year named by `named`, or none when a period crosses years. */
+function inYear(periods: readonly ResolvedPeriod[], named: ResolvedPeriod): ResolvedPeriod[] {
+  const year = Number(named.from.slice(0, 4));
+  if (periods.some(({ from, to }) => from.slice(0, 4) !== to.slice(0, 4))) return [];
+  const move = (date: string) => {
+    const [, month, day] = date.split("-").map(Number);
+    const lastDay = (of: number) => new Date(Date.UTC(of, month, 0)).getUTCDate();
+    // The end of February stays the end of February.
+    const target = day === lastDay(Number(date.slice(0, 4))) ? lastDay(year) : day;
+    return new Date(Date.UTC(year, month - 1, target)).toISOString().slice(0, 10);
+  };
+  return periods.map(({ phrase, from, to }) => ({
+    phrase: periods.length > 1 ? `${phrase} ${named.phrase}` : named.phrase, from: move(from), to: move(to),
+  }));
 }

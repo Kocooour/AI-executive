@@ -178,7 +178,23 @@ test("a follow-up question keeps, replaces or moves the period it refers to",()=
   assert.equal(range(november,"A loni?"),"2025-11-01..2025-11-30");
   assert.equal(range(november,"Co jsem četl loni celkem?"),"2025-01-01..2025-12-31");
   assert.equal(range("Co jsem četl v únoru 2024?","A loni?"),"2025-02-01..2025-02-28");
-  assert.equal(range("Co mám dnes?","A v lednu?"),"~","a plan is not about the past");
+  for(const [expected,...turns] of [
+    // A new question, a plan or a time we cannot resolve never gets an older or a past period.
+    ["","Co mám dnes?","A v lednu?"],["",november,"Co mám v lednu?"],["",november,"Kdy mám 5. ledna schůzku?"],
+    ["",november,"Mám něco 28. prosince?"],["",november,"A co mám v lednu?"],["",november,"Co mám zítra?","A v lednu?"],
+    ["","Co mám v lednu 2027?","A v únoru?"],["","Kolik mám úkolů tento měsíc?","A v lednu?"],
+    ["",november,"Jaké mám projekty?"],["",november,"A kolik mi zbývá na knihy?"],["",november,"Kolik mi zbývá?","A na knihy?"],
+    ["",november,"A předloni?"],["",november,"A v roce 2024?"],["",november,"A včera?"],["",november,"A koncem října?"],
+    ["",november,"A druhý týden v říjnu?"],["",november,"A celkem za rok?"],["",november,"A v říjnu víc než loni?"],
+    ["",november,"A koncem října?","A o dopravě?"],["",november,"A předloni?","A o dopravě?"],["",november,"A loni v létě?"],
+    // The year of the conversation and several periods at once.
+    ["2024-10-01..2024-10-31","Co jsem četl v listopadu 2024?","A v říjnu?"],
+    ["2025-12-01..2025-12-31","Co jsem četl v listopadu 2025?","A v prosinci?"],
+    ["2025-10-01..2025-10-31",november,"A loni?","A v říjnu?"],
+    ["2025-11-01..2025-11-30",november,"A loni o dopravě?"],["2025-01-01..2025-12-31",november,"A celkem loni?"],
+    ["2025-10-01..2025-10-31","Co jsem četl v říjnu a v listopadu?","A loni?"],
+    ["2026-12-14..2026-12-20",november,"A minulý týden?"],["~2026-11-01..2026-11-30",november,"Zkontroluj to znovu."],
+  ])assert.equal(range(...turns),expected,turns.join(" → "));
   // Resolved against the day it was asked.
   assert.match(conversationPeriods([{question:"Co jsem četl tento měsíc?",at:new Date("2026-11-30T22:30:00Z")}],"A o dopravě?",
     new Date("2026-11-30T23:10:00Z")).hint,/od 2026-11-01 do 2026-11-30/);
