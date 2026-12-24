@@ -156,13 +156,15 @@ export async function POST(request:Request):Promise<Response>{
     if(signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
-    const conversation:LocalAIMessage[]=[system,...asMessages(earlier),{role:"user",content:message}];
-    const result=withTools?await completeLocalOnlyWithTools(conversation,request):await completeLocalOnly(conversation,signal);
+    const question:LocalAIMessage={role:"user",content:message};
+    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request):
+      await completeLocalOnly([system,...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
+        [{role:"user",content:question},{role:"assistant",content:answer}]),question],signal);
     const after=release();
     if(after){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     const reply=withTools?withoutMarkdown(result.message):result.message;
-    rememberExchange(scope,{question:message,answer:reply,at:now});
+    rememberExchange(scope,{question:message,answer:reply,at:now,toolCalls:result.toolCalls});
     audit("allowed","completed");
     return Response.json({message:reply},{headers});
   }catch(error){

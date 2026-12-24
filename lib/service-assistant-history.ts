@@ -4,12 +4,13 @@
  * The route answers one conversation, the instance owner's, and the caller cannot send
  * or read history. A change of `scope` (owner, store, sign-in epoch, areas) forgets it all.
  */
-import type { LocalAIMessage } from "./server-ai-provider";
+import type { LocalToolMessage, ToolUse } from "./server-ai-provider";
 
 export interface Exchange {
   question: string;
   answer: string;
   at: Date;
+  toolCalls?: readonly ToolUse[];
 }
 
 const MAX_EXCHANGES = 5;
@@ -32,13 +33,21 @@ export function rememberExchange(currentScope: string, exchange: Exchange): void
   exchanges.push(exchange);
   // Two overlapping requests may finish in the other order than they were asked.
   exchanges.sort((a, b) => a.at.getTime() - b.at.getTime());
-  const size = () => exchanges.reduce((sum, item) => sum + item.question.length + item.answer.length, 0);
+  const size = () => exchanges.reduce((sum, item) => sum + item.question.length + item.answer.length +
+    (item.toolCalls ?? []).reduce((length, call) => length + call.name.length + call.arguments.length, 0), 0);
   while (exchanges.length > MAX_EXCHANGES || size() > MAX_CHARACTERS) exchanges.shift();
 }
 
-export function asMessages(earlier: readonly Exchange[]): LocalAIMessage[] {
-  return earlier.flatMap(({ question, answer }): LocalAIMessage[] => [
-    { role: "user", content: question },
-    { role: "assistant", content: answer },
-  ]);
+/** The conversation for the model. An answer that came from a tool is shown with its call, but without the
+ * old result: seeing only the answer, the model imitates it and makes up the next amount. */
+export function asMessages(earlier: readonly Exchange[]): LocalToolMessage[] {
+  return earlier.flatMap(({ question, answer, toolCalls = [] }, index): LocalToolMessage[] => {
+    const calls = toolCalls.map((call, n) => ({ id: `earlier-${index}-${n}`, type: "function" as const, function: { ...call } }));
+    return [
+      { role: "user", content: question },
+      ...(calls.length ? [{ role: "assistant" as const, content: null, tool_calls: calls }] : []),
+      ...calls.map(({ id }) => ({ role: "tool" as const, tool_call_id: id, content: "(starší výsledek už není k dispozici)" })),
+      { role: "assistant", content: answer },
+    ];
+  });
 }

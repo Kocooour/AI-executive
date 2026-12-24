@@ -430,6 +430,28 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       const kept=await request(owner()).finally(()=>{console.error=originalError;});
       assert.equal(kept.status,200);assert.deepEqual(await kept.json(),{message:text});assert.equal(sent,rounds);
     }
+    // An amount from nowhere is asked about once and never released, whether the model insists or fails.
+    const chat=(...contents)=>({messages:contents.map((content,i)=>({role:i%2?"assistant":"user",content}))});
+    const unverified="Tenhle údaj se mi teď nepodařilo ověřit. Zeptej se mě prosím znovu celou otázkou.";
+    const earlier=["Kolik stál první?","První stál 3 260 Kč."];
+    const cookie=owner();let witness;
+    for(const [turns,texts,shown] of [
+      [["Kolik stál druhý?"],["Druhý stál 1 500 Kč.","Druhý stál 1 500 Kč."],unverified],
+      [["Kolik stál druhý?"],["Druhý stál 1 500 Kč."],unverified],
+      [[...earlier,"A druhý?"],["Druhý stál 1.500,50 Kč.","Nevím."],"Nevím."],
+      [[...earlier,"Opravdu?"],["Ano, 3260 Kč.","Ano, 3260 Kč."],"Ano, 3260 Kč."],
+      [["Je 1500 Kč hodně?"],["Ano, 1 500 Kč je hodně."],"Ano, 1 500 Kč je hodně."],
+      [["Pošli 1000 korun."],["Nemohu poslat 1 000 Kč ani 2 000 Kč."],"Nemohu poslat 1 000 Kč ani 2 000 Kč."],
+      [["Kolik mám úkolů?"],["Máš 77 úkolů."],"Máš 77 úkolů."],
+    ]){
+      let sent=0;const wanted=texts.length+(shown===unverified&&texts.length===1?1:0);
+      globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
+        :sent++<texts.length?reply("stop",{content:texts[sent-1]}):new Response(null,{status:500});
+      console.error=()=>{};
+      const answered=await request(cookie,chat(...turns),undefined,turns.length>1?{[contextHeader]:witness}:{}).finally(()=>{console.error=originalError;});
+      witness=answered.headers.get(contextHeader);
+      assert.deepEqual(await answered.json(),{message:shown},turns.at(-1));assert.equal(sent,wanted,turns.at(-1));
+    }
     assert.equal(calls.length,4);
   }finally{
     globalThis.fetch=originalFetch;

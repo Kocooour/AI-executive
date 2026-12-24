@@ -225,6 +225,14 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.doesNotMatch(bodies[0].messages[0].content,/Bob private canary/);
     assert.match(bodies[0].messages[0].content,/„minulý měsíc“ = od \d{4}-\d{2}-01 do/);
     assert.match(bodies[1].messages.at(-1).content,/CONNECTOR-DATA-CANARY/);
+    // A follow-up shows the model the earlier call, not its result.
+    bodies=[{}];
+    assert.equal((await request({message:"A předtím?"},NEXT_DIRECT)).status,200);
+    assert.deepEqual(bodies[1].messages.slice(1),[
+      {role:"user",content:"Kolik to bylo minulý měsíc?"},
+      {role:"assistant",content:null,tool_calls:[{id:"earlier-0-0",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]},
+      {role:"tool",tool_call_id:"earlier-0-0",content:"(starší výsledek už není k dispozici)"},
+      {role:"assistant",content:result.message},{role:"user",content:"A předtím?"}]);
     // The token still decides first, and a change during the tool loop withholds the reply.
     bodies=[];
     assert.equal((await request(undefined,{},null)).status,401);

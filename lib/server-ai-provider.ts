@@ -162,7 +162,7 @@ function localFailureCode(error: unknown): string {
 }
 
 export type LocalOnlyResult =
-  | {ok: true; message: string}
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -330,6 +330,15 @@ export async function completeInboxOpenAIOnly(
   }
 }
 
+/** A read tool the model used for an answer, as it wrote the call. */
+export type ToolUse = { name: string; arguments: string };
+
+/** Messages of a tool conversation, including calls made for earlier answers. */
+export type LocalToolMessage =
+  | LocalAIMessage
+  | { role: "assistant"; content: null; tool_calls: ToolChatCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
 type ToolChatCall = {
   id: string;
   type: "function";
@@ -379,29 +388,50 @@ export async function completeServerAIWithTools(
     { role: "system", content: localSystemPrompt(prompt) },
     { role: "user", content: prompt },
   ], request, options);
-  return { message: LOCAL_AI_UNAVAILABLE, proposals: [], ...result, provider: "local" };
+  return {
+    message: result?.message ?? LOCAL_AI_UNAVAILABLE, proposals: result?.proposals ?? [], provider: "local",
+  };
 }
 
 /** completeLocalOnly for the target chat with the read tools of an enabled gateway. No proposals. */
 export async function completeLocalOnlyWithTools(
-  messages: readonly LocalAIMessage[], request: Request,
+  messages: readonly LocalToolMessage[], request: Request,
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request);
   if (!result || request.signal.aborted) return {ok: false, code: "model_unavailable"};
-  return {ok: true, message: targetReply(result.message)};
+  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls};
 }
 
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 // "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
 const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
 
+const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit. Zeptej se mě prosím znovu celou otázkou.";
+const AMOUNT = /(\d[\d\s.,]{0,20})(?:Kč|CZK|EUR|€|%|korun|eur)/giu;
+// "Nemohu přesunout 1 000 Kč" repeats the request, it states nothing.
+const REFUSAL = /^\s*(?:Nemohu|Nemůžu|Neumím)\s+(?!zjistit)[^.!?]{0,300}/iu;
+
+/** Whole numbers in a text, "1 130,50" and "1.130" both as 1130. */
+function wholeNumbers(text: string): string[] {
+  return text.replace(/(?<=\d)[\s.](?=\d{3}(?!\d))/gu, "").replace(/(\d),\d+/gu, "$1").match(/\d+/gu) ?? [];
+}
+
+/** Whether an answer given without any tool states an amount that is nowhere in `sources`.
+ * In a longer conversation the model tends to imitate its earlier answer and make the amount up. */
+function inventsAmount(answer: string, sources: readonly LocalToolMessage[]): boolean {
+  const amounts = [...answer.replace(REFUSAL, "").matchAll(AMOUNT)];
+  if (!amounts.length) return false;
+  const known = new Set(sources.flatMap(({ content }) => wholeNumbers(content ?? "")));
+  return amounts.some(([, amount]) => wholeNumbers(amount.trim()).some((number) => !known.has(number)));
+}
+
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(
-  initialMessages: readonly LocalAIMessage[],
+  initialMessages: readonly LocalToolMessage[],
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
-): Promise<{ message: string; proposals: ToolProposal[] } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[] } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -424,11 +454,10 @@ async function runLocalToolLoop(
       gateway = await getStartupToolGateway()?.openRequest(request, { signal, expired }, options.proposalTools);
     }
 
-    const messages: Array<
-      LocalAIMessage |
-      { role: "assistant"; content: null; tool_calls: ToolChatCall[] } |
-      { role: "tool"; tool_call_id: string; content: string }
-    > = [...initialMessages];
+    const messages: LocalToolMessage[] = [...initialMessages];
+    // Earlier answers may be out of date, so only the data and the last question count as a source.
+    const current = [...initialMessages.filter(({ role }) => role === "system"), ...initialMessages.slice(-1)];
+    const toolCalls: ToolUse[] = [];
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
     for (let round = 0; round <= maxToolCalls; round++) {
@@ -463,16 +492,18 @@ async function runLocalToolLoop(
         }
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
-        // The model sometimes writes about a tool instead of calling it. Ask once more, on top of the
-        // usual rounds, and keep this answer in case the second attempt fails.
+        const invented = gateway !== undefined && !toolCalls.length && inventsAmount(message, initialMessages);
+        // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
+        // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
         if (round === 0 && firstAnswer === null && tools.length &&
-            (WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)))) {
-          firstAnswer = message;
+            (WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
+              inventsAmount(message, current))) {
+          firstAnswer = invented ? UNVERIFIED : message;
           messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
           round--;
           continue;
         }
-        return { message, proposals };
+        return { message: invented ? UNVERIFIED : message, proposals, toolCalls };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {
@@ -484,6 +515,7 @@ async function runLocalToolLoop(
       messages.push({ role: "assistant", content: null, tool_calls: calls.map(call => call.toolCall) });
       for (const { toolCall, args, argumentBytes } of calls) {
         if (!local() || expired()) throw new Error("local_tool_request_closed");
+        toolCalls.push({ ...toolCall.function });
         const result = await gateway?.call(toolCall.function.name, args, argumentBytes);
         if (result?.proposal) proposals.push(result.proposal);
         messages.push({ role: "tool", tool_call_id: toolCall.id, content: result?.content ?? "tool_unavailable" });
@@ -491,7 +523,7 @@ async function runLocalToolLoop(
     }
   } catch {
     console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
-    return firstAnswer !== null && local() && !expired() ? { message: firstAnswer, proposals: [] } : null;
+    return firstAnswer !== null && local() && !expired() ? { message: firstAnswer, proposals: [], toolCalls: [] } : null;
   } finally {
     await gateway?.close();
   }
