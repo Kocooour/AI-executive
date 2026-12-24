@@ -266,7 +266,6 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
     if(kind!=="home")return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
     return <section className="targetOverview" data-testid="target-overview-loading" aria-busy="true">
       <ul className="homeLoadingRows" aria-hidden="true"><li/><li/><li/></ul>
-      <p className="srOnly" role="status">{message.loading}</p>
     </section>;
   }
   if(privacyHidden||state.status==="error")return <div className="targetOverviewError" data-testid="target-overview-error">

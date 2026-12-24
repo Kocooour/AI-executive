@@ -231,7 +231,7 @@ export default function TargetPrivateStructureCreate({
   }
   void revision;
   return <section className="targetStructureCreate" data-testid={kind==="project"?"target-project-create":"target-project-task-create"}>
-    {!expanded&&<button type="button" onClick={()=>setExpanded(true)}
+    {!expanded&&<button type="button" className={kind==="project"?"targetScopeCreateAction":undefined} onClick={()=>setExpanded(true)}
       data-testid={kind==="project"?"target-project-create-open":"target-project-task-create-open"}>
       {kind==="project"?c.project:c.task}</button>}
     {expanded&&<>

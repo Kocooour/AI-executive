@@ -1,3 +1,4 @@
+import {touchSwipe} from "./target-when-helpers";
 /** V2: real personal-v1 browser theme migration and first visual witness.
  * This does not certify every route or authorize offline private-data reads. */
 import { test, expect } from "./fixtures";
@@ -338,11 +339,12 @@ for (const width of [390, 1280]) {
       const dateControl=page.locator(".pageTitleRow .targetPlanDateEditor");
       const dateInput=dateControl.locator('input[type="date"]');
       await expect(dateInput).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
-      await measure("plan title date value",dateControl.locator(".targetPlanDateDisplay"),4.5);
-      await measure("plan title date contour",dateControl,3,"border");
+      const dateButton=dateControl.getByRole("button",{name:/^Den:/});
+      await measure("plan title date value",dateButton,4.5);
+      await measure("plan title date contour",dateButton,3,"border");
       await page.keyboard.press("Shift");
-      await dateInput.focus();
-      await measure("plan title date focus contour",dateControl,3,"focus");
+      await dateButton.focus();
+      await measure("plan title date focus contour",dateButton,3,"focus");
       await expect(plan.locator(".stagingMyPlanToolbar")).toHaveCount(0);
       await measure("plan status and help",plan.locator(".stagingMyPlanScope"),4.5);
       await measure("plan visible mutation feedback",plan.locator(".stagingMyPlanMutation:visible"),4.5,"text",false);
@@ -1021,6 +1023,21 @@ for (const width of [390, 1280]) {
       await chat.click();
       await close.click();
       await expect(chat).toBeFocused();
+      if(width===390){
+        await chat.click();
+        const handle=assistant.getByTestId("assistant-sheet-handle");
+        const bar=(await handle.boundingBox())!;
+        const x=bar.x+bar.width/2,y=bar.y+bar.height/2;
+        await touchSwipe(page,[x,y],[x,y+60]);
+        await expect(assistant).toBeVisible();
+        await touchSwipe(page,[x,y],[x+80,y+90]);
+        await expect(assistant).toBeVisible();
+        await touchSwipe(page,[x,y+65],[x,y+170]);
+        await expect(assistant).toBeVisible();
+        await touchSwipe(page,[x,y],[x+4,y+100]);
+        await expect(assistant).toHaveCount(0);
+        await expect(chat).toBeFocused();
+      }
       await page.goto("/?view=MyPlanPreview&scope=personal");
       await expect(page.getByTestId("target-my-plan")).toBeVisible();
       await expect(fab).toHaveCSS("width", "56px");

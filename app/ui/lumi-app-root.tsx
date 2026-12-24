@@ -327,12 +327,18 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
               <h1 tabIndex={mobileDesignV1Preview ? -1 : undefined}>{mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today"
                 ? (language === "cs" ? "Můj plán" : "My Plan") : tr(archiveReadView(view))}</h1>
               {targetPlan && <div className="targetPlanDateHost" ref={setPlanDateHost} />}
-               {!targetPlan && (view === "Today" || homeAppearance) && <time>{new Intl.DateTimeFormat(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</time>}
+              {!targetPlan && (view === "Today" || homeAppearance) && <time>{new Intl.DateTimeFormat(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</time>}
               {view === "Today" && !targetPlan && <TodayHeaderMeta app={app} />}
             </div>
             {targetPlan && <div className="v2PlanAccentHost" ref={setPlanAccentHost} />}
           </div>
           {scopeSwitcher && <TargetScopeSwitcher language={language} variant={targetPlan ? "plan" : "lists"} />}
+          {scopeList==="note"&&targetPrivateNoteAreas&&<div className="targetNoteCreateAction">
+            <button type="button" className="targetScopeCreateAction" data-testid="target-private-area-open"
+              onClick={()=>openAreaChooser(false,"note")}>{targetPrivateNoteCreate
+                ?(language==="cs"?"Nová soukromá poznámka":"New private note")
+                :(language==="cs"?"Oblasti pro novou poznámku":"Areas for a new note")}</button>
+          </div>}
           {legacySearchSurfaces.heldBack && !targetOverview && <HeldBack app={app} />}
           {taskCaptureReady&&<TargetPrivateTaskCreatedNotice language={language}
             onCreated={closeAreaChooser}
@@ -375,11 +381,6 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             : scopeList
               ? <TargetScopeLists key={scopeList==="note"?scopeList+":"+noteListRevision:scopeList} kind={scopeList} language={language}
                 detail={scopeList === "project" ? detailGates.project : detailGates.note}
-                noteAction={scopeList==="note"&&targetPrivateNoteAreas?<button type="button"
-            data-testid="target-private-area-open"
-            onClick={()=>openAreaChooser(false,"note")}>{targetPrivateNoteCreate
-              ?(language==="cs"?"Nová soukromá poznámka":"New private note")
-              :(language==="cs"?"Oblasti pro novou poznámku":"Areas for a new note")}</button>:undefined}
                 createProject={Boolean(targetCreates?.projects&&scopeList==="project")} projectComplete={Boolean(targetPlanning?.projectComplete)} />
               : !targetOverview && !targetInboxActive && legacySearchSurfaces.entityList
                 ? <EntityList app={app} />

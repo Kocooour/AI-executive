@@ -129,7 +129,6 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
             <input ref={searchPageInput} value={query} onChange={event => setQuery(event.target.value)}
               placeholder={tr("search")} aria-label={tr("search")} />
           </label>
-          {targetSearch && <button type="submit">{tr("Search")}</button>}
         </form>}
     </>
   );

@@ -1,5 +1,4 @@
 "use client";
-import type {ReactNode} from "react";
 import {TARGET_PROJECT_TITLE_UPDATED} from "../../lib/target-project-title-edit-ui-gate";
 /** R3-FE-3: read-only Projects / Notes lists of the main app in target mode.
  * Rows are exactly what the server global index returned for the selected
@@ -67,12 +66,12 @@ async function walkTo(live:Session,wanted:number){
   return result;
 }
 
-export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false,noteAction}:{
+export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
   /** v28: project circle with one-click completion (separately gated, default off). */
   projectComplete?:boolean;
   kind:"project"|"note";language?:ScopesLanguage;
   /** R3-FE-4a: rows open the authorized detail in the main app (else they stay text). */
-  detail?:boolean;createProject?:boolean;noteAction?:ReactNode;
+  detail?:boolean;createProject?:boolean;
 }){
   const copy=scopesCopy[language];
   const rowCopy=detailCopy[language];
@@ -279,7 +278,6 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       <p role="alert">{copy.reasons[state.reason]}</p>}
     {state.kind==="error"&&state.reason!=="rate-limited"&&
       <button type="button" onClick={reload}>{copy.reload}</button>}
-    {noteAction&&<section className="targetStructureCreate">{noteAction}</section>}
     {createProject&&kind==="project"&&scope!=="shared"&&page&&
       <TargetPrivateStructureCreate key={scope} kind="project" language={language}
         onCommitted={()=>revalidate()}/>}
@@ -310,6 +308,6 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       onClick={()=>{statusRef.current?.focus();void more();}}>
       {state.more?copy.loadingMore:copy.loadMore}</button>}
     {projectComplete&&kind==="project"&&completion.overlay}
-    {page&&<p className="targetScopeNote">{detail?copy.openDetailNote:kind==="note"?copy.notesTitleOnlyNote:copy.readOnlyNote}</p>}
+    {page&&<p role={detail?"status":undefined} className={detail?"targetScopeNote srOnly":"targetScopeNote"}>{detail?copy.openDetailNote:kind==="note"?copy.notesTitleOnlyNote:copy.readOnlyNote}</p>}
   </section>;
 }

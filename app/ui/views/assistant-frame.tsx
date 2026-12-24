@@ -21,7 +21,9 @@ export function AssistantFrame({app, children, testId}: {
   }, []);
   return <div className="assistantPanel" data-testid={testId} role="dialog" aria-label={app.tr("assistant")}
     onKeyDown={event => {
-      if (!event.defaultPrevented) handleOverlayKeys(event, close);
+      if (event.defaultPrevented || (event.target instanceof Element &&
+          event.target.closest("[role=dialog]") !== event.currentTarget)) return;
+      handleOverlayKeys(event, close);
     }}>
     <SheetDragHandle className="assistantSheetHandle" testId="assistant-sheet-handle" close={close} />
     <div className="assistantHead">

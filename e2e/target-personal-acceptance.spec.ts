@@ -193,7 +193,7 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
   await expect(fab).toBeVisible();
   await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
   await expect(page.locator("html")).toHaveCSS("font-size","32px");
-  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[dateControl,".targetPlanDateDisplay, input"]] as const){
+  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[dateControl,"button"]] as const){
     const bounds=await container.boundingBox();
     if(!bounds)throw Error("Missing container bounds");
     expect(bounds.x).toBeGreaterThanOrEqual(-1);
@@ -208,7 +208,7 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
     }
   }
   // A fixed FAB must leave the single date control reachable at larger text sizes.
-  for(const control of await dateControl.locator("input").all()){
+  for(const control of await dateControl.getByRole("button").all()){
     await control.evaluate(el=>el.scrollIntoView({block:"center"}));
     const box=(await control.boundingBox())!,floating=(await fab.boundingBox())!;
     expect(box.x+box.width<=floating.x||box.x>=floating.x+floating.width||
@@ -269,9 +269,9 @@ for(const width of [390,1280]){
     const [year,month,day]=dateValue.split("-");
     const localizedDate=new RegExp("^(po|út|st|čt|pá|so|ne) "+Number(day)+"\\. "+Number(month)+"\\. "+year+"$");
     await expect(dateDisplay).toHaveText(new RegExp(localizedDate.source.replace(" "+year+"$", " ▾$")));
-    await expect(dateEditor).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
-    await dateEditor.focus();
-    await expect(dateEditor).toBeFocused();
+    await expect(dateDisplay).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
+    await dateDisplay.focus();
+    await expect(dateDisplay).toBeFocused();
     await expect(dateDisplay).toBeVisible();
     await page.locator(".pageTitleRow h1").focus();
     await expect(dateDisplay).toHaveCSS("visibility","visible");
@@ -582,7 +582,7 @@ for(const width of [390,1280]){
     await expect(detail.getByTestId("target-detail-edit-deleted")).toBeVisible();
     const planMark=calls.length;
     await closeDetail();
-    await expect(plan.getByRole("button",{name:"Obnovit",exact:true})).toHaveCount(0);
+    await expect(page.getByTestId("target-my-plan").getByRole("button",{name:"Obnovit",exact:true})).toHaveCount(0);
     await expect.poll(()=>readsAfter(planMark,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
     await expect(today).toBeVisible();
     await expect(tomorrow).toBeVisible();

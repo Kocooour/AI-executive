@@ -102,7 +102,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
     if (!previewCalendar) {
-      // Preserve legacy status/error handling unchanged.
+      setCalendarStatus("");
       void loadCalendar().catch(() => setCalendarStatus(tr("calendarCouldNotBe")));
       return;
     }
@@ -211,7 +211,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
         ) : (
           <DayTimeline key={`${workspaceId}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly}
             dayEvents={remoteDay ? selectedDayRead?.events : undefined}
-            empty={shownDay !== calendarToday && !sourceState
+            empty={shownDay !== calendarToday
               ? <p className="attentionEmpty">{language === "cs" ? "Žádné události v dostupných datech pro vybraný den; úplnost není zaručena." : "No events in available data for this day; completeness is not guaranteed."}</p>
               : emptyToday} />
         )}
