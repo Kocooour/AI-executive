@@ -97,7 +97,8 @@ v minulém čase, na poslední výskyt. Při nejasném období se nepřepočít�
 v prvním kole o nástroji jen píše a nezavolá ho, dostane jednou výzvu, aby ho použil.
 Když druhý pokus selže, platí první odpověď.
 Stejnou výzvu dostane, když bez dat z nástroje uvede peněžní částku, která není v datech
-ani v dotazu. Takovou částku Lumi bez doložení nevydá, místo ní řekne, že údaj nejde ověřit.
+ani v dotazu. Trvá-li na ní, Lumi místo ní řekne, že údaj nejde ověřit. Přesná pravidla
+a výjimky popisuje ARCHITECTURE.md.
 Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
 výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a
 před vydáním odpovědi zůstávají v platnosti. Celá smyčka má společný limit 90 sekund.

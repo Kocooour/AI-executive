@@ -3,6 +3,7 @@ import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions
 import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
+import { derivedAmounts, inventsAmount, statesAmount } from "./amount-guard";
 
 export interface ServerAIResult {
   message: string;
@@ -408,43 +409,6 @@ const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
 
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
-const CURRENCY = "(?:Kč|CZK|EUR|€|korun|eur)";
-const NUMBER = "\\d[\\d\\s.,]{0,20}";
-// "1 500,- Kč", "1,7 tis. Kč", "5 700–12 500 Kč", "2 000 českých korun", "CZK 1 500".
-const AMOUNT = new RegExp(`(${NUMBER}(?:[-–]\\s?${NUMBER})?-?\\s?(?:tis(?:\\.|íc\\p{L}{0,3})|mil(?:\\.|ion\\p{L}{0,3}))?)\\s?\\(?(?:českých\\s)?${CURRENCY}|` +
-  `(?<!\\p{L})(?:Kč|CZK|EUR|€)\\s?(${NUMBER})`, "giu");
-// "Nemohu přesunout 1 000 Kč" repeats the request, it states nothing.
-const REFUSAL = /^\s*(?:Nemohu|Nemůžu|Neumím)\s+(?!(?:\p{L}+\s+){0,3}(?:zjistit|ověřit|najít|určit|říct|říci)(?!\p{L}))[^.!?,]{0,300}/iu;
-
-/** Whole numbers in a text without its dates: "1 130,50" and "1.130" both as 1130, "2 tisíce" as 2000. */
-function wholeNumbers(text: string): number[] {
-  const plain = text
-    .replace(/\d{4}-\d{2}-\d{2}|(?<!\d)\d{1,2}\.\s?\d{1,2}\.(?:\s?20\d{2}(?!\d))?/gu, " ; ")
-    .replace(/(?<=\d)[\s.](?=\d{3}(?!\d))/gu, "");
-  return [...plain.matchAll(/(\d+(?:,\d+)?)(?:\s?(tis(?:\.|íc)|k(?!\p{L}))|\s?(mil(?:\.|ion)))?/giu)]
-    .map(([, number, thousands, millions]) =>
-      Math.trunc(Number(number.replace(",", ".")) * (thousands ? 1000 : millions ? 1_000_000 : 1) + 1e-6));
-}
-
-/** Whether an answer given without data from a tool states an amount of money that is nowhere in `sources`.
- * In a longer conversation the model tends to imitate its earlier answer and make the amount up. */
-function inventsAmount(answer: string, sources: readonly LocalToolMessage[], derived: readonly number[] = []): boolean {
-  const text = answer.replace(/[*_`]/gu, "").replace(REFUSAL, "");
-  const amounts = [...text.matchAll(AMOUNT)].flatMap(([, before, after]) => wholeNumbers(before ?? after));
-  if (!amounts.length) return false;
-  // "Kolik je 15 % z 2000 Kč?" is arithmetic, not a question about data.
-  if (new Set(wholeNumbers(sources[sources.length - 1].content ?? "")).size > 1) return false;
-  const known = new Set([...derived, ...sources.flatMap(({ content }) => wholeNumbers(content ?? ""))]);
-  return amounts.some((amount) => !known.has(amount));
-}
-
-/** Sums and differences of the last amounts in the conversation: "A kolik je to dohromady?" */
-function derivedAmounts(messages: readonly LocalToolMessage[]): number[] {
-  const said = messages.filter(({ role }) => role === "user" || role === "assistant")
-    .flatMap(({ content }) => wholeNumbers(content ?? "")).slice(-20);
-  return [said.reduce((sum, amount) => sum + amount, 0), ...said.flatMap((a) => said.flatMap((b) => [a + b, Math.abs(a - b)]))];
-}
-
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
@@ -513,7 +477,8 @@ async function runLocalToolLoop(
         }
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
-        const invented = gateway !== undefined && !toolCalls.length &&
+        // "Kolik je 15 % z 2000 Kč?" may be arithmetic: the model is asked again, but its answer stands.
+        const invented = gateway !== undefined && !toolCalls.length && !statesAmount(initialMessages.at(-1)?.content ?? "") &&
           inventsAmount(message, initialMessages, derivedAmounts(initialMessages));
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.

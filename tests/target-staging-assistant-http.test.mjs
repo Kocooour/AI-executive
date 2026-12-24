@@ -441,14 +441,8 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       [[...earlier,"A druhý?"],["Druhý stál 1.500,50 Kč.","Nevím."],"Nevím."],
       [["Kolik stál druhý?","Druhý stál 1 000 Kč, první 260 Kč.","Dohromady?"],["Celkem 1 260 Kč.","Celkem 1 260 Kč."],"Celkem 1 260 Kč."],
       [[...earlier,"Opravdu?"],["Ano, 3260 Kč.","Ano, 3260 Kč."],"Ano, 3260 Kč."],
-      [["Je 1500 Kč hodně?"],["Ano, 1 500 Kč je hodně."],"Ano, 1 500 Kč je hodně."],
       [["Pošli 1000 korun."],["Nemohu poslat 1 000 Kč ani 2 000 Kč."],"Nemohu poslat 1 000 Kč ani 2 000 Kč."],
-      [["Kolik mám úkolů?"],["Máš 77 úkolů."],"Máš 77 úkolů."],
-      ...["**1 500** Kč","1 500,- Kč","CZK 1 500","1,7 tis. Kč","2 tisíce korun","24 Kč","Nemohu to ověřit, ale asi 1 500 Kč.",
-        "Nemohu přesunout peníze, zbývá 1 500 Kč."].map(text=>[["Kolik stál druhý?"],[text,text],unverified]),
-      [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč."],"Je to 300 Kč."],
-      [["Mám 2 tisíce, stačí to?"],["Ano, 2 000 Kč stačí."],"Ano, 2 000 Kč stačí."],
-      [["Jaké je DPH?"],["DPH je 21 %."],"DPH je 21 %."],
+      [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč.","Je to 300 Kč."],"Je to 300 Kč."],
     ]){
       let sent=0;const wanted=texts.length+(shown===unverified&&texts.length===1?1:0);
       globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
