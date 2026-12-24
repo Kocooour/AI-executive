@@ -19,6 +19,8 @@ interface ReadToolConfig {
   permission: "read";
   argumentsSchema: AnySchemaObject;
   maxResultBytes: number;
+  description?: string;
+  resultFields?: string[];
 }
 
 interface ConnectorConfig {
@@ -33,6 +35,8 @@ interface ConnectorConfig {
 
 export interface RegisteredTool {
   name: string;
+  /** Operator-written text for the model. Never taken from the MCP server. */
+  description?: string;
   modelName: string;
   argumentsSchema: AnySchemaObject;
   validate: ValidateFunction;
@@ -42,6 +46,8 @@ export interface ReadTool extends RegisteredTool {
   mcpName: string;
   connectorId: string;
   maxResultBytes: number;
+  /** Object keys kept in JSON results at every level. Without it results stay whole. */
+  resultFields?: ReadonlySet<string>;
 }
 
 export interface Connector {
@@ -89,6 +95,11 @@ const validateConfig = ajv.compile({
                 permission: { const: "read" },
                 argumentsSchema: { type: "object" },
                 maxResultBytes: { type: "integer", minimum: 1, maximum: 65_536 },
+                description: { type: "string", pattern: "^[^\\p{Cc}\\p{Cf}]{1,500}$" },
+                resultFields: {
+                  type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
+                  items: { type: "string", minLength: 1, maxLength: 64 },
+                },
               },
             },
           },
@@ -170,6 +181,8 @@ export function loadConnectorConfig(file: string): Connector[] {
         mcpName: tool.name.slice(id.length + 1),
         connectorId: id,
         maxResultBytes: tool.maxResultBytes,
+        description: tool.description,
+        resultFields: tool.resultFields && new Set(tool.resultFields),
       };
     });
     if (!connector.enabled) continue;

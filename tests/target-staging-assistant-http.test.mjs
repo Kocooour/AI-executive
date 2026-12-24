@@ -374,7 +374,7 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
     const [first,second,...rest]=await ask(owner());
     assert.equal(rest.length,0);
     assert.deepEqual(first.tools.map(tool=>tool.function.name),["demo__read_items"]);
-    assert.match(first.messages[0].content,/z výsledků nabídnutých nástrojů/);
+    assert.match(first.messages[0].content,/Všechno ostatní zjistíš jen nabídnutými nástroji/);
     assert.match(first.messages[0].content,/BEGIN DATA JSON[\s\S]*Alice secret/);
     assert.deepEqual(first.messages.slice(1),body.messages);
     assert.match(second.messages.at(-1).content,/^<external_tool_data source="demo.read_items" truncated="false">.*CONNECTOR-DATA-CANARY/);

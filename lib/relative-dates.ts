@@ -165,3 +165,105 @@ function convertIsoDates(text: string): string {
 export function czechDates(text: string): string {
   return text.replace(/\S+/gu, (token) => (URL_START.test(token) ? token : convertIsoDates(token)));
 }
+
+export interface ResolvedPeriod {
+  phrase: string;
+  from: string; // YYYY-MM-DD, inclusive
+  to: string;
+}
+
+// Nominative and oblique forms used in "v listopadu", "za listopad", "od 1. listopadu", "4. listopadem".
+const MONTHS = [
+  "led(?:en|na|nu|nem)", "únor(?:a|u|em)?", "břez(?:en|na|nu|nem)", "dub(?:en|na|nu|nem)",
+  "květ(?:en|na|nu|nem)", "červ(?:en|na|nu|nem)", "červen(?:ec|ce|ci|cem)", "srp(?:en|na|nu|nem)",
+  "září(?:m)?", "říj(?:en|na|nu|nem)", "listopad(?:u|em)?", "prosin(?:ec|ce|ci|cem)",
+];
+const MONTH = MONTHS.join("|");
+const MONTH_FORMS = MONTHS.map((form) => new RegExp(`^(?:${form})$`, "iu"));
+const YEAR = "(?:\\s*(20\\d{2}))?";
+// A day with its month in words or digits: "4. listopadu 2025", "4. 11. 2025".
+const DAY_MONTH = `(\\d{1,2})\\.\\s*(?:(${MONTH})${R}|(\\d{1,2})\\.)${YEAR}`;
+const RANGE = new RegExp(
+  `${L}(?:(?:od|mezi)\\s+)?(\\d{1,2})\\.(?:\\s*(?:(${MONTH})${R}|(\\d{1,2})\\.)${YEAR})?\\s*(?:do|a|až|[-–])\\s*${DAY_MONTH}${R}`, "giu");
+const SINGLE_DAY = new RegExp(`${L}${DAY_MONTH}${R}`, "giu");
+const WHOLE_MONTH = new RegExp(`${L}(${MONTH})${R}${YEAR}${R}`, "giu");
+const NAMED = new RegExp(
+  `${L}(tento|tohoto|tomto|minul(?:ý|ého|ém)|posledních?\\s+(\\d{1,3}))\\s+(týden|týdne|týdnu|měsíc|měsíce|měsíci|rok|roku|roce|dní|dnů|dny)${R}`, "giu");
+const YEAR_WORD = new RegExp(`${L}(letos|loni|vloni)${R}`, "giu");
+
+/**
+ * Periods and absolute dates in a question about the past ("minulý měsíc", "od 1. do 30. listopadu 2025").
+ * The local model mistakes Czech month names, so it gets finished ISO dates for tool arguments.
+ * A date without a year is resolved to its last occurrence, and only in a past-tense sentence.
+ */
+export function resolvePeriods(text: string, now: Date = new Date(), timeZone = "Europe/Prague"): ResolvedPeriod[] {
+  const { y, m, d } = localToday(now, timeZone);
+  const iso = (year: number, month: number, day: number) =>
+    new Date(Date.UTC(year, month - 1, day)).toISOString().slice(0, 10);
+  const today = iso(y, m, d);
+  const monthOf = (word?: string, digits?: string) =>
+    word ? MONTH_FORMS.findIndex((form) => form.test(word)) + 1 : Number(digits);
+  const valid = (year: number, month: number, day: number) =>
+    month >= 1 && month <= 12 && day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+  // The given year, else the last one in which `month`/`day` is not in the future.
+  const yearOf = (given: string | undefined, month: number, day: number, index: number): number | null =>
+    given ? Number(given) : !PAST.test(sentenceAt(text.replace(/(\d)\./g, "$1 "), index)) ? null : iso(y, month, day) <= today ? y : y - 1;
+
+  const found: Array<{ start: number; end: number; item: ResolvedPeriod | null }> = [];
+  const each = (re: RegExp, resolve: (match: RegExpExecArray) => [string, string] | null) => {
+    re.lastIndex = 0;
+    for (let match = re.exec(text); match; match = re.exec(text)) {
+      const start = match.index, end = start + match[0].length;
+      // Patterns run from the longest, so a part of a phrase already taken is not reported again.
+      if (found.some((f) => start < f.end && end > f.start)) continue;
+      const period = resolve(match);
+      // An unresolved phrase is taken too: half of an invalid range must not become a date.
+      found.push({ start, end, item: period && { phrase: match[0].replace(/\s+/g, " "), from: period[0], to: period[1] } });
+    }
+  };
+
+  each(RANGE, (match) => {
+    const [, fromDay, fromWord, fromDigits, fromYear, toDay, toWord, toDigits, toYear] = match;
+    const toMonth = monthOf(toWord, toDigits);
+    const year = yearOf(toYear, toMonth, Number(toDay), match.index);
+    if (year === null || !valid(year, toMonth, Number(toDay))) return null;
+    const fromMonth = fromWord || fromDigits ? monthOf(fromWord, fromDigits) : toMonth;
+    const startYear = fromYear ? Number(fromYear) : fromMonth > toMonth ? year - 1 : year;
+    if (!valid(startYear, fromMonth, Number(fromDay))) return null;
+    const period: [string, string] = [iso(startYear, fromMonth, Number(fromDay)), iso(year, toMonth, Number(toDay))];
+    return period[0] <= period[1] ? period : null;
+  });
+  each(SINGLE_DAY, (match) => {
+    const month = monthOf(match[2], match[3]), day = Number(match[1]);
+    const year = yearOf(match[4], month, day, match.index);
+    return year !== null && valid(year, month, day) ? [iso(year, month, day), iso(year, month, day)] : null;
+  });
+  each(WHOLE_MONTH, (match) => {
+    const month = monthOf(match[1]);
+    const year = yearOf(match[2], month, 1, match.index);
+    return year === null ? null : [iso(year, month, 1), iso(year, month + 1, 0)];
+  });
+  each(NAMED, (match) => {
+    const past = /^minul/iu.test(match[1]) ? 1 : 0;
+    const unit = match[3].toLowerCase();
+    if (match[2]) return /^d/.test(unit) && Number(match[2]) > 0 ? [iso(y, m, d - Number(match[2]) + 1), today] : null;
+    if (/^d/.test(unit)) return null;
+    if (/^m/.test(unit)) return [iso(y, m - past, 1), iso(y, m - past + 1, 0)];
+    if (/^r/.test(unit)) return [iso(y - past, 1, 1), iso(y - past, 12, 31)];
+    const monday = d - ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) - 7 * past;
+    return [iso(y, m, monday), iso(y, m, monday + 6)];
+  });
+  each(YEAR_WORD, (match) => {
+    const year = /^letos$/iu.test(match[1]) ? y : y - 1;
+    return [iso(year, 1, 1), iso(year, 12, 31)];
+  });
+  return found.sort((a, b) => a.start - b.start).flatMap((f) => f.item ?? []).slice(0, 10);
+}
+
+/** One sentence for the system prompt, or "" when the text names no period. */
+export function periodsHint(text: string, now: Date = new Date(), timeZone = "Europe/Prague"): string {
+  const items = resolvePeriods(text, now, timeZone);
+  if (!items.length) return "";
+  const list = items.map((i) => `„${i.phrase}“ = od ${i.from} do ${i.to}`).join(", ");
+  return `Období z dotazu jsou už přepočtená: ${list}. Použij přesně tato data, nepočítej je znovu.`;
+}
