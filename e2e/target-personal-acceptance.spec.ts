@@ -227,6 +227,48 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
 });
 
 for(const width of [390,1280]){
+  test("#565: the scope switcher stays in place during the next authorized read at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    const title="Scope layout "+width+" "+Math.random().toString(36).slice(2,8);
+    await page.locator('[data-target-private-capture-fab="'+(width===390?"mobile":"desktop")+'"]').click();
+    await page.getByTestId("target-capture-task-kind").click();
+    await page.getByTestId("target-private-task-area").selectOption({label:store.seed.areaTitle});
+    await page.getByTestId("target-private-task-form").getByRole("textbox",{name:"Název úkolu"}).fill(title);
+    await page.getByTestId("target-private-task-save").click();
+    await expect(page.getByTestId("target-private-task-created")).toBeVisible();
+    await page.getByRole("button",{name:"Skrýt",exact:true}).click();
+    await pickWhenDay(page,plan,title,localDay(0));
+
+    const switcher=page.getByTestId("target-scope-switcher");
+    const accent=page.getByTestId("v2-plan-title-accent");
+    await expect(accent).toBeVisible();
+    await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+    const before=await switcher.boundingBox();
+    expect(before).not.toBeNull();
+
+    // Hold only the new request. Once released it goes to the real SQLite-backed route.
+    const allSlice=(url:URL)=>url.pathname==="/api/target-staging/my-plan/slice"&&url.searchParams.get("areaFilter")==="all";
+    let releaseRead!:()=>void;
+    const waitForRead=new Promise<void>(resolve=>{releaseRead=resolve;});
+    await page.route(allSlice,async route=>{await waitForRead;await route.continue();});
+    try{
+      const started=page.waitForRequest(request=>allSlice(new URL(request.url())));
+      await switcher.locator('[data-scope-option="all"]').click();
+      await started;
+      await expect(switcher.locator('[data-scope-option="all"]')).toHaveAttribute("aria-checked","true");
+      await expect(accent).toHaveCount(0);
+      expect(await switcher.boundingBox()).toEqual(before);
+    }finally{
+      releaseRead();
+    }
+    await expect(accent).toBeVisible();
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();
+    expect(await switcher.boundingBox()).toEqual(before);
+  });
+
   test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
     test.setTimeout(180_000);
     if(!store)throw new Error("The isolated target store was not created");

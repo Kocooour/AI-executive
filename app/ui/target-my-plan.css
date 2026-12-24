@@ -76,13 +76,20 @@
 /* The legacy star is decorative, not a deadline or status indicator. Keep
    its shape, but inherit the approved title ink in both themes. */
 .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { color: currentColor; }
-.v2PlanAccentHost:empty { display: none; }
-.v2PlanTitleAccent {
-  margin: 4px 0 0;
-  font-family: var(--font-accent);
+/* Keep the scope switcher anchored while the newly selected scope is verified.
+   The title count itself is still rendered only for the current authorized slice. */
+.v2PlanAccentHost {
+  min-block-size: calc(1.25em + 4px);
+  padding-block-start: 4px;
   font-size: 1.625rem;
-  font-weight: 400;
   line-height: 1.25;
+}
+.v2PlanTitleAccent {
+  margin: 0;
+  font-family: var(--font-accent);
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
   color: var(--text);
   background-image: var(--v2-title-gradient);
   background-clip: text;
@@ -98,7 +105,7 @@
 
 @media (min-width: 1024px) {
   .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 3rem; }
-  .v2PlanTitleAccent { font-size: 2.625rem; }
+  .v2PlanAccentHost { font-size: 2.625rem; }
 }
 
 .targetPlanDateHost:empty { display: none; }
