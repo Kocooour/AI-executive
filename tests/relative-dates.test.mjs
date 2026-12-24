@@ -194,6 +194,16 @@ test("a follow-up question keeps, replaces or moves the period it refers to",()=
     ["2025-11-01..2025-11-30",november,"A loni o dopravě?"],["2025-01-01..2025-12-31",november,"A celkem loni?"],
     ["2025-10-01..2025-10-31","Co jsem četl v říjnu a v listopadu?","A loni?"],
     ["2026-12-14..2026-12-20",november,"A minulý týden?"],["~2026-11-01..2026-11-30",november,"Zkontroluj to znovu."],
+    ["2025-10-01..2025-10-31",november,"A v říjnu loni?"],["2025-10-05..2025-10-05",november,"A 5. října loni?"],
+    ["~2024-11-01..2024-11-30","Co jsem četl v listopadu 2024?","A kolik jsem toho četl o dopravě?"],
+    ["2024-10-01..2024-10-31","Co jsem četl v listopadu 2024?","A co jsem četl v říjnu?"],
+    // Not sure means no hint: other verbs, missing diacritics, vague times, the turn of the year.
+    ...["A kolik přečtu v lednu?","A kdy půjdu v lednu k lékaři?","A nemám něco 5. ledna?","A připomeň mi to 5. ledna",
+      "A co plánuju?","a v rijnu?","a za zari?","a vcera?","a zitra?","a tento tyden?","A naposledy?","A kdy jsem poprvé četl noviny?",
+      "A předtím?","A za říjnové knihy?","A za dnešek?","A o prázdninách?","A za celou dobu?","A kolik toho letos přečtu?",
+      "Kdy znovu pojedu do Prahy?"].map(turn=>["",november,turn]),
+    ["","Co jsem dělal 28. prosince?","A 5. ledna?"],["","Co jsem četl od prosince 2024 do ledna 2025?","A v prosinci?"],
+    ["","Co jsem četl koncem října?","A loni?"],["2025-01-01..2025-12-31","Co jsem četl?","A loni?"],
   ])assert.equal(range(...turns),expected,turns.join(" → "));
   // Resolved against the day it was asked.
   assert.match(conversationPeriods([{question:"Co jsem četl tento měsíc?",at:new Date("2026-11-30T22:30:00Z")}],"A o dopravě?",
