@@ -101,15 +101,43 @@
   .v2PlanTitleAccent { font-size: 2.625rem; }
 }
 
-/* #542: localized read presentation above the native editor. Keep the native
-   value painted and readable too, including when focused and in forced colors. */
-.targetPlanDateEditor{display:grid;min-width:0;gap:0.25rem}
-.targetPlanDateDisplay{min-width:0;color:var(--text);font-size:0.9375rem;font-weight:400;overflow-wrap:anywhere;line-height:1.4}
-.stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{
-  width:100%;box-sizing:border-box;font-size:0.9375rem;color:var(--text);background:var(--surface);
+.targetPlanDateHost:empty { display: none; }
+.targetPlanDateEditor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  background: var(--surface);
 }
-.targetPlanDateEditor:focus-within .targetPlanDateDisplay{visibility:hidden}
-@media (forced-colors:active){
-  .targetPlanDateDisplay{color:CanvasText}
-  .stagingMyPlanPreview.stagingMyPlanEmbedded .targetPlanDateEditor input{color:FieldText;background:Field}
+.targetPlanDateDisplay { font-size: 0.9375rem; line-height: 1.4; }
+.targetPlanDateEditor input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.targetPlanDateEditor input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  cursor: pointer;
+}
+.targetPlanDateEditor:has(input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.targetPlanDateEditor:has(input:disabled) { opacity: 0.65; }
+@media (forced-colors: active) {
+  .targetPlanDateEditor { color: ButtonText; border-color: ButtonText; }
+  .targetPlanDateEditor:has(input:focus-visible) { outline-color: Highlight; }
+}
+@media (max-width: 700px) {
+  .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow { flex-wrap: wrap; align-items: center; }
 }

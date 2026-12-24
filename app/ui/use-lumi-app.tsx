@@ -2201,7 +2201,10 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
       if (event.key.toLowerCase() === "k") {
         event.preventDefault();
         setView("Search");
-        document.querySelector<HTMLInputElement>(".searchField input")?.focus();
+        requestAnimationFrame(() => {
+          Array.from(document.querySelectorAll<HTMLInputElement>(".searchField input"))
+            .find(input => input.getClientRects().length > 0)?.focus();
+        });
       } else if (event.shiftKey && event.key.toLowerCase() === "l") {
         event.preventDefault();
         setAssistantOpen(true);

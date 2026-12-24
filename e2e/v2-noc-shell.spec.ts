@@ -222,6 +222,16 @@ for (const width of [390, 1280]) {
       const today = plan.getByRole("region", {name: /^Dnes a dřívější/});
       const task = today.getByText(title, {exact: true});
       await expect(task).toBeVisible();
+      const firstTask = plan.locator(".stagingMyPlanArea li").first();
+      await expect(firstTask).toBeVisible();
+      if (width === 390) {
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const firstTaskBox = await firstTask.boundingBox();
+        expect(firstTaskBox).not.toBeNull();
+        expect(firstTaskBox!.y).toBeGreaterThanOrEqual(0);
+        expect(firstTaskBox!.y + firstTaskBox!.height).toBeLessThanOrEqual(844);
+      }
+      await expect(page.locator('[data-plan-source="target-staging"]')).toHaveCount(0);
       const accent = page.getByTestId("v2-plan-title-accent");
       await expect(accent).toBeVisible();
       const todayCount = Number(await today.locator(".stagingMyPlanCount").textContent());
@@ -325,15 +335,15 @@ for (const width of [390, 1280]) {
       ];
       // The authorized plan has Area groups with no painted Area heading;
       // measure the actual day headings/counts, scheduling controls and metadata.
-      const toolbar=plan.locator(".stagingMyPlanToolbar");
-      await expect(toolbar).toBeVisible();
-      await measure("plan toolbar date label",toolbar.locator("label:has(input[type=date])"),4.5);
-      const toolbarDate=toolbar.locator('input[type="date"]');
-      await expect(toolbarDate).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
-      await measure("plan toolbar date value",toolbarDate,4.5);
-      await measure("plan toolbar date contour",toolbarDate,3,"border");
-      await measure("plan toolbar action labels",toolbar.locator("button:enabled:visible"),4.5);
-      await measure("plan toolbar action contours",toolbar.locator("button:enabled:visible"),3,"border");
+      const dateControl=page.locator(".pageTitleRow .targetPlanDateEditor");
+      const dateInput=dateControl.locator('input[type="date"]');
+      await expect(dateInput).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+      await measure("plan title date value",dateControl.locator(".targetPlanDateDisplay"),4.5);
+      await measure("plan title date contour",dateControl,3,"border");
+      await page.keyboard.press("Shift");
+      await dateInput.focus();
+      await measure("plan title date focus contour",dateControl,3,"focus");
+      await expect(plan.locator(".stagingMyPlanToolbar")).toHaveCount(0);
       await measure("plan status and help",plan.locator(".stagingMyPlanScope"),4.5);
       await measure("plan visible mutation feedback",plan.locator(".stagingMyPlanMutation:visible"),4.5,"text",false);
       await measure("plan day headings",plan.locator(".stagingMyPlanDay h2:visible"),4.5);
@@ -963,6 +973,13 @@ for (const width of [390, 1280]) {
       await shot("note-detail");
       await detail.locator(".inspectorClose").click();
       await expect(detail).toHaveCount(0);
+      if(width===390) {
+        const searchIcon=page.getByRole("button",{name:"Hledání",exact:true});
+        await expect(page.locator(".topbar .searchField")).toHaveCount(0);
+        await expect(searchIcon).toHaveCSS("width","44px");
+        await expect(searchIcon).toHaveCSS("height","44px");
+        await searchIcon.click();
+      }
       const input = page.locator(".searchField input");
       await input.fill(noteTitle);
       const search = page.getByTestId("target-main-title-search");
@@ -983,7 +1000,27 @@ for (const width of [390, 1280]) {
       await expect(assistant).toBeVisible();
       await expect(assistant).toHaveCSS("font-family", /^Figtree/);
       await measure("chat-heading", assistant.locator(".assistantHead b"));
+      const close = assistant.getByRole("button",{name:"Zavřít",exact:true});
+      const closeBox = await close.boundingBox();
+      expect(closeBox?.width).toBeGreaterThanOrEqual(44);
+      expect(closeBox?.height).toBeGreaterThanOrEqual(44);
+      if (width === 390) {
+        await expect(assistant.getByTestId("assistant-sheet-handle")).toBeVisible();
+        const sheetBox = await assistant.boundingBox();
+        expect(sheetBox!.y + sheetBox!.height).toBeCloseTo(844, 0);
+      } else {
+        await expect(assistant.getByTestId("assistant-sheet-handle")).toBeHidden();
+      }
+      await page.keyboard.press("Shift");
+      await close.focus();
+      await measure("chat close focus",close,3,"focus");
       await shot("chat");
+      await page.keyboard.press("Escape");
+      await expect(assistant).toHaveCount(0);
+      await expect(chat).toBeFocused();
+      await chat.click();
+      await close.click();
+      await expect(chat).toBeFocused();
       await page.goto("/?view=MyPlanPreview&scope=personal");
       await expect(page.getByTestId("target-my-plan")).toBeVisible();
       await expect(fab).toHaveCSS("width", "56px");

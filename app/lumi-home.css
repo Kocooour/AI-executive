@@ -215,3 +215,29 @@
     padding-bottom: 8px;
   }
 }
+
+.homeLoadingRows {
+  list-style: none;
+  display: grid;
+  padding: 0;
+  gap: 8px;
+}
+.homeLoadingRows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+}
+.homeLoadingRows li::before, .homeLoadingRows li::after {
+  content: "";
+  height: 14px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+}
+.homeLoadingRows li::before { width: 14px; }
+.homeLoadingRows li::after { width: 52%; }
+.homeLoadingRows li:nth-child(2)::after { width: 68%; }

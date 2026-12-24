@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useSyncExternalStore} from "react";
+import {AssistantFrame} from "./assistant-frame";
 import type {LumiApp} from "../use-lumi-app";
 import {useTargetRuntime,useTargetSession} from "../target-data-provider";
 import {createTargetChat,EMPTY_TARGET_CHAT,type TargetChatError} from "../../../lib/target-assistant-client";
@@ -21,11 +22,9 @@ export function TargetAssistantPanel({app,enabled}:{app:LumiApp;enabled:boolean}
   // retain a transcript or continue an assistant request.
   if(!app.assistantOpen)return null;
   if(enabled)return <TargetChat app={app}/>;
-  return <div className="assistantPanel">
-    <div className="assistantHead"><b>{app.tr("assistant")}</b>
-      <button aria-label={app.tr("close")} onClick={()=>app.setAssistantOpen(false)}>×</button></div>
+  return <AssistantFrame app={app}>
     <p className="assistantContext" role="status">{app.tr("targetAssistantDisabled")}</p>
-  </div>;
+  </AssistantFrame>;
 }
 
 function TargetChat({app}:{app:LumiApp}){
@@ -60,12 +59,7 @@ function TargetChat({app}:{app:LumiApp}){
     const active=document.activeElement;
     if(usable&&(!active||active===document.body))input.current?.focus();
   },[usable]);
-  return <div className="assistantPanel" data-testid="target-assistant" role="region" aria-label={tr("assistant")}
-    onKeyDown={event=>{if(event.key==="Escape")app.setAssistantOpen(false);}}>
-    <div className="assistantHead">
-      <b>{tr("assistant")}</b>
-      <button aria-label={tr("close")} onClick={()=>app.setAssistantOpen(false)}>×</button>
-    </div>
+  return <AssistantFrame app={app} testId="target-assistant">
     <div className="assistantContext">{tr("targetAssistantContext")}</div>
     <div className="assistantMessages" aria-live="polite">
       {!state.messages.length&&<div className="assistantWelcome">
@@ -86,5 +80,5 @@ function TargetChat({app}:{app:LumiApp}){
       {state.busy?<button type="button" onClick={()=>session?.cancel()}>{tr("cancel")}</button>:
         <button type="submit" disabled={!ready||!state.text.trim()}>{tr("send")}</button>}
     </form>
-  </div>;
+  </AssistantFrame>;
 }

@@ -147,12 +147,13 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
 }
 export function TargetStagingMyPlanPreview({
   statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,
-  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,
+  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,dateHost,
 }:{
   /** R3-FE-4a: embedded only; opens the authorized task detail in the main app. */
   onOpenTask?:(taskId:string,opener:HTMLElement)=>void;
   openTaskLabel?:(title:string)=>string;
   titleAccentHost?:HTMLDivElement|null;
+  dateHost?:HTMLDivElement|null;
   /** R3-FE-3: when given, the global scope (Vše / Osobní / Sdílené) owns the
    * area filter: the plan's own toolbar filter is hidden and this value is used. */
   areaFilter?:MyPlanSliceFilter;
@@ -908,10 +909,36 @@ export function TargetStagingMyPlanPreview({
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
   const formattedDay=date?myPlanToolbarDate(date,language):"";
+  const dateInput=<input type="date" lang={copy.locale}
+    aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined}
+    disabled={anyPending} value={date??""}
+    onClick={embedded?event=>{
+      try { event.currentTarget.showPicker?.(); } catch { /* The native editor still receives the click. */ }
+    }:undefined}
+    onKeyDown={embedded?event=>{
+      if(event.key!=="Enter"&&event.key!==" ")return;
+      try {
+        if(!event.currentTarget.showPicker)return;
+        event.currentTarget.showPicker();
+        event.preventDefault();
+      } catch { /* Keep the native keyboard behavior. */ }
+    }:undefined}
+    onChange={event=>{
+      const chosen=event.target.value;
+      if(!validMyPlanDate(chosen)||toolbarChangeBlocked())return;
+      resetFeedback();
+      setFollowToday(false); // A manual date remains pinned at midnight.
+      if(chosen!==date){invalidate("stale",true);setDate(chosen);}
+    }}/>;
+  const dateControl=<span className="targetPlanDateEditor">
+    <span className="targetPlanDateDisplay" aria-hidden="true">{date?shortDay(date,language):copy.toolbarDay} ▾</span>
+    {dateInput}
+  </span>;
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
     aria-label={embedded?copy.regionLabel:undefined}>
+    {embedded&&dateHost&&createPortal(dateControl,dateHost)}
     {titleAccentHost&&titleCount!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
       {copy.dayTodayAndEarlier}: {new Intl.NumberFormat(copy.locale).format(titleCount)}
     </p>,titleAccentHost)}
@@ -924,21 +951,9 @@ export function TargetStagingMyPlanPreview({
           ?copy.headerStatus
           :copy.headerReadOnly}</p>
     </header>}
-    <div className="stagingMyPlanToolbar">
-      <label>{copy.toolbarDay}
-        <span className={embedded?"targetPlanDateEditor":undefined} style={embedded?undefined:{display:"contents"}}>
-        {embedded&&<span className="targetPlanDateDisplay" aria-hidden="true">{formattedDay}</span>}
-        <input type="date" lang={copy.locale} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
-          onChange={event=>{
-            const chosen=event.target.value;
-            if(!validMyPlanDate(chosen))return;
-            if(toolbarChangeBlocked())return;
-            resetFeedback();
-            setFollowToday(false); // A manual date remains pinned at midnight.
-            if(chosen!==date){invalidate("stale",true);setDate(chosen);}
-          }}/>
-        </span>
-      </label>
+    {(!embedded||!dateHost||controlledFilter===undefined||(date&&date!==localMyPlanDate()))&&<div className="stagingMyPlanToolbar">
+      {!embedded&&<label>{copy.toolbarDay}{dateInput}</label>}
+      {embedded&&!dateHost&&dateControl}
       {controlledFilter===undefined&&<label>{copy.toolbarWork}
         <select value={areaFilter} disabled={anyPending}
           onChange={event=>{
@@ -952,7 +967,7 @@ export function TargetStagingMyPlanPreview({
           <option value="shared">{copy.filterShared}</option>
         </select>
       </label>}
-      <button type="button" disabled={anyPending} onClick={()=>{
+      {(!embedded||(date&&date!==localMyPlanDate()))&&<button type="button" disabled={anyPending} onClick={()=>{
         if(toolbarChangeBlocked())return;
         resetFeedback();
         const chosen=localMyPlanDate();
@@ -960,10 +975,10 @@ export function TargetStagingMyPlanPreview({
         setFollowToday(true);
         if(chosen===date)setRefresh(n=>n+1);
         else setDate(chosen);
-      }}>{copy.currentDay}</button>
-      <button type="button" disabled={anyPending}
-        onClick={refreshPlan}>{copy.refresh}</button>
-    </div>
+      }}>{copy.currentDay}</button>}
+      {!embedded&&<button type="button" disabled={anyPending}
+        onClick={refreshPlan}>{copy.refresh}</button>}
+    </div>}
     {state.status==="loading"&&<p role="status">{copy.loading}</p>}
     {whenWriteEnabled&&whenAction.kind==="pending"&&
       <p role="status" className="stagingMyPlanMutation">{copy.whenPending}</p>}

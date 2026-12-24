@@ -262,7 +262,13 @@ function TargetOverviewRead({kind,language,generation,onRefusal,openable,plannin
       noToday:"No tasks for today or earlier.",error:"Current records could not be loaded safely.",
       retry:"Retry",more:"Load more tasks",moreBusy:"Loading…"});
   const revalidating=state.status==="ready"&&state.key!==viewKey&&state.base===baseKey;
-  if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey&&!revalidating))return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
+  if(state.status==="loading"||(!privacyHidden&&state.key!==viewKey&&!revalidating)){
+    if(kind!=="home")return <div data-testid="target-overview-loading" role="status">{message.loading}</div>;
+    return <section className="targetOverview" data-testid="target-overview-loading" aria-busy="true">
+      <ul className="homeLoadingRows" aria-hidden="true"><li/><li/><li/></ul>
+      <p className="srOnly" role="status">{message.loading}</p>
+    </section>;
+  }
   if(privacyHidden||state.status==="error")return <div className="targetOverviewError" data-testid="target-overview-error">
     <p ref={errorMessage} tabIndex={-1}>{message.error} {undoDiscarded&&(language==="cs"
       ?"Zpět už není k dispozici; po obnovení zkontrolujte stav úkolu."

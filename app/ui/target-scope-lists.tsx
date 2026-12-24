@@ -1,4 +1,5 @@
 "use client";
+import type {ReactNode} from "react";
 import {TARGET_PROJECT_TITLE_UPDATED} from "../../lib/target-project-title-edit-ui-gate";
 /** R3-FE-3: read-only Projects / Notes lists of the main app in target mode.
  * Rows are exactly what the server global index returned for the selected
@@ -66,12 +67,12 @@ async function walkTo(live:Session,wanted:number){
   return result;
 }
 
-export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false}:{
+export default function TargetScopeLists({kind,language="cs",detail=false,createProject=false,projectComplete=false,noteAction}:{
   /** v28: project circle with one-click completion (separately gated, default off). */
   projectComplete?:boolean;
   kind:"project"|"note";language?:ScopesLanguage;
   /** R3-FE-4a: rows open the authorized detail in the main app (else they stay text). */
-  detail?:boolean;createProject?:boolean;
+  detail?:boolean;createProject?:boolean;noteAction?:ReactNode;
 }){
   const copy=scopesCopy[language];
   const rowCopy=detailCopy[language];
@@ -267,7 +268,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
   return <section className="targetScopeList" data-testid="target-scope-list"
     data-scope={scope} data-kind={kind} data-state={state.kind}
     aria-label={kind==="project"?copy.projectsRegion:copy.notesRegion}>
-    <p ref={statusRef} role="status" tabIndex={-1} className="targetScopeStatus">
+    <p ref={statusRef} role="status" tabIndex={-1} className={`targetScopeStatus${page&&state.kind==="ready"&&!state.more?" srOnly":""}`}>
       {state.kind==="error"?copy.hidden
         :state.kind==="ready"&&state.more?copy.loadingMore
         :page?copy.loaded:copy.loading}
@@ -278,6 +279,7 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       <p role="alert">{copy.reasons[state.reason]}</p>}
     {state.kind==="error"&&state.reason!=="rate-limited"&&
       <button type="button" onClick={reload}>{copy.reload}</button>}
+    {noteAction&&<section className="targetStructureCreate">{noteAction}</section>}
     {createProject&&kind==="project"&&scope!=="shared"&&page&&
       <TargetPrivateStructureCreate key={scope} kind="project" language={language}
         onCommitted={()=>revalidate()}/>}

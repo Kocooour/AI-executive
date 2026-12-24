@@ -4,7 +4,7 @@ import type { LumiApp } from "../use-lumi-app";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
 
-export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSearch?: boolean }) {
+export function Topbar({ app, targetSearch = false, targetPlan = false }: { app: LumiApp; targetSearch?: boolean; targetPlan?: boolean }) {
   const {
     activeWorkspaceId,
     activeWorkspaceTone,
@@ -15,10 +15,39 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
     setView,
     setWorkspaceMenuOpen,
     tr,
+    view,
     workspaceMenuOpen,
     workspaceName,
     workspaces,
   } = app;
+  const searchPageInput = useRef<HTMLInputElement>(null);
+  const focusSearchPage = useRef(false);
+  const [mobile, setMobile] = useState(false);
+  const inlineSearch = targetPlan || view === "Home";
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 700px)");
+    const update = () => setMobile(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (view === "Search" && focusSearchPage.current) {
+      focusSearchPage.current = false;
+      searchPageInput.current?.focus();
+    }
+  }, [view]);
+  const openSearch = () => {
+    if (mobile) {
+      if (view === "Search") {
+        searchPageInput.current?.focus();
+        return;
+      }
+      focusSearchPage.current = true;
+    }
+    setView("Search");
+  };
+  const submitSearch = () => window.dispatchEvent(new Event(TARGET_MAIN_SEARCH_SUBMIT_EVENT));
   const header=useRef<HTMLElement|null>(null);
   const [scrolled,setScrolled]=useState(false);
   useEffect(()=>{
@@ -36,7 +65,7 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
   },[]);
   return (
     <>
-        <header ref={header} className="topbar" data-scrolled={scrolled?"true":undefined}>
+        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-scrolled={scrolled?"true":undefined}>
           <button
             className="mobileWorkspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
@@ -62,23 +91,28 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
               <button className={activeWorkspaceId === "all" ? "active" : ""} data-workspace-id="all" onClick={() => selectWorkspace("all")}><WorkspaceTile tone="all" label={tr("allWork")} /><span className="workspaceOptionName">{tr("allWork")}</span></button>
             </div>
           )}
-          <label className="searchField">
+          {(!mobile || inlineSearch) && <label className="searchField">
             <span aria-hidden="true">⌕</span>
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onFocus={() => setView("Search")}
+              onChange={event => {
+                setQuery(event.target.value);
+                if (mobile) openSearch();
+              }}
+              onFocus={mobile ? undefined : openSearch}
               onKeyDown={(event) => {
-                if(targetSearch && event.key==="Enter"){
-                  event.preventDefault();
-                  window.dispatchEvent(new Event(TARGET_MAIN_SEARCH_SUBMIT_EVENT));
-                }
+                if(event.key!=="Enter")return;
+                event.preventDefault();
+                if (mobile) openSearch();
+                else if (targetSearch) submitSearch();
               }}
               placeholder={tr("search")}
               aria-label={tr("search")}
             />
             <kbd>⌘ K</kbd>
-          </label>
+          </label>}
+          {mobile && !inlineSearch && <button type="button" className="mobileSearchButton"
+            aria-label={tr("Search")} onClick={openSearch}><span aria-hidden="true">⌕</span></button>}
           <button
             className="aiButton"
             onClick={() => setAssistantOpen(true)}
@@ -89,6 +123,14 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
             <span className="aiButtonLabel">{tr("askAi")}</span>
           </button>
         </header>
+        {mobile && view === "Search" && <form className="mobileSearchForm" role="search"
+          onSubmit={event => {event.preventDefault(); if (targetSearch) submitSearch();}}>
+          <label className="searchField"><span aria-hidden="true">⌕</span>
+            <input ref={searchPageInput} value={query} onChange={event => setQuery(event.target.value)}
+              placeholder={tr("search")} aria-label={tr("search")} />
+          </label>
+          {targetSearch && <button type="submit">{tr("Search")}</button>}
+        </form>}
     </>
   );
 }

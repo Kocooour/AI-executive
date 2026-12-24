@@ -9,10 +9,13 @@
   --workspace-color: var(--ws-personal);
   --workspace-soft: var(--ws-personal-soft);
   --navigation-active-icon: var(--accent);
+  --navigation-active-background: var(--workspace-soft);
   background: var(--app-bg);
 }
-/* The light workspace tints need the existing darker on-accent-soft ink for >=3:1. */
-html[data-theme="light"] .appShell { --navigation-active-icon: var(--on-accent-soft); }
+html[data-theme="light"] .appShell {
+  --navigation-active-icon: var(--on-accent-soft);
+  --navigation-active-background: var(--accent-soft);
+}
 .appShell[data-workspace-tone="work"] {
   --workspace-color: var(--ws-work);
   --workspace-soft: var(--ws-work-soft);
@@ -157,7 +160,7 @@ html[data-theme="light"] .appShell { --navigation-active-icon: var(--on-accent-s
 /* :root lifts this above the legacy `:root[data-theme="night"] .active { … !important }` in
    globals.css, which would otherwise paint the dark sidebar in the accent instead of the workspace. */
 :root .appShell > aside > nav button.active {
-  background: var(--workspace-soft) !important;
+  background: var(--navigation-active-background) !important;
   color: var(--text) !important;
   font-weight: 700;
 }
@@ -313,7 +316,7 @@ html[data-theme="light"] .appShell { --navigation-active-icon: var(--on-accent-s
     color: var(--muted);
   }
   .appShell .mobileNav button.active .mobileNavIcon {
-    background: var(--workspace-soft);
+    background: var(--navigation-active-background);
     color: var(--navigation-active-icon);
   }
   .appShell .mobileCaptureButton {
@@ -611,4 +614,49 @@ html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="shared"])
     height: 56px;
     border-radius: 18px;
   }
+}
+
+.appShell .mobileSearchButton,
+.appShell .mobileSearchForm { display: none; }
+.appShell .sidebarActions button[data-nav-system] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.appShell .sidebarActions button[data-nav-system] > .sidebarSystemIcon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 18px;
+  height: 18px;
+}
+html[data-theme="light"] .appShell .sidebarActions button[data-nav-system].active {
+  background: var(--navigation-active-background);
+}
+@media (max-width: 700px) {
+  .appShell .topbar[data-inline-search="false"] > .searchField { display: none; }
+  .appShell .topbar .mobileSearchButton {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    margin-inline-start: auto;
+    font-size: 24px;
+    color: var(--text);
+  }
+  .appShell .mobileSearchForm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 16px 0;
+  }
+  .appShell .mobileSearchForm .searchField {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    border-color: var(--control-border);
+  }
+  .appShell .mobileSearchForm button { min-height: 44px; }
 }

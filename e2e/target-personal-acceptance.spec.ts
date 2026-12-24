@@ -187,11 +187,13 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
   const toolbar=plan.locator(".stagingMyPlanToolbar");
   const fab=page.locator('[data-target-private-capture-fab="mobile"]');
   await expect(scope).toBeVisible();
-  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveCount(0);
+  const dateControl=page.locator(".pageTitleRow .targetPlanDateEditor");
+  await expect(dateControl).toBeVisible();
   await expect(fab).toBeVisible();
   await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
   await expect(page.locator("html")).toHaveCSS("font-size","32px");
-  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[toolbar,":scope > label, :scope > button, input, select"]] as const){
+  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[dateControl,".targetPlanDateDisplay, input"]] as const){
     const bounds=await container.boundingBox();
     if(!bounds)throw Error("Missing container bounds");
     expect(bounds.x).toBeGreaterThanOrEqual(-1);
@@ -205,15 +207,8 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
       expect(await item.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     }
   }
-  const buttons=toolbar.locator(":scope > button");
-  await expect(buttons).toHaveCount(2);
-  const first=(await buttons.nth(0).boundingBox())!,second=(await buttons.nth(1).boundingBox())!;
-  const bar=(await toolbar.boundingBox())!;
-  expect(first.width).toBeGreaterThanOrEqual(bar.width-2);
-  expect(second.width).toBeGreaterThanOrEqual(bar.width-2);
-  expect(second.y).toBeGreaterThanOrEqual(first.y+first.height);
-  // A fixed FAB must leave each control fully reachable above it when scrolled into view.
-  for(const control of await toolbar.locator("input,select,button").all()){
+  // A fixed FAB must leave the single date control reachable at larger text sizes.
+  for(const control of await dateControl.locator("input").all()){
     await control.evaluate(el=>el.scrollIntoView({block:"center"}));
     const box=(await control.boundingBox())!,floating=(await fab.boundingBox())!;
     expect(box.x+box.width<=floating.x||box.x>=floating.x+floating.width||
@@ -273,11 +268,11 @@ for(const width of [390,1280]){
     const dateValue=await dateEditor.inputValue();
     const [year,month,day]=dateValue.split("-");
     const localizedDate=new RegExp("^(po|út|st|čt|pá|so|ne) "+Number(day)+"\\. "+Number(month)+"\\. "+year+"$");
-    await expect(dateDisplay).toHaveText(localizedDate);
+    await expect(dateDisplay).toHaveText(new RegExp(localizedDate.source.replace(" "+year+"$", " ▾$")));
     await expect(dateEditor).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
     await dateEditor.focus();
     await expect(dateEditor).toBeFocused();
-    await expect(dateDisplay).toHaveCSS("visibility","hidden");
+    await expect(dateDisplay).toBeVisible();
     await page.locator(".pageTitleRow h1").focus();
     await expect(dateDisplay).toHaveCSS("visibility","visible");
     expect(count(calls,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
@@ -547,8 +542,9 @@ for(const width of [390,1280]){
 
     // 9. Main Search finds the renamed task, project and note by title (every search is a fresh server read).
     const search=async()=>{
+      if(width===390)await page.getByRole("button",{name:"Hledání",exact:true}).click();
       const input=page.locator(".searchField input");
-      await input.fill(token); // Focus/typing navigates to Search and never fetches.
+      await input.fill(token);
       const section=page.getByTestId("target-main-title-search");
       await expect(section).toBeVisible();
       const mark=calls.length;
@@ -586,7 +582,7 @@ for(const width of [390,1280]){
     await expect(detail.getByTestId("target-detail-edit-deleted")).toBeVisible();
     const planMark=calls.length;
     await closeDetail();
-    await page.getByRole("button",{name:"Obnovit"}).click();
+    await expect(plan.getByRole("button",{name:"Obnovit",exact:true})).toHaveCount(0);
     await expect.poll(()=>readsAfter(planMark,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
     await expect(today).toBeVisible();
     await expect(tomorrow).toBeVisible();

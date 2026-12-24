@@ -82,6 +82,10 @@ Tato kapitola konkretizuje [LUMI-FR-013](PRODUCT.md#lumi-fr-013) a má v cílov�
 
 - **Poznámky v projektech:** poznámka přímo zařazená pod projekt povinně sdílí jeho Oblast; samostatná poznámka má vlastní bezpečné zařazení. Pouhý odkaz ze soukromé poznámky na společný projekt ji automaticky nesdílí. Individuální priorita a odhad práce se v cílovém sdíleném úkolu zobrazují jen jejich uživateli; společné termíny, opakování a výslovně sdílené čekání jsou viditelné oprávněným členům. Osobní follow-up z pošty se nikdy nestane sdíleným implicitně.
 
+**Mobilní Můj plán, Hledání a Asistent.** Vedle titulku Můj plán je jediný ovladač dne s nativním editorem a přístupným názvem včetně roku. Akce Aktuální den se objeví při výběru jiného dne. Při šířce do 700 px je pole Hledat ve všem v horní liště jen v Mém plánu a na Domů. Ostatní pohledy mají v liště 44px ikonu, která otevře Hledání. Asistent se na telefonu otevírá jako spodní sheet. Zavření tlačítkem, klávesou Esc nebo tahem dolů z úchytu vrátí fokus na Zeptat se AI; tlačítko má viditelný fokus a cíl alespoň 44 × 44 px.
+
+Krátká potvrzení o úspěšném načtení seznamu zůstávají v živé oblasti pro čtečky. Chyby a prázdné výsledky zůstávají viditelné. Domů během načítání používá statické zástupné řádky. Nepřipojený či nečerstvý kalendář má jednu klidnou zprávu s příslušnou akcí. Volné bloky se ukazují jen s čerstvým zdrojem.
+
 **UX akceptace:** telefon se otevře do Mého plánu se čtyřmi spodními záložkami (bez Hledání); desktop i iPhone mění datový rozsah bez ztráty oprávněného kontextu; nový samostatný úkol je soukromý, úkol v projektu dědí Oblast, změny viditelnosti vyžadují potvrzení. Nepřidělené sdílené úkoly zůstávají dohledatelné ve Sdílené; snooze jednoho uživatele nemění data druhého; po revokaci se nepovolené náhledy a názvy odstraní po synchronizaci. Testovat klávesnici, VoiceOver, 390 px, offline konflikty a prázdné stavy. Schválený vzhled ani změna specifikace sama nemění běžící UI či produkční data.
 
 ### Akceptace jednoduchých obrazovek a navigace (cílový stav)
