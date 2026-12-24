@@ -432,17 +432,23 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
     }
     // An amount from nowhere is asked about once and never released, whether the model insists or fails.
     const chat=(...contents)=>({messages:contents.map((content,i)=>({role:i%2?"assistant":"user",content}))});
-    const unverified="Tenhle údaj se mi teď nepodařilo ověřit. Zeptej se mě prosím znovu celou otázkou.";
+    const unverified="Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
     const earlier=["Kolik stál první?","První stál 3 260 Kč."];
     const cookie=owner();let witness;
     for(const [turns,texts,shown] of [
       [["Kolik stál druhý?"],["Druhý stál 1 500 Kč.","Druhý stál 1 500 Kč."],unverified],
       [["Kolik stál druhý?"],["Druhý stál 1 500 Kč."],unverified],
       [[...earlier,"A druhý?"],["Druhý stál 1.500,50 Kč.","Nevím."],"Nevím."],
+      [["Kolik stál druhý?","Druhý stál 1 000 Kč, první 260 Kč.","Dohromady?"],["Celkem 1 260 Kč.","Celkem 1 260 Kč."],"Celkem 1 260 Kč."],
       [[...earlier,"Opravdu?"],["Ano, 3260 Kč.","Ano, 3260 Kč."],"Ano, 3260 Kč."],
       [["Je 1500 Kč hodně?"],["Ano, 1 500 Kč je hodně."],"Ano, 1 500 Kč je hodně."],
       [["Pošli 1000 korun."],["Nemohu poslat 1 000 Kč ani 2 000 Kč."],"Nemohu poslat 1 000 Kč ani 2 000 Kč."],
       [["Kolik mám úkolů?"],["Máš 77 úkolů."],"Máš 77 úkolů."],
+      ...["**1 500** Kč","1 500,- Kč","CZK 1 500","1,7 tis. Kč","2 tisíce korun","24 Kč","Nemohu to ověřit, ale asi 1 500 Kč.",
+        "Nemohu přesunout peníze, zbývá 1 500 Kč."].map(text=>[["Kolik stál druhý?"],[text,text],unverified]),
+      [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč."],"Je to 300 Kč."],
+      [["Mám 2 tisíce, stačí to?"],["Ano, 2 000 Kč stačí."],"Ano, 2 000 Kč stačí."],
+      [["Jaké je DPH?"],["DPH je 21 %."],"DPH je 21 %."],
     ]){
       let sent=0;const wanted=texts.length+(shown===unverified&&texts.length===1?1:0);
       globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
@@ -451,6 +457,14 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       const answered=await request(cookie,chat(...turns),undefined,turns.length>1?{[contextHeader]:witness}:{}).finally(()=>{console.error=originalError;});
       witness=answered.headers.get(contextHeader);
       assert.deepEqual(await answered.json(),{message:shown},turns.at(-1));assert.equal(sent,wanted,turns.at(-1));
+    }
+    // A failed call is no source either.
+    for(const args of ['{"unknown":1}']){
+      let sent=0;
+      globalThis.fetch=async(url,init)=>String(url)===connectorUrl?passthrough(url,init)
+        :!sent++?reply("tool_calls",{content:null,tool_calls:[{id:"bad-1",type:"function",function:{name:"demo__read_items",arguments:args}}]})
+        :reply("stop",{content:"Stál 1 500 Kč."});
+      assert.deepEqual(await (await request(cookie)).json(),{message:unverified});
     }
     assert.equal(calls.length,4);
   }finally{
