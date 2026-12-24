@@ -404,6 +404,24 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       assert.equal(failed.status,503);assert.deepEqual(await failed.json(),{error:"model_unavailable"});
     }finally{console.error=originalError;}
     assert.deepEqual(logs,[["Local AI tool request failed","request_failed"]]);
+    // The model only writes about a tool: one more round, then its text is returned as it is.
+    for(const [uses,text] of [[true,"Zavolej nástroj demo__read_items."],[true,"Zkus demo__read_items."],
+      [false,"Zkuste použít nástroj pro položky."]]){
+      bodies=[];
+      globalThis.fetch=async(url,init)=>{
+        if(String(url)===connectorUrl||(uses&&bodies.length))return passthrough(url,init);
+        bodies.push(JSON.parse(init.body));
+        return reply("stop",{content:text});
+      };
+      const retried=await request(owner());
+      assert.equal(retried.status,200);
+      assert.deepEqual(await retried.json(),{message:uses?"Synthetic answer 30. 12. 2026":text});
+      assert.equal(bodies.length,uses?3:2);
+      assert.deepEqual(bodies[1].messages.slice(-2),[
+        {role:"assistant",content:text},
+        {role:"user",content:"Nástroj rovnou použij a pak odpověz na můj dotaz."}]);
+    }
+    assert.equal(calls.length,4);
   }finally{
     globalThis.fetch=originalFetch;
     connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));

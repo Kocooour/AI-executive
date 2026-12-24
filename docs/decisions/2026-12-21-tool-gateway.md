@@ -91,7 +91,8 @@ S nástroji má model vlastní zadání (`lib/target-assistant-prompt.ts`): co n
 v datech Lumi, zjišťuje nástrojem. Období a data z posledního dotazu
 („minulý měsíc“, „od 1. do 30. listopadu 2025“) dostane přepočtená, protože
 lokální model české názvy měsíců plete. Datum bez roku se přepočítá jen ve větě
-v minulém čase, na poslední výskyt.
+v minulém čase, na poslední výskyt. Když model v prvním kole o nástroji jen píše
+a nezavolá ho, dostane jednou výzvu, aby ho použil.
 Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
 výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a
 před vydáním odpovědi zůstávají v platnosti. Celá smyčka má společný limit 90 sekund.

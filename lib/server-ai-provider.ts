@@ -392,6 +392,8 @@ export async function completeLocalOnlyWithTools(
   return {ok: true, message: targetReply(result.message)};
 }
 
+const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
+
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(
   initialMessages: readonly LocalAIMessage[],
@@ -458,6 +460,12 @@ async function runLocalToolLoop(
         }
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
+        // The model sometimes writes about a tool instead of calling it. Ask once more.
+        if (round === 0 && tools.length &&
+            (/nástroj/i.test(message) || tools.some(tool => message.includes(tool.function.name)))) {
+          messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
+          continue;
+        }
         return { message, proposals };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
