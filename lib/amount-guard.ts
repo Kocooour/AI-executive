@@ -61,13 +61,15 @@ export const statesAmount = (question: string): boolean => STATES_AMOUNT.test(qu
 const PERIOD = new RegExp("\\d\\.\\s?\\d|(?<!\\d)20\\d{2}(?!\\d)|(?<!\\p{L})(?:(?:" +
   "(?:led|brez|dub|kvet|cerv|srp|rij)(?:en|na|nu|nem)|unor(?:a|u|em)?|cerven(?:ec|ce|ci|cem)|zari|listopad(?:u|em)?|prosin(?:ec|ce|ci|cem)|" +
   "rok(?:u|em)?|roce|den|dny|dni|stred[auy]|leto|lete|zim[aeu]|rano|vecer)(?!\\p{L})|" +
-  "dnes|vcera|predevc|predtim|minul|posledn|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|ctvrtlet|kvartal|vanoc|velikon|prazdnin|" +
+  "dnes|vcera(?!\\p{L})|vcerejs|predevc|predtim|minul|posledn|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|ctvrtlet|kvartal|vanoc|velikon|prazdnin|" +
   "pondel|uter[yek]|ctvrt[ek]|pat(?:ek|k)|sobot|nedel)", "iu");
-const ABOUT_EARLIER = /(?<!\p{L})(?:dohromady|celkem|soucet|souctu|rozdil|vic|min|mene|prvni|druh[yae]|treti|obe|oba|opravdu|rikal|psal)/iu;
+const COMPARES = /(?<!\p{L})(?:dohromady|soucet|souctu|rozdil\p{L}*|vice?|min|mene|opravdu|rikal\p{L}*|psal\p{L}*)(?!\p{L})/iu;
+// Unlike the words above, these mean an earlier answer only when the question names no period.
+const REFERS_BACK = /(?<!\p{L})(?:celkem|prvni|druh[yae]|treti|obe|oba|drazsi|levnejsi|to\s+byl[oay]?|to\s+je|(?:je|bylo)\s+to)(?!\p{L})/iu;
 
 /** "A včera?" and "A za jídlo?" ask for a new amount, so one from an earlier answer is no source for it.
  * "A dohromady?" and "Kolik stál ten druhý?" do ask about earlier answers. */
 export function asksNewAmount(question: string): boolean {
   const plain = question.normalize("NFD").replace(/\p{M}/gu, "");
-  return !ABOUT_EARLIER.test(plain.replace(/minul|minuty/giu, "")) && (/^\s*a\s/iu.test(plain) || PERIOD.test(plain));
+  return !COMPARES.test(plain) && (PERIOD.test(plain) || (/^\s*a\s/iu.test(plain) && !REFERS_BACK.test(plain)));
 }
