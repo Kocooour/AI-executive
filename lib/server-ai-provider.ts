@@ -3,7 +3,7 @@ import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions
 import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
-import { asksNewAmount, derivedAmounts, inventsAmount, REFUSAL, statesAmount } from "./amount-guard";
+import { asksNewAmount, derivedAmounts, inventsAmount, REFUSAL, spendingWithoutMinus, statesAmount } from "./amount-guard";
 
 export interface ServerAIResult {
   message: string;
@@ -174,7 +174,7 @@ export function privateLocalModelConfigured(): boolean {
 
 function targetReply(raw: string): string {
   // The prompt hands the model ISO dates; the owner reads them in the Czech form.
-  const message = czechDates(raw);
+  const message = spendingWithoutMinus(czechDates(raw));
   if (Buffer.byteLength(message, "utf8") <= 8192) return message;
   const marker = "\n[…]";
   // Preserve Unicode code points and keep the marker within the byte cap.

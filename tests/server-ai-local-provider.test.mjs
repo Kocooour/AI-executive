@@ -201,6 +201,13 @@ test("target chat sends only to local endpoint, strips thinking and bounds UTF-8
     assert.equal(calls,1);
   });
 });
+test("target chat writes spending without the minus of the data",async()=>{
+  await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
+    globalThis.fetch=async()=>chat("Utratil jsi -1 500 Kč. Zůstatek je -200 Kč.");
+    assert.deepEqual(await completeLocalOnly([{role:"user",content:"Kolik jsem utratil?"}]),
+      {ok:true,message:"Utratil jsi 1 500 Kč. Zůstatek je -200 Kč."});
+  });
+});
 test("target local failure exposes and logs only fixed codes",async()=>{
   await withEnv({AI_PROVIDER:"local",LOCAL_AI_BASE_URL:"http://local.test/v1"},async()=>{
     const logged=[],oldError=console.error;
