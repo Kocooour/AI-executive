@@ -293,6 +293,34 @@ for(const width of [390,1280]){
     await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
   });
 
+  test("#565: the revealed day field keeps a year typed digit by digit at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    // Without showPicker() (as on iOS) the day control reveals the native field instead.
+    await page.addInitScript(()=>{Object.defineProperty(HTMLInputElement.prototype,"showPicker",{value:undefined,configurable:true});});
+    const years:string[]=[];
+    page.on("request",request=>{
+      const url=new URL(request.url());
+      if(url.pathname==="/api/target-staging/my-plan/slice")years.push((url.searchParams.get("evaluationDate")??"").slice(0,4));
+    });
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
+    await page.locator(".targetPlanDateDisplay").click();
+    const field=page.locator(".targetPlanDateEditor input[type=date]");
+    await expect(field).toBeFocused();
+    const before=await field.inputValue();
+    const target=String(Number(before.slice(0,4))+2);
+    // Chromium's cs-CZ date field: day, month, year. Move to the year segment and type it.
+    await page.keyboard.press("ArrowRight");await page.keyboard.press("ArrowRight");
+    for(const digit of target)await page.keyboard.press(digit);
+    await expect(field).toHaveValue(target+before.slice(4));
+    await expect(field).toBeFocused();
+    await expect.poll(()=>years.includes(target)).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".targetPlanDateDisplay")).toBeFocused();
+  });
+
   test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
     test.setTimeout(180_000);
     if(!store)throw new Error("The isolated target store was not created");

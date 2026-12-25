@@ -928,6 +928,9 @@ export function TargetStagingMyPlanPreview({
   const titleText=titleCount===null?null:
     copy.dayTodayAndEarlier+": "+new Intl.NumberFormat(copy.locale).format(titleCount);
   if(titleText!==null)lastTitleText.current=titleText;
+  // A verified view without a count has no row to hold for the next read either.
+  else if(state.status==="ready"&&!anyPending&&state.page.areaFilter===areaFilter&&state.page.evaluationDate===date)
+    lastTitleText.current=null;
   // While another scope is verified, an invisible copy keeps the title row and the scope switcher
   // in place without showing a count that is not yet authorized. Another day, an error or a verified
   // scope without a count has no row.
@@ -957,8 +960,6 @@ export function TargetStagingMyPlanPreview({
       // The revealed field stays open while the user types the day, month and year.
       const chosen=event.target.value;
       if(!validMyPlanDate(chosen))return;
-      // A year typed digit by digit passes 0002, 0020 and 0202; read only a complete year.
-      if(dateEditorOpen&&Number(chosen.slice(0,4))<1900)return;
       if(toolbarChangeBlocked())return;
       resetFeedback();
       // A manual date remains pinned at midnight; choosing today follows today again.

@@ -57,7 +57,9 @@ function TargetChat({app}:{app:LumiApp}){
   const usable=ready&&!state.busy;
   useEffect(()=>{
     const active=document.activeElement;
-    if(usable&&(!active||active===document.body))input.current?.focus();
+    // The side panel opens on its close button while the chat is not usable yet; move on to the input then.
+    const onClose=active instanceof HTMLElement&&active.matches(".assistantPanel[role=region] .sheetCloseButton");
+    if(usable&&(!active||active===document.body||onClose))input.current?.focus();
   },[usable]);
   return <AssistantFrame app={app} testId="target-assistant">
     <div className="assistantContext">{tr("targetAssistantContext")}</div>
