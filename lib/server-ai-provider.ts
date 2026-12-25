@@ -434,7 +434,10 @@ async function runLocalToolLoop(
     expired = () => signal.aborted || performance.now() - startedAt >= timeoutMs;
     if (process.env.AI_EXECUTIVE_TOOL_GATEWAY === "1") {
       const { getStartupToolGateway } = await import("./tool-gateway");
-      gateway = (await getStartupToolGateway()?.openRequest(request, { signal, expired }, options.proposalTools)) ?? null;
+      // The previous question too, so that "A kdy se to stalo?" keeps the tools of its topic.
+      const questions = initialMessages.flatMap(({ role, content }) => role === "user" && content ? [content] : []).slice(-2);
+      gateway = (await getStartupToolGateway()?.openRequest(
+        request, { signal, expired }, options.proposalTools, questions)) ?? null;
     }
 
     const messages: LocalToolMessage[] = [...initialMessages];

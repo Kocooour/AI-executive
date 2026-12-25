@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordSecurityEvent } from "./security-audit";
 import { getDatabase } from "./server-store";
 import {
-  loadConnectorConfig, registerTool, toolGatewayEnabled,
+  loadConnectorConfig, offersConnector, registerTool, toolGatewayEnabled,
   type Connector, type ProposalTool, type RegisteredTool,
 } from "./tool-gateway-config";
 import { ConnectorCredentialError, createConnectorCredentials } from "./tool-gateway-credentials";
@@ -117,6 +117,7 @@ export function loadToolGateway() {
       request: Request,
       budget: { signal: AbortSignal; expired: () => boolean },
       proposalTools: readonly ProposalTool[] = [],
+      questions: readonly string[] = [],
     ): Promise<ToolGatewayRequest | null> {
       const withinBudget = () => !budget.signal.aborted && !budget.expired();
       if (!toolGatewayEnabled() || !withinBudget()) return null;
@@ -134,7 +135,7 @@ export function loadToolGateway() {
       }
 
       const connections: McpConnection[] = [];
-      await Promise.all(connectors.filter(connector => connector.tools.length).map(async connector => {
+      await Promise.all(connectors.filter(connector => connector.tools.length && offersConnector(connector, questions)).map(async connector => {
         const startedAt = performance.now();
         const connection = createMcpConnection(connector, credentials.get(connector)!, budget.signal);
         connections.push(connection);
