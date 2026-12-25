@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-const {derivedAmounts,inventsAmount,statesAmount}=await import("../lib/amount-guard.ts");
+const {derivedAmounts,inventsAmount,namesPeriod,statesAmount}=await import("../lib/amount-guard.ts");
 
 test("an amount is made up when neither the data nor the question has it",()=>{
   const sources=[{role:"system",content:'Dnes je 2026-12-24. {"title":"Zaplatit 1200 Kč"}'},{role:"user",content:"Mám dost na 300 Kč?"}];
@@ -47,8 +47,28 @@ test("sums of amounts said in the conversation are known, a question with an amo
     ["A 5. října 2025?",false]])assert.equal(statesAmount(text),expected,text);
 });
 
+test("an answer may add up and compare the known amounts it lists",()=>{
+  const sources=[{role:"system",content:"Nájem 12500 Kč, dárek 1500 Kč, elektřina 2000 Kč, školka 2000 Kč"}];
+  for(const [text,expected] of [["28. 12. – 12 500 Kč nájem",false],["**28. 12. 2026** 12 500 Kč",false],
+    ["Elektřina 2 000 Kč a školka 2 000 Kč, celkem 4 000 Kč.",false],
+    ["1. 12 500 Kč\n2. 2 000 Kč\n3. 2 000 Kč\nCelkem 16 500 Kč",false],
+    ["Nájem 12 500 Kč (tedy 12 500 Kč) a dárek 1 500 Kč, celkem 14 000 Kč.",false],
+    ["Nájem 12 500 Kč, dárek 1 500 Kč, celkem 14 000 Kč. V lednu elektřina 2 000 Kč.",false],
+    ["Prosinec 12 500 Kč a 1 500 Kč, tedy 14 000 Kč. Leden 2 000 Kč. Celkem 16 000 Kč.",false],
+    ["Nájem 12 500 Kč, dárek 1 500 Kč, rozdíl 11 000 Kč.",false],
+    ["Nájem 12 500 Kč, dárek 1 500 Kč, celkem 15 000 Kč.",true],["Nájem 12 500 Kč, zbývá 0 Kč.",true],
+    ["Utratil jsi 700,-",true],["Utratil jsi 1 700,-.",true],["Dárek 1 500,-",false]])
+    assert.equal(inventsAmount(text,sources),expected,text);
+});
+
+test("a question naming another time asks for a new amount",()=>{
+  for(const [question,expected] of [["A včera?",true],["A předevčírem?",true],["A v listopadu?",true],["A minulý měsíc?",true],["A co ve středu?",true],["A 5. října?",true],["A loni?",true],
+    ["Kolik stál ten druhý?",false],["A za 2 osoby?",false],
+    ["A dohromady?",false],["Kolik to bylo?",false]])assert.equal(namesPeriod(question),expected,question);
+});
+
 test("long hostile text stays fast",()=>{
   const started=performance.now();
-  for(const part of ["1 ","1.","1 500–","Nemohu ","tis ","1. "])inventsAmount(part.repeat(4000),[{role:"user",content:part.repeat(16000)}]);
+  for(const part of ["1 ","1.","1 500–","Nemohu ","tis ","1. ","1,-","1 Kč "])inventsAmount(part.repeat(4000),[{role:"user",content:part.repeat(16000)}]);
   assert.ok(performance.now()-started<3000);
 });

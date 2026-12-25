@@ -3,7 +3,7 @@ import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions
 import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
-import { derivedAmounts, inventsAmount, statesAmount } from "./amount-guard";
+import { derivedAmounts, inventsAmount, namesPeriod, statesAmount } from "./amount-guard";
 
 export interface ServerAIResult {
   message: string;
@@ -439,6 +439,7 @@ async function runLocalToolLoop(
 
     const messages: LocalToolMessage[] = [...initialMessages];
     // Earlier answers may be out of date, so only the data and the last question count as a source.
+    const question = initialMessages.at(-1)?.content ?? "";
     const current = [...initialMessages.filter(({ role }) => role === "system"), ...initialMessages.slice(-1)];
     const toolCalls: ToolUse[] = [];
     const proposals: ToolProposal[] = [];
@@ -478,8 +479,9 @@ async function runLocalToolLoop(
         const message = typeof content === "string" ? content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message)) throw new Error("invalid_local_tool_response");
         // "Kolik je 15 % z 2000 Kč?" may be arithmetic: the model is asked again, but its answer stands.
-        const invented = gateway !== undefined && !toolCalls.length && !statesAmount(initialMessages.at(-1)?.content ?? "") &&
-          inventsAmount(message, initialMessages, derivedAmounts(initialMessages));
+        const invented = gateway !== undefined && !toolCalls.length && !statesAmount(question) &&
+          // "A včera?" asks for a new amount, so one from an earlier answer is no source for it.
+          (namesPeriod(question) ? inventsAmount(message, current) : inventsAmount(message, initialMessages, derivedAmounts(initialMessages)));
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
         if (round === 0 && firstAnswer === null && tools.length &&

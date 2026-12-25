@@ -441,6 +441,7 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       [[...earlier,"A druhý?"],["Druhý stál 1.500,50 Kč.","Nevím."],"Nevím."],
       [["Kolik stál druhý?","Druhý stál 1 000 Kč, první 260 Kč.","Dohromady?"],["Celkem 1 260 Kč.","Celkem 1 260 Kč."],"Celkem 1 260 Kč."],
       [[...earlier,"Opravdu?"],["Ano, 3260 Kč.","Ano, 3260 Kč."],"Ano, 3260 Kč."],
+      [[...earlier,"A včera?"],["Včera 3 260 Kč.","Včera 3 260 Kč."],unverified],
       [["Pošli 1000 korun."],["Nemohu poslat 1 000 Kč ani 2 000 Kč."],"Nemohu poslat 1 000 Kč ani 2 000 Kč."],
       [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč.","Je to 300 Kč."],"Je to 300 Kč."],
     ]){

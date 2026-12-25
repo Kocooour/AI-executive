@@ -3,9 +3,9 @@ type Message = { role: string; content: string | null };
 
 const CURRENCY = "(?:Kč|Kc|CZK|EUR|€|korun(?:a|y|u|ách|ami)?|eur(?:a|o)?)(?!\\p{L})";
 const NUMBER = "\\d[\\d\\s.,]{0,20}";
-// "1 500,- Kč", "1,7 tis. Kč", "5 700–12 500 Kč", "2 000 českých korun", "CZK 1 500".
+// "1 500,- Kč", "1,7 tis. Kč", "5 700–12 500 Kč", "2 000 českých korun", "CZK 1 500", "500,-".
 const AMOUNT = new RegExp(`(${NUMBER}(?:[-–]\\s?${NUMBER})?-?\\s?(?:tis(?:\\.|íc\\p{L}{0,3})?|mil(?:\\.|ion\\p{L}{0,3}))?)\\s?\\(?(?:českých\\s)?${CURRENCY}|` +
-  `(?<!\\p{L})(?:Kč|CZK|EUR|€)\\s?(${NUMBER})`, "giu");
+  `(?<!\\p{L})(?:Kč|CZK|EUR|€)\\s?(${NUMBER})|(\\d[\\d\\s.]{0,20}),[-–](?!\\d)`, "giu");
 const STATES_AMOUNT = new RegExp(`\\d\\s?(?:%|,-|tis|${CURRENCY})`, "iu");
 // "Nemohu přesunout 1 000 Kč" repeats the request, it states nothing.
 const REFUSAL = /^\s*(?:Nemohu|Nemůžu|Neumím)\s+(?!(?:\p{L}+\s+){0,3}(?:zjistit|ověřit|najít|určit|říct|říci)(?!\p{L}))[^.!?,]{0,300}/iu;
@@ -20,17 +20,31 @@ function wholeNumbers(text: string): number[] {
       Math.trunc(Number(number.replace(",", ".")) * (thousands ? 1000 : millions ? 1_000_000 : 1) + 1e-6));
 }
 
+/** What an answer may work out from the known amounts it lists: totals of neighbours or of all different ones, and
+ * differences. "Nájem 12 500 Kč a elektřina 2 000 Kč, celkem 14 500 Kč." */
+function computedAmounts(all: readonly number[]): Set<number> {
+  const listed = all.slice(0, 50);
+  const computed = new Set([[...new Set(listed)].reduce((sum, amount) => sum + amount, 0)]);
+  listed.forEach((first, i) => {
+    let sum = first;
+    for (const next of listed.slice(i + 1)) {
+      sum += next;
+      computed.add(sum).add(Math.abs(first - next));
+    }
+  });
+  computed.delete(0);
+  return computed;
+}
+
 /** Whether an answer given without data from a tool states an amount of money that is nowhere in `sources`.
  * In a longer conversation the model tends to imitate its earlier answer and make the amount up. */
 export function inventsAmount(answer: string, sources: readonly Message[], derived: readonly number[] = []): boolean {
-  const text = answer.replace(/[*_`]/gu, "").replace(/^\s*\d{1,2}[.)]\s+/gmu, "").replace(REFUSAL, "");
-  const amounts = [...text.matchAll(AMOUNT)].flatMap(([, before, after]) => wholeNumbers(before ?? after));
+  const text = answer.replace(/[*_`]/gu, "").replace(/^\s*\d{1,2}[.)]\s+(?!\d{1,2}\.)/gmu, "").replace(REFUSAL, "");
+  const amounts = [...text.matchAll(AMOUNT)].flatMap(([, before, after, dashed]) => wholeNumbers(before ?? after ?? dashed));
   if (!amounts.length) return false;
   const known = new Set([...derived, ...sources.flatMap(({ content }) => wholeNumbers(content ?? ""))]);
-  // "Nájem 12 500 Kč a elektřina 2 000 Kč, celkem 14 500 Kč."
-  const listed = [...new Set(amounts)].filter((amount) => known.has(amount));
-  if (listed.length) known.add(listed.reduce((sum, amount) => sum + amount, 0));
-  return amounts.some((amount) => !known.has(amount));
+  const computed = computedAmounts(amounts.filter((amount) => known.has(amount)));
+  return amounts.some((amount) => !known.has(amount) && !computed.has(amount));
 }
 
 /** Sums and differences of the last amounts in the conversation: "A kolik je to dohromady?" */
@@ -42,3 +56,12 @@ export function derivedAmounts(messages: readonly Message[]): number[] {
 }
 
 export const statesAmount = (question: string): boolean => STATES_AMOUNT.test(question);
+
+// Without diacritics. Ordinals and "potom" are left out: "Kolik stál ten druhý?" may ask about an earlier answer.
+const PERIOD = new RegExp("\\d\\.\\s?(?:\\d|\\p{L})|(?<!\\d)20\\d{2}(?!\\d)|(?<!\\p{L})(?:" +
+  "led(?:en|n)|unor|brez(?:en|n)|dub(?:en|n)|kvet(?:en|n)|cerv(?:en|n)|srp(?:en|n)|zari|rij(?:en|n)|listopad|prosin|" +
+  "dnes|vcer|predevc|minul|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|(?:rok|roce)(?!\\p{L})|" +
+  "pondel|uter[yek]|stred[auy](?!\\p{L})|ctvrt[ek]|pat(?:ek|k)|sobot|nedel)", "iu");
+
+/** "A včera?" asks for a new amount, so one from an earlier answer is no source for it. */
+export const namesPeriod = (question: string): boolean => PERIOD.test(question.normalize("NFD").replace(/\p{M}/gu, ""));
