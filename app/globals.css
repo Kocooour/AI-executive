@@ -3452,7 +3452,17 @@ h3 {
   color: var(--muted);
 }
 .calendarSourceNotice p { margin: 0; }
-.calendarSourceNotice button { min-height: 44px; }
+.appShell .calendarSourceNotice button {
+  font: inherit;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.appShell .calendarSourceNotice button:hover { background: var(--surface-subtle); }
 .calendarSourceNotice [role="alert"] { color: var(--danger); }
 .calendarAgendaItem, .calendarPlanItem { border: 1px solid var(--line, #e8e8ef); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; }
 .calendarAgendaItem.busy, .calendarPlanItem.existing { border-left: 4px solid var(--accent, #6557e8); }

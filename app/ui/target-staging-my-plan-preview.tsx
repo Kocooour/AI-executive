@@ -145,6 +145,11 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
       </div>}
   </section>;
 }
+/** iPhone and iPad (also iPadOS reporting a Mac) where showPicker() does nothing for date fields. */
+function appleTouchWebKit():boolean{
+  return /iP(?:hone|ad|od)/.test(navigator.userAgent)||
+    (navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+}
 export function TargetStagingMyPlanPreview({
   statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,
   language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,dateHost,
@@ -177,6 +182,7 @@ export function TargetStagingMyPlanPreview({
   const areaFilter=controlledFilter??ownFilter;
   const [refresh,setRefresh]=useState(0);
   const [dateEditorOpen,setDateEditorOpen]=useState(false);
+  const lastTitleText=useRef<string|null>(null);
   const dateInputRef=useRef<HTMLInputElement>(null);
   const dateButtonRef=useRef<HTMLButtonElement>(null);
   const restoreDateFocus=useRef(false);
@@ -919,6 +925,12 @@ export function TargetStagingMyPlanPreview({
   }
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
+  const titleText=titleCount===null?null:
+    copy.dayTodayAndEarlier+": "+new Intl.NumberFormat(copy.locale).format(titleCount);
+  if(titleText!==null)lastTitleText.current=titleText;
+  // While another scope is verified, an invisible copy keeps the title row and the scope switcher
+  // in place without showing a count that is not yet authorized. Another day or an error has no row.
+  const holdTitle=embedded&&followToday&&state.status!=="error"&&lastTitleText.current!==null;
   const formattedDay=date?myPlanToolbarDate(date,language):"";
   const dateLabel=copy.toolbarDay+(formattedDay?": "+formattedDay:"");
   const isOtherDay=Boolean(date&&date!==localMyPlanDate());
@@ -935,26 +947,32 @@ export function TargetStagingMyPlanPreview({
     disabled={anyPending} value={date??""}
     onBlur={()=>closeDateEditor(false)}
     onKeyDown={event=>{
-      if(event.key!=="Escape"||!dateEditorOpen)return;
+      if(!dateEditorOpen||(event.key!=="Escape"&&event.key!=="Enter"))return;
       event.preventDefault();
       closeDateEditor(true);
     }}
     onChange={event=>{
+      // The revealed field stays open while the user types the day, month and year.
       const chosen=event.target.value;
       if(!validMyPlanDate(chosen))return;
       if(toolbarChangeBlocked())return;
-      closeDateEditor(true);
       resetFeedback();
-      setFollowToday(false); // A manual date remains pinned at midnight.
+      // A manual date remains pinned at midnight; choosing today follows today again.
+      if(chosen===localMyPlanDate())setFollowToday(true);
+      else setFollowToday(false);
       if(chosen!==date){invalidate("stale",true);setDate(chosen);}
+      if(embedded&&!dateEditorOpen)dateButtonRef.current?.focus();
     }}/>;
   const dateControl=<span className="targetPlanDateEditor">
     {!dateEditorOpen&&<button type="button" className="targetPlanDateDisplay" ref={dateButtonRef}
       aria-label={dateLabel} disabled={anyPending} onClick={()=>{
         const editor=dateInputRef.current;
-        try{
-          if(editor?.showPicker){editor.showPicker();return;}
-        }catch{ /* Reveal the native field when the browser can't open it programmatically. */ }
+        // iOS WebKit has showPicker() but ignores it for date fields without an error, so the
+        // field is revealed and focused there instead. Touch taps reach the overlaid field directly.
+        if(editor?.showPicker&&!appleTouchWebKit()){
+          try{editor.showPicker();return;}
+          catch{ /* Reveal the native field when the browser can't open it programmatically. */ }
+        }
         setDateEditorOpen(true);
       }}>
       {date?shortDay(date,language):copy.toolbarDay} <span aria-hidden="true">▾</span>
@@ -966,9 +984,11 @@ export function TargetStagingMyPlanPreview({
     data-testid={embedded?"target-my-plan":undefined}
     aria-label={embedded?copy.regionLabel:undefined}>
     {embedded&&dateHost&&createPortal(dateControl,dateHost)}
-    {titleAccentHost&&titleCount!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
-      {copy.dayTodayAndEarlier}: {new Intl.NumberFormat(copy.locale).format(titleCount)}
+    {titleAccentHost&&titleText!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
+      {titleText}
     </p>,titleAccentHost)}
+    {titleAccentHost&&titleText===null&&holdTitle&&createPortal(<p className="v2PlanTitleAccent" aria-hidden="true"
+      style={{visibility:"hidden"}}>{lastTitleText.current}</p>,titleAccentHost)}
     {!embedded&&<header>
       <p className="stagingMyPlanEyebrow">{copy.eyebrow}</p>
       <h1>{copy.heading}</h1>
@@ -1002,6 +1022,8 @@ export function TargetStagingMyPlanPreview({
         setFollowToday(true);
         if(chosen===date)setRefresh(n=>n+1);
         else setDate(chosen);
+        // This button disappears on today; keep focus on the day control next to the title.
+        if(embedded)requestAnimationFrame(()=>dateButtonRef.current?.focus());
       }}>{copy.currentDay}</button>}
       {!embedded&&<button type="button" disabled={anyPending}
         onClick={refreshPlan}>{copy.refresh}</button>}
@@ -1017,6 +1039,10 @@ export function TargetStagingMyPlanPreview({
       <p role="status" className="stagingMyPlanMutation">{copy.statusChecking}</p>}
     {state.status==="error"&&
       <p role="alert" className="stagingMyPlanWarning">{reasons[state.reason]}</p>}
+    {embedded&&state.status==="error"&&state.reason!=="signed-out"&&
+      !(statusWriteEnabled&&action.kind==="committed"&&action.status==="completed"&&confirmedCommand.current!==null)&&
+      <button type="button" className="stagingMyPlanRetry" data-testid="target-my-plan-retry"
+        disabled={anyPending} onClick={refreshPlan}>{copy.retry}</button>}
     {statusWriteEnabled&&state.status==="error"&&
       state.reason!=="signed-out"&&action.kind==="committed"&&
       action.status==="completed"&&confirmedCommand.current!==null&&

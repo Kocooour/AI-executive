@@ -48,6 +48,7 @@ export type MyPlanCopy={
   filterShared:string;
   currentDay:string;
   refresh:string;
+  retry:string;
   loading:string;
   whenPending:string;
   whenChecking:string;
@@ -147,6 +148,7 @@ const cs:MyPlanCopy={
   filterShared:"Přiřazené sdílené",
   currentDay:"Aktuální den",
   refresh:"Obnovit",
+  retry:"Zkusit znovu",
   loading:"Načítám aktuální přehled…",
   whenPending:"Ověřuji osobní plán a ukládám změnu…",
   whenChecking:"Kontroluji původní potvrzení plánování…",
@@ -246,6 +248,7 @@ const en:MyPlanCopy={
   filterShared:"Assigned shared",
   currentDay:"Current day",
   refresh:"Refresh",
+  retry:"Try again",
   loading:"Loading the latest plan…",
   whenPending:"Checking your personal plan and saving the change…",
   whenChecking:"Checking the earlier planning confirmation…",

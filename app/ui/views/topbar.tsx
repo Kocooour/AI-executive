@@ -20,10 +20,12 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
     workspaceName,
     workspaces,
   } = app;
-  const searchPageInput = useRef<HTMLInputElement>(null);
-  const focusSearchPage = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const focusSearchInput = useRef(false);
   const [mobile, setMobile] = useState(false);
-  const inlineSearch = targetPlan || view === "Home";
+  // On a phone the field stays in the header only where people start a search, and while they search.
+  // The same input stays mounted when typing opens Search, so focus, the keyboard and IME input survive.
+  const inlineSearch = targetPlan || view === "Home" || view === "Search";
   useEffect(() => {
     const media = window.matchMedia("(max-width: 700px)");
     const update = () => setMobile(media.matches);
@@ -32,20 +34,18 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    if (view === "Search" && focusSearchPage.current) {
-      focusSearchPage.current = false;
-      searchPageInput.current?.focus();
+    if (view === "Search" && focusSearchInput.current) {
+      focusSearchInput.current = false;
+      searchInput.current?.focus();
     }
   }, [view]);
   const openSearch = () => {
-    if (mobile) {
-      if (view === "Search") {
-        searchPageInput.current?.focus();
-        return;
-      }
-      focusSearchPage.current = true;
-    }
-    setView("Search");
+    if (view !== "Search") setView("Search");
+  };
+  const openSearchFromIcon = () => {
+    focusSearchInput.current = true;
+    if (view === "Search") searchInput.current?.focus();
+    else setView("Search");
   };
   const submitSearch = () => window.dispatchEvent(new Event(TARGET_MAIN_SEARCH_SUBMIT_EVENT));
   const header=useRef<HTMLElement|null>(null);
@@ -94,17 +94,18 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
           {(!mobile || inlineSearch) && <label className="searchField">
             <span aria-hidden="true">⌕</span>
             <input
+              ref={searchInput}
               value={query}
               onChange={event => {
                 setQuery(event.target.value);
-                if (mobile) openSearch();
+                openSearch();
               }}
-              onFocus={mobile ? undefined : openSearch}
+              onFocus={openSearch}
               onKeyDown={(event) => {
                 if(event.key!=="Enter")return;
                 event.preventDefault();
-                if (mobile) openSearch();
-                else if (targetSearch) submitSearch();
+                openSearch();
+                if (targetSearch) submitSearch();
               }}
               placeholder={tr("search")}
               aria-label={tr("search")}
@@ -112,7 +113,7 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
             <kbd>⌘ K</kbd>
           </label>}
           {mobile && !inlineSearch && <button type="button" className="mobileSearchButton"
-            aria-label={tr("Search")} onClick={openSearch}><span aria-hidden="true">⌕</span></button>}
+            aria-label={tr("Search")} onClick={openSearchFromIcon}><span aria-hidden="true">⌕</span></button>}
           <button
             className="aiButton"
             onClick={() => setAssistantOpen(true)}
@@ -123,13 +124,6 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
             <span className="aiButtonLabel">{tr("askAi")}</span>
           </button>
         </header>
-        {mobile && view === "Search" && <form className="mobileSearchForm" role="search"
-          onSubmit={event => {event.preventDefault(); if (targetSearch) submitSearch();}}>
-          <label className="searchField"><span aria-hidden="true">⌕</span>
-            <input ref={searchPageInput} value={query} onChange={event => setQuery(event.target.value)}
-              placeholder={tr("search")} aria-label={tr("search")} />
-          </label>
-        </form>}
     </>
   );
 }

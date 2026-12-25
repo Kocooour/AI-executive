@@ -57,7 +57,7 @@ for (const width of [390, 1280]) {
     await expect(section.getByText("Synchronizace vypnutá")).toBeVisible();
     expect(indexedCount).toBe(0);
     expect(calls).toEqual(["status", "enable", "sync", "disable"]);
-    await settingsSections(page).filter({ hasText: "Workspace" }).click();
+    await settingsSections(page).filter({ hasText: "Prostor" }).click();
     await page.getByLabel("Aktuální pohled").selectOption("all");
     await settingsSections(page).filter({ hasText: "Pošta" }).click();
     await expect(section).not.toContainText("synced@example.com");
@@ -345,7 +345,7 @@ test("Mail v4 ignores a late sync reply after workspace selection changes", asyn
   await expect(section.getByText("scope-guard@example.com")).toBeVisible();
   await section.getByRole("button", { name: "Synchronizovat nyní" }).click();
   await syncStarted;
-  await settingsSections(page).filter({ hasText: "Workspace" }).click();
+  await settingsSections(page).filter({ hasText: "Prostor" }).click();
   await page.getByLabel("Aktuální pohled").selectOption("all");
   await page.getByLabel("Aktuální pohled").selectOption("personal");
   await settingsSections(page).filter({ hasText: "Pošta" }).click();

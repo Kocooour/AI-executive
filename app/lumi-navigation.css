@@ -616,8 +616,7 @@ html[data-theme="light"] .appShell:has(> .v2ReadScope[data-read-scope="shared"])
   }
 }
 
-.appShell .mobileSearchButton,
-.appShell .mobileSearchForm { display: none; }
+.appShell .mobileSearchButton { display: none; }
 .appShell .sidebarActions button[data-nav-system] {
   display: flex;
   align-items: center;
@@ -634,7 +633,10 @@ html[data-theme="light"] .appShell .sidebarActions button[data-nav-system].activ
   background: var(--navigation-active-background);
 }
 @media (max-width: 700px) {
-  .appShell .appPane .topbar[data-inline-search="false"] {
+  /* The lumi-v1 preview rule in lumi-desktop-v1.css sets two rows with equal specificity and
+     loads later, so the compact header names the design system too. */
+  .appShell .appPane .topbar[data-inline-search="false"],
+  .appShell[data-design-system] .appPane .topbar[data-inline-search="false"] {
     min-height: calc(62px + env(safe-area-inset-top));
     grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
     grid-template-areas: "workspace search assistant";
@@ -646,22 +648,16 @@ html[data-theme="light"] .appShell .sidebarActions button[data-nav-system].activ
     place-items: center;
     width: 44px;
     height: 44px;
-    flex: 0 0 44px;
-    margin-inline-start: auto;
-    font-size: 1.5rem;
-    color: var(--text);
-  }
-  .appShell .mobileSearchForm {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 12px 16px 0;
-  }
-  .appShell .mobileSearchForm .searchField {
-    display: flex;
-    flex: 1;
-    min-width: 0;
+    min-width: 44px;
     min-height: 44px;
-    border-color: var(--control-border);
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1.375rem;
+    line-height: 1;
+    cursor: pointer;
   }
+  .appShell .topbar .mobileSearchButton:hover { background: var(--surface-subtle); }
 }

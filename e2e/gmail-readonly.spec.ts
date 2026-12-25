@@ -58,7 +58,7 @@ for (const width of [390, 1280]) {
 
     // Another workspace cannot reuse the old Gmail account, even for one render.
     await openSettings(page);
-    await settingsSections(page).filter({ hasText: "Workspace" }).click();
+    await settingsSections(page).filter({ hasText: "Prostor" }).click();
     await page.getByLabel("Aktuální pohled").selectOption("all");
     await settingsSections(page).filter({ hasText: "Pošta" }).click();
     await expect(section).toContainText("Nejprve vyber konkrétní prostor");
@@ -196,7 +196,7 @@ for (const width of [390, 1280]) {
     expect(detailRequests).toBe(2);
     if (width === 390) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await openSettings(page);
-    await settingsSections(page).filter({ hasText: "Workspace" }).click();
+    await settingsSections(page).filter({ hasText: "Prostor" }).click();
     await page.getByLabel("Aktuální pohled").selectOption("all");
     await openMailReader(page);
     await expect(page.getByRole("region", { name: "Konverzace Gmail" })).toHaveCount(0);

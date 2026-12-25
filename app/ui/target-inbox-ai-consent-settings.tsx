@@ -80,6 +80,8 @@ export default function InboxAIConsentSettings({language="cs"}:{
       "Without consent only local rules run. Enabling sends OpenAI only the current private task title and names of your private Areas/projects, never notes or shared data. Response-object storage is disabled, but provider safety logs may still exist."
     )}</p>}
     {state.kind==="loading"&&<div className="consentLoadingRow" aria-hidden="true"/>}
+    {state.kind==="loading"&&<p role="status" className="srOnly">{speak(
+      "Ověřuji souhlas…","Checking consent…")}</p>}
     {state.kind==="error"&&<p role="alert">{speak(
       "Aktuální stav souhlasu nelze ověřit. Mohl se změnit; obnovte kontrolu nebo souhlas odvolejte.",
       "Consent status cannot be verified. It may have changed; refresh or withdraw consent.")}</p>}

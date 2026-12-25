@@ -980,7 +980,16 @@ for (const width of [390, 1280]) {
         await expect(page.locator(".topbar .searchField")).toHaveCount(0);
         await expect(searchIcon).toHaveCSS("width","44px");
         await expect(searchIcon).toHaveCSS("height","44px");
+        // One compact header row: the icon sits beside "Zeptat se AI", styled like it, not below it.
+        const header=(await page.locator(".topbar").boundingBox())!;
+        const iconBox=(await searchIcon.boundingBox())!;
+        const chatBox=(await page.locator(".topbar .aiButton").boundingBox())!;
+        expect(Math.abs(iconBox.y-chatBox.y)).toBeLessThanOrEqual(1);
+        expect(header.height).toBeLessThanOrEqual(80);
+        const chatLook=await page.locator(".topbar .aiButton").evaluate(el=>getComputedStyle(el).backgroundColor);
+        await expect(searchIcon).toHaveCSS("background-color",chatLook);
         await searchIcon.click();
+        await expect(page.locator(".topbar .searchField input")).toBeFocused();
       }
       const input = page.locator(".searchField input");
       await input.fill(noteTitle);

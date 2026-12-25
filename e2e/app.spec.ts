@@ -474,11 +474,11 @@ test("a draft that another open tab is still typing is left to that tab", async 
 test("the personal workspace is shown in Czech and saving its shown name does not rename it", async ({ page }) => {
   await page.goto("/?view=Settings");
   await waitUntilSynced(page);
-  await settingsSections(page).filter({ hasText: "Workspace" }).first().click();
-  const name = page.getByLabel("Název workspace");
+  await settingsSections(page).filter({ hasText: "Prostor" }).first().click();
+  const name = page.getByLabel("Název prostoru");
   await expect(name).toHaveValue("Osobní");
   await name.press("Enter");
-  await expect(page.getByText("Workspace uložen.")).toBeVisible();
+  await expect(page.getByText("Prostor uložen.")).toBeVisible();
   await waitUntilSynced(page);
   expect((await serverEntities(page)).find((entity) => entity.id === "workspace:personal")?.title).toBe("Personal");
 });
@@ -486,8 +486,8 @@ test("the personal workspace is shown in Czech and saving its shown name does no
 test("a workspace name being edited survives a language change", async ({ page }) => {
   await page.goto("/?view=Settings");
   await waitUntilSynced(page);
-  await settingsSections(page).filter({ hasText: "Workspace" }).first().click();
-  await page.getByLabel("Název workspace").fill("Moje věci");
+  await settingsSections(page).filter({ hasText: "Prostor" }).first().click();
+  await page.getByLabel("Název prostoru").fill("Moje věci");
   await settingsSections(page).first().click();
   await page.locator("select").filter({ has: page.locator('option[value="en"]') }).selectOption("en");
   await page.locator(".settingsTabs button").filter({ hasText: "Workspace" }).first().click();
@@ -498,7 +498,7 @@ test("a workspace name being edited survives a language change", async ({ page }
 test("Settings shows one section at a time", async ({ page }) => {
   await page.goto("/?view=Settings");
   const tabs = settingsSections(page);
-  await expect(tabs).toHaveText(["Obecné", "Workspace", "Přístup", "Oznámení", "Kalendář", "Pošta", "Data a zálohy", "Kontext"]);
+  await expect(tabs).toHaveText(["Obecné", "Prostor", "Přístup", "Oznámení", "Kalendář", "Pošta", "Data a zálohy", "Kontext"]);
   const visibleHeadings = page.locator(".settingsPanel section:not([hidden]) h2");
   await expect(visibleHeadings).toHaveText(["Obecné", "Instalace aplikace"]);
   await tabs.filter({ hasText: "Oznámení" }).click();

@@ -269,6 +269,30 @@ for(const width of [390,1280]){
     expect(await switcher.boundingBox()).toEqual(before);
   });
 
+  test("#565: a failed My Plan read offers Zkusit znovu at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    const slice=(url:URL)=>url.pathname==="/api/target-staging/my-plan/slice";
+    let failing=true;
+    await page.route(slice,route=>failing
+      ?route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"unavailable"})})
+      :route.continue());
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    await expect(plan.getByRole("alert")).toBeVisible();
+    const retry=plan.getByTestId("target-my-plan-retry");
+    await expect(retry).toHaveText("Zkusit znovu");
+    const box=(await retry.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    failing=false;
+    const reread=page.waitForResponse(response=>slice(new URL(response.url()))&&response.status()===200);
+    await retry.click();
+    await reread;
+    await expect(retry).toHaveCount(0);
+    await expect(plan.getByRole("alert")).toHaveCount(0);
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
+  });
+
   test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
     test.setTimeout(180_000);
     if(!store)throw new Error("The isolated target store was not created");
