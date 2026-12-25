@@ -929,8 +929,10 @@ export function TargetStagingMyPlanPreview({
     copy.dayTodayAndEarlier+": "+new Intl.NumberFormat(copy.locale).format(titleCount);
   if(titleText!==null)lastTitleText.current=titleText;
   // While another scope is verified, an invisible copy keeps the title row and the scope switcher
-  // in place without showing a count that is not yet authorized. Another day or an error has no row.
-  const holdTitle=embedded&&followToday&&state.status!=="error"&&lastTitleText.current!==null;
+  // in place without showing a count that is not yet authorized. Another day, an error or a verified
+  // scope without a count has no row.
+  const holdTitle=embedded&&followToday&&(state.status==="loading"||(state.status==="ready"&&anyPending))&&
+    lastTitleText.current!==null;
   const formattedDay=date?myPlanToolbarDate(date,language):"";
   const dateLabel=copy.toolbarDay+(formattedDay?": "+formattedDay:"");
   const isOtherDay=Boolean(date&&date!==localMyPlanDate());
@@ -955,13 +957,15 @@ export function TargetStagingMyPlanPreview({
       // The revealed field stays open while the user types the day, month and year.
       const chosen=event.target.value;
       if(!validMyPlanDate(chosen))return;
+      // A year typed digit by digit passes 0002, 0020 and 0202; read only a complete year.
+      if(dateEditorOpen&&Number(chosen.slice(0,4))<1900)return;
       if(toolbarChangeBlocked())return;
       resetFeedback();
       // A manual date remains pinned at midnight; choosing today follows today again.
       if(chosen===localMyPlanDate())setFollowToday(true);
       else setFollowToday(false);
+      // Focus stays where it is: on a touch screen the field is still open while the wheel turns.
       if(chosen!==date){invalidate("stale",true);setDate(chosen);}
-      if(embedded&&!dateEditorOpen)dateButtonRef.current?.focus();
     }}/>;
   const dateControl=<span className="targetPlanDateEditor">
     {!dateEditorOpen&&<button type="button" className="targetPlanDateDisplay" ref={dateButtonRef}
@@ -1040,9 +1044,16 @@ export function TargetStagingMyPlanPreview({
     {state.status==="error"&&
       <p role="alert" className="stagingMyPlanWarning">{reasons[state.reason]}</p>}
     {embedded&&state.status==="error"&&state.reason!=="signed-out"&&
+      // The committed and uncertain write states below already offer their own reload or check.
       !(statusWriteEnabled&&action.kind==="committed"&&action.status==="completed"&&confirmedCommand.current!==null)&&
+      !(whenWriteEnabled&&whenAction.kind==="committed"&&whenAction.undoable&&confirmedWhen.current!==null)&&
+      !(whenWriteEnabled&&whenAction.kind==="uncertain")&&!(statusWriteEnabled&&action.kind==="uncertain")&&
       <button type="button" className="stagingMyPlanRetry" data-testid="target-my-plan-retry"
-        disabled={anyPending} onClick={refreshPlan}>{copy.retry}</button>}
+        disabled={anyPending} onClick={()=>{
+          refreshPlan();
+          // The button leaves with the error; keep keyboard focus on the plan's day control.
+          requestAnimationFrame(()=>{if(document.activeElement===document.body)dateButtonRef.current?.focus();});
+        }}>{copy.retry}</button>}
     {statusWriteEnabled&&state.status==="error"&&
       state.reason!=="signed-out"&&action.kind==="committed"&&
       action.status==="completed"&&confirmedCommand.current!==null&&

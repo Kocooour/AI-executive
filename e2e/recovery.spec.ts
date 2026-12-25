@@ -244,7 +244,7 @@ test("a held workspace is not offered for deletion and its records are not shown
   await waitUntilSynced(page);
   const notice = page.locator(".heldBack");
   await expect(notice.locator(".heldBackItem")).toHaveCount(1);
-  await expect(notice).toContainText("Zkraťte název workspace v Nastavení → Workspace.");
+  await expect(notice).toContainText("Zkraťte název prostoru v Nastavení → Prostor.");
   await expect(notice.getByRole("button", { name: "Smazat" })).toHaveCount(0);
   // Put back so that the following scenarios start with a valid workspace.
   await page.evaluate(() => new Promise<void>((resolve) => {

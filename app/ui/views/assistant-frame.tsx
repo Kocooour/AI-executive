@@ -15,7 +15,7 @@ export function AssistantFrame({app, children, testId}: {
     document.querySelector<HTMLButtonElement>(".topbar .aiButton")?.focus({preventScroll: true});
   };
   // On a phone the panel is a modal bottom sheet. On a wider screen it is a side panel beside a
-  // page that stays usable, so it keeps the region role, no Tab trap and focus in the chat input.
+  // page that stays usable, so it keeps the region role and has no Tab trap.
   const [sheet, setSheet] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 700px)").matches);
   useEffect(() => {
@@ -26,9 +26,13 @@ export function AssistantFrame({app, children, testId}: {
     return () => media.removeEventListener("change", update);
   }, []);
   useEffect(() => {
-    if (sheet && !closeButton.current?.closest(".assistantPanel")?.contains(document.activeElement)) {
-      closeButton.current?.focus({preventScroll: true});
-    }
+    const panel = closeButton.current?.closest<HTMLElement>(".assistantPanel");
+    if (!panel || panel.contains(document.activeElement)) return;
+    // The phone sheet starts on its close button; the side panel starts in the chat input,
+    // or on the close button while the input is not usable yet, so Esc works at once.
+    const input = sheet ? null :
+      panel.querySelector<HTMLElement>("textarea:not([disabled]), input:not([disabled]):not([type=hidden])");
+    (input ?? closeButton.current)?.focus({preventScroll: true});
   }, [sheet]);
   return <div className="assistantPanel" data-testid={testId} role={sheet ? "dialog" : "region"}
     aria-modal={sheet ? true : undefined} aria-label={app.tr("assistant")}

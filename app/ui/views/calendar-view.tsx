@@ -169,7 +169,8 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
       <p role="alert">{tr("calendarStale")}</p>
       <button type="button" onClick={refreshCalendar}>{tr("retry")}</button>
     </div> : sourceState ? <div className="calendarSourceNotice">
-      <p role="status" data-calendar-v1-status={previewCalendar&&!remoteDay?sourceState:undefined}>
+      <p role="status" className={`calendarFreshness ${sourceState}`}
+        data-calendar-v1-status={previewCalendar&&!remoteDay?sourceState:undefined}>
         {tr(sourceState === "disconnected" ? "calendarDisconnected" : "calendarStale")}
         <span className="srOnly"> {tr("freeWindowsAreHidden")}</span>
       </p>
@@ -178,6 +179,9 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
       </button>
     </div> : !remoteDay && <p role="status" className="calendarFreshness fresh"
       data-calendar-v1-status={previewCalendar?v1Status:undefined}>{shownFreeHours.toFixed(1)} {tr("freeHours")}</p>}
+    {/* The legacy day view keeps saying that capacity of another day is not verified. */}
+    {!previewCalendar && remoteDay && !sourceState && !failed &&
+      <p role="status" className="calendarFreshness stale">{tr("capacityUnknown")}</p>}
     {!previewCalendar && !sourceState && <p className="attentionMeta">{tr("sourceConnectedReadOnly")} · {calendarTimezone}</p>}
     {!previewCalendar && calendarSources.map(source => <p className="attentionMeta" key={source.id}>
       {source.label} · {source.lastSuccessAt ? `${tr("lastSync")} ${new Date(source.lastSuccessAt).toLocaleString(language === "cs" ? "cs-CZ" : "en-GB")}` : tr("capacityUnknown")}
@@ -223,10 +227,12 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     ) : (
       <>
         <section className="calendarOverview" aria-labelledby="calendar-today-title"><h3 id="calendar-today-title">{tr("calendarTodayOverview")}</h3>
-          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly} empty={emptyToday} />
+          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly}
+            empty={emptyToday ?? (sourceState ? <p className="attentionEmpty">{tr("capacityUnknown")}</p> : null)} />
           {calendarFresh && shownFreeWindows.length > 0 && <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) => `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
           {!eventsOnly && dayPlanStatus && <p role="status">{dayPlanStatus}</p>}</section>
-        <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearbyCalendarEventsAll.length === 0 ? sourceState ? null : <p className="attentionEmpty">{tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearbyCalendarEventsAll.map((event) => eventCard(event, true))}</div>}</section>
+        {/* Without a fresh source an empty week says nothing, so the heading goes too. */}
+        {!(sourceState && nearbyCalendarEventsAll.length === 0) && <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearbyCalendarEventsAll.length === 0 ? <p className="attentionEmpty">{tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearbyCalendarEventsAll.map((event) => eventCard(event, true))}</div>}</section>}
       </>
     )}
     <button type="button" className="textAction" onClick={() => setView("Today", eventsOnly ? { previewMyPlan: true } : undefined)}>{tr("openTodaySWork")} →</button>

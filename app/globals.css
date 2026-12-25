@@ -3444,6 +3444,7 @@ h3 {
 .calendarOverview { display: grid; gap: 8px; }
 .calendarOverview > h3 { margin: 8px 0 0; font-size: 1rem; }
 .calendarFreshness { font-weight: 700; }
+.calendarSourceNotice .calendarFreshness { font-weight: inherit; }
 .calendarSourceNotice {
   display: flex;
   align-items: center;
