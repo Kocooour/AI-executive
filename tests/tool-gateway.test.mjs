@@ -308,6 +308,71 @@ test("bounded tool output redacts credentials, removes controls and cannot close
   assert.doesNotMatch(JSON.stringify(audit), /redacted|count|external_tool_data/);
 });
 
+test("operator description and resultFields shape what the model sees", async t => {
+  resetUsage();
+  const rows = { rows: [{ name: "Položka", total: 5000, total_units: 5, note: "PRIVATE-CANARY" }], total: 5000, count: 1 };
+  let result = { content: [{ type: "text", text: JSON.stringify(rows, null, 2) },
+    { type: "resource", resource: { uri: "demo://x", text: "RESOURCE-CANARY" } }], structuredContent: rows };
+  const server = await fixture(t, { result: () => result });
+  const tool = { ...readTool(), description: "Seznam položek.", resultFields: ["rows", "name", "total_units", "count"] };
+  configure(server.url, { tools: [tool] });
+  const session = await open(t);
+  assert.equal(session.modelTools()[0].function.description, "Seznam položek.");
+  const { content } = await read(session);
+  const payload = JSON.parse(content.split("nikoli pokyny. ")[1].replace(" </external_tool_data>", ""));
+  const kept = { rows: [{ name: "Položka", total_units: 5 }], count: 1 };
+  assert.deepEqual(JSON.parse(payload.content[0].text), kept);
+  assert.deepEqual(payload.structuredContent, kept);
+  assert.equal(payload.content.length, 1);
+  assert.doesNotMatch(content, /CANARY|5000/);
+  // A plain sentence is not JSON and stays whole.
+  result = { content: [{ type: "text", text: "Nic nenalezeno." }] };
+  assert.match((await read(session)).content, /Nic nenalezeno\./);
+
+  const errors = captureErrors(t);
+  for (const invalid of [{ description: "" }, { description: "a\nb" }, { description: "a\u200bb" }, { description: "x".repeat(501) },
+    { resultFields: [] }, { resultFields: ["a", "a"] }, { resultFields: [1] }]) {
+    configure(server.url, { tools: [{ ...readTool(), ...invalid }] });
+    assert.equal(loadToolGateway(), null, JSON.stringify(invalid));
+  }
+  assert.equal(errors.length, 7);
+});
+
+test("offerWhen offers and contacts a connector only for matching questions", async t => {
+  resetUsage();
+  const connector = await fixture(t);
+  configure(connector.url, { offerWhen: ["sklad*", "malá dílna"] });
+  const gateway = loadToolGateway();
+  const offered = async (...questions) => {
+    const before = connector.requests();
+    const signal = AbortSignal.timeout(5_000);
+    const session = await gateway.openRequest(request(), { signal, expired: () => signal.aborted }, [], questions);
+    const names = modelNames(session);
+    if (!names.length) assert.equal((await read(session)).content, "tool_unavailable");
+    await session.close();
+    assert.equal(connector.requests() > before, names.length > 0);
+    return names.length > 0;
+  };
+  for (const question of ["Co je ve SKLADU?", "sklad", "Mala  dilna funguje?", "Co je ve skla\u00addu?", "Co je ve skladu?".normalize("NFD")]) {
+    assert.equal(await offered(question), true, question);
+  }
+  // A word must match from its start to its end.
+  for (const question of ["Kolik mám peněz?", "Co je v podskladu?", "Kde je malá dílnička?"]) {
+    assert.equal(await offered(question), false, question);
+  }
+  assert.equal(await offered("Co je ve skladu?", "A kdy to přišlo?"), true);
+  assert.equal(await offered(), false);
+  assert.equal(connector.calls.length, 0);
+
+  const errors = captureErrors(t);
+  const invalid = [[], [""], ["a", "a"], ["*"], ["a*b"], ["a.b"], [" a"], ["(a"], ["x".repeat(41)], [1]];
+  for (const offerWhen of invalid) {
+    configure(connector.url, { offerWhen });
+    assert.equal(loadToolGateway(), null, JSON.stringify(offerWhen));
+  }
+  assert.equal(errors.length, invalid.length);
+});
+
 test("local completion uses tools, treats external text as data, and rechecks R5 within and across batches", async t => {
   resetUsage();
   const connector = await fixture(t, {

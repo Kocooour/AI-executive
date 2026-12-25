@@ -19,6 +19,8 @@ interface ReadToolConfig {
   permission: "read";
   argumentsSchema: AnySchemaObject;
   maxResultBytes: number;
+  description?: string;
+  resultFields?: string[];
 }
 
 interface ConnectorConfig {
@@ -28,11 +30,14 @@ interface ConnectorConfig {
   oauthRefresh?: { tokenUrl: string; clientId: string };
   enabled: boolean;
   dailyLimit: number;
+  offerWhen?: string[];
   tools: ReadToolConfig[];
 }
 
 export interface RegisteredTool {
   name: string;
+  /** Operator-written text for the model. Never taken from the MCP server. */
+  description?: string;
   modelName: string;
   argumentsSchema: AnySchemaObject;
   validate: ValidateFunction;
@@ -42,6 +47,8 @@ export interface ReadTool extends RegisteredTool {
   mcpName: string;
   connectorId: string;
   maxResultBytes: number;
+  /** Object keys kept in JSON results at every level. Without it results stay whole. */
+  resultFields?: ReadonlySet<string>;
 }
 
 export interface Connector {
@@ -51,6 +58,8 @@ export interface Connector {
   token: string;
   oauthRefresh?: { tokenUrl: URL; clientId: string };
   dailyLimit: number;
+  /** Offered only when a question matches. Without it the connector is always offered. */
+  offerWhen?: RegExp;
   tools: ReadTool[];
 }
 
@@ -79,6 +88,10 @@ const validateConfig = ajv.compile({
           },
           enabled: { type: "boolean" },
           dailyLimit: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+          offerWhen: {
+            type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
+            items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
+          },
           tools: {
             type: "array", maxItems: 64,
             items: {
@@ -89,6 +102,11 @@ const validateConfig = ajv.compile({
                 permission: { const: "read" },
                 argumentsSchema: { type: "object" },
                 maxResultBytes: { type: "integer", minimum: 1, maximum: 65_536 },
+                description: { type: "string", pattern: "^[^\\p{Cc}\\p{Cf}]{1,500}$" },
+                resultFields: {
+                  type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
+                  items: { type: "string", minLength: 1, maxLength: 64 },
+                },
               },
             },
           },
@@ -128,6 +146,22 @@ function loopbackUrl(input: string): URL {
   if (url.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(url.hostname) ||
       url.username || url.password || url.port === "0") invalidConfiguration();
   return url;
+}
+
+/** Case and diacritics do not decide, people often leave them out. */
+function plainText(text: string): string {
+  return text.normalize("NFD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase();
+}
+
+/** Whole words, or words starting with the term when it ends with "*". */
+function wordPattern(terms: readonly string[]): RegExp {
+  const patterns = terms.map(term => plainText(term).replaceAll(" ", "\\s+").replace("*", "[\\p{L}\\p{N}]*"));
+  return new RegExp(`(?<![\\p{L}\\p{N}])(?:${patterns.join("|")})(?![\\p{L}\\p{N}])`, "u");
+}
+
+export function offersConnector(connector: Connector, questions: readonly string[]): boolean {
+  const { offerWhen } = connector;
+  return !offerWhen || questions.some(question => offerWhen.test(plainText(question)));
 }
 
 export function registerTool(name: string, argumentsSchema: AnySchemaObject): RegisteredTool {
@@ -170,13 +204,18 @@ export function loadConnectorConfig(file: string): Connector[] {
         mcpName: tool.name.slice(id.length + 1),
         connectorId: id,
         maxResultBytes: tool.maxResultBytes,
+        description: tool.description,
+        resultFields: tool.resultFields && new Set(tool.resultFields),
       };
     });
     if (!connector.enabled) continue;
     const token = readBoundedFile(connector.tokenFile, 4096).trim();
     if (!CONNECTOR_TOKEN.test(token) || tokens.has(token)) invalidConfiguration();
     tokens.add(token);
-    enabled.push({ id, url, token, oauthRefresh, dailyLimit, tools });
+    enabled.push({
+      id, url, token, oauthRefresh, dailyLimit, tools,
+      offerWhen: connector.offerWhen && wordPattern(connector.offerWhen),
+    });
   }
   return enabled;
 }
