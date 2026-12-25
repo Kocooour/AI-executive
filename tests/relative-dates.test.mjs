@@ -226,3 +226,21 @@ test("a follow-up question keeps, replaces or moves the period it refers to",()=
   assert.match(prompt,/Starší zprávy slouží jen k pochopení.*Pokud poslední dotaz navazuje.*„listopadu“ = od 2026-11-01/);
   assert.doesNotMatch(targetAssistantSystemPrompt("A o dopravě?","{}",now,true),/Starší zprávy|Období z dotazu/);
 });
+
+test("a question over 500 characters neither gives nor takes a period, and six long ones stay fast", async () => {
+  const { conversationPeriods, periodsHint } = await import("../lib/relative-dates.ts");
+  const now = new Date("2026-12-24T12:00:00Z");
+  const asked = "Kolik jsem utratil v listopadu?", long = asked + " " + "x".repeat(500);
+  const hint = (earlier, question) => conversationPeriods(earlier.map((text) => ({ question: text, at: now })), question, now);
+  assert.equal(hint([asked], "A za dopravu?").inherited, true);
+  assert.deepEqual(hint([long], "A za dopravu?"), { hint: "", inherited: false });
+  assert.deepEqual(hint([asked, long], "A za dopravu?"), { hint: "", inherited: false });
+  assert.deepEqual(hint([asked], long), { hint: periodsHint(long, now), inherited: false });
+  assert.equal(hint([], long).hint, periodsHint(long, now), "the first question is not limited");
+  for (const part of ["od 1. do ", "listopadu ", "1. 1. ", "za ", "a "]) {
+    const full = part.repeat(2000).slice(0, 2000), started = performance.now();
+    hint(Array(5).fill(full), full);
+    const many = performance.now() - started;
+    assert.ok(many < 500, `${part}: ${many} ms`);
+  }
+});

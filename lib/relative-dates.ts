@@ -368,6 +368,9 @@ const TIME = new RegExp("\\d|(?<!\\p{L})(?:" +
   "narozenin\\p{L}*|zivot\\p{L}*|dovolen\\p{L}+" +
   ")(?!\\p{L})", "iu");
 
+/** Longer questions are not matched against the others, to bound the work on six of them. */
+const MAX_FOLLOW_UP = 500;
+
 /** periodsHint for the last question of a conversation: its own period, else the one it follows up on.
  * In doubt there is no hint, as for a single question. */
 export function conversationPeriods(
@@ -375,7 +378,14 @@ export function conversationPeriods(
 ): { hint: string; inherited: boolean } {
   // `known` is what a follow-up may refer to; `vague` says that a time was mentioned, but we lost track of it.
   let known: ResolvedPeriod[] = [], periods: ResolvedPeriod[] = [], past = false, vague = false, inherited = false;
-  for (const { question: asked, at } of [...earlier, { question, at: now }]) {
+  for (const [index, { question: asked, at }] of [...earlier, { question, at: now }].entries()) {
+    if (earlier.length && asked.length > MAX_FOLLOW_UP) { // too long to be a follow-up, or to refer to one
+      periods = index === earlier.length ? resolvePeriods(asked, at, timeZone) : [];
+      known = [];
+      vague = true;
+      past = inherited = false;
+      continue;
+    }
     const text = asked.trim().replace(/\s+/g, " "), plain = fold(text);
     const without = (items: readonly ResolvedPeriod[]) => items.reduce((left, { phrase }) => left.replace(phrase, "#"), text);
     const hasTime = TIME.test(plain), follows = /^a /iu.test(text) && !NOT_PAST.test(plain);
