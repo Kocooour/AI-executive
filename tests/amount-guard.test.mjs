@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-const {derivedAmounts,inventsAmount,namesPeriod,statesAmount}=await import("../lib/amount-guard.ts");
+const {asksNewAmount,derivedAmounts,inventsAmount,statesAmount}=await import("../lib/amount-guard.ts");
 
 test("an amount is made up when neither the data nor the question has it",()=>{
   const sources=[{role:"system",content:'Dnes je 2026-12-24. {"title":"Zaplatit 1200 Kč"}'},{role:"user",content:"Mám dost na 300 Kč?"}];
@@ -61,10 +61,12 @@ test("an answer may add up and compare the known amounts it lists",()=>{
     assert.equal(inventsAmount(text,sources),expected,text);
 });
 
-test("a question naming another time asks for a new amount",()=>{
+test("a question about another period or category asks for a new amount",()=>{
   for(const [question,expected] of [["A včera?",true],["A předevčírem?",true],["A v listopadu?",true],["A minulý měsíc?",true],["A co ve středu?",true],["A 5. října?",true],["A loni?",true],
-    ["Kolik stál ten druhý?",false],["A za 2 osoby?",false],
-    ["A dohromady?",false],["Kolik to bylo?",false]])assert.equal(namesPeriod(question),expected,question);
+    ["Kolik stál ten druhý?",false],["Kolik stála ta lednička?",false],["Kolik stálo to zařízení?",false],
+    ["Kolik stál 2. nákup?",false],["Kolik je to dohromady za dnes a včera?",false],["O kolik víc než dnes?",false],
+    ["A den předtím?",true],["A za poslední 3 dny?",true],["A na Vánoce?",true],["A v létě?",true],["A za jídlo?",true],["A minulou středu?",true],
+    ["A dohromady?",false],["Kolik to bylo?",false]])assert.equal(asksNewAmount(question),expected,question);
 });
 
 test("long hostile text stays fast",()=>{

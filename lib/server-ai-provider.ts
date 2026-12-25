@@ -3,7 +3,7 @@ import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions
 import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
-import { derivedAmounts, inventsAmount, namesPeriod, statesAmount } from "./amount-guard";
+import { asksNewAmount, derivedAmounts, inventsAmount, statesAmount } from "./amount-guard";
 
 export interface ServerAIResult {
   message: string;
@@ -481,7 +481,7 @@ async function runLocalToolLoop(
         // "Kolik je 15 % z 2000 Kč?" may be arithmetic: the model is asked again, but its answer stands.
         const invented = gateway !== undefined && !toolCalls.length && !statesAmount(question) &&
           // "A včera?" asks for a new amount, so one from an earlier answer is no source for it.
-          (namesPeriod(question) ? inventsAmount(message, current) : inventsAmount(message, initialMessages, derivedAmounts(initialMessages)));
+          (asksNewAmount(question) ? inventsAmount(message, current) : inventsAmount(message, initialMessages, derivedAmounts(initialMessages)));
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
         if (round === 0 && firstAnswer === null && tools.length &&

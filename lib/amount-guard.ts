@@ -57,11 +57,17 @@ export function derivedAmounts(messages: readonly Message[]): number[] {
 
 export const statesAmount = (question: string): boolean => STATES_AMOUNT.test(question);
 
-// Without diacritics. Ordinals and "potom" are left out: "Kolik stál ten druhý?" may ask about an earlier answer.
-const PERIOD = new RegExp("\\d\\.\\s?(?:\\d|\\p{L})|(?<!\\d)20\\d{2}(?!\\d)|(?<!\\p{L})(?:" +
-  "led(?:en|n)|unor|brez(?:en|n)|dub(?:en|n)|kvet(?:en|n)|cerv(?:en|n)|srp(?:en|n)|zari|rij(?:en|n)|listopad|prosin|" +
-  "dnes|vcer|predevc|minul|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|(?:rok|roce)(?!\\p{L})|" +
-  "pondel|uter[yek]|stred[auy](?!\\p{L})|ctvrt[ek]|pat(?:ek|k)|sobot|nedel)", "iu");
+// Both without diacritics.
+const PERIOD = new RegExp("\\d\\.\\s?\\d|(?<!\\d)20\\d{2}(?!\\d)|(?<!\\p{L})(?:(?:" +
+  "(?:led|brez|dub|kvet|cerv|srp|rij)(?:en|na|nu|nem)|unor(?:a|u|em)?|cerven(?:ec|ce|ci|cem)|zari|listopad(?:u|em)?|prosin(?:ec|ce|ci|cem)|" +
+  "rok(?:u|em)?|roce|den|dny|dni|stred[auy]|leto|lete|zim[aeu]|rano|vecer)(?!\\p{L})|" +
+  "dnes|vcera|predevc|predtim|minul|posledn|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|ctvrtlet|kvartal|vanoc|velikon|prazdnin|" +
+  "pondel|uter[yek]|ctvrt[ek]|pat(?:ek|k)|sobot|nedel)", "iu");
+const ABOUT_EARLIER = /(?<!\p{L})(?:dohromady|celkem|soucet|souctu|rozdil|vic|min|mene|prvni|druh[yae]|treti|obe|oba|opravdu|rikal|psal)/iu;
 
-/** "A včera?" asks for a new amount, so one from an earlier answer is no source for it. */
-export const namesPeriod = (question: string): boolean => PERIOD.test(question.normalize("NFD").replace(/\p{M}/gu, ""));
+/** "A včera?" and "A za jídlo?" ask for a new amount, so one from an earlier answer is no source for it.
+ * "A dohromady?" and "Kolik stál ten druhý?" do ask about earlier answers. */
+export function asksNewAmount(question: string): boolean {
+  const plain = question.normalize("NFD").replace(/\p{M}/gu, "");
+  return !ABOUT_EARLIER.test(plain.replace(/minul|minuty/giu, "")) && (/^\s*a\s/iu.test(plain) || PERIOD.test(plain));
+}
