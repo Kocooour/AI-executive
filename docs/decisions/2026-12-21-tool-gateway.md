@@ -105,9 +105,12 @@ v datech Lumi, zjišťuje nástrojem. Období a data z posledního dotazu
 lokální model české názvy měsíců plete. Datum bez roku se přepočítá jen ve větě
 v minulém čase, na poslední výskyt. Při nejasném období se nepřepočítá nic. Když model
 v prvním kole o nástroji jen píše a nezavolá ho, dostane jednou výzvu, aby ho použil.
-Když druhý pokus selže, platí první odpověď.
+Když druhý pokus selže, platí první odpověď, pokud netvrdí nenačtený údaj.
 Stejnou výzvu dostane, když bez dat z nástroje uvede peněžní částku, která není v datech
-ani v dotazu. Trvá-li na ní, Lumi místo ní řekne, že údaj nejde ověřit. Přesná pravidla
+ani v dotazu, když odpověď končí dvojtečkou, tedy výčet jen ohlásí, nebo když poslední
+otázka odpovídá `offerWhen` dostupného konektoru a odpověď není odmítnutí. V navazujícím
+rozhovoru totiž model napodobuje svou dřívější odpověď a údaj si vymyslí. Trvá-li na částce,
+nebo na samotném ohlášení, Lumi místo ní řekne, že údaj nejde ověřit. Přesná pravidla
 a výjimky popisuje ARCHITECTURE.md.
 Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
 výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a

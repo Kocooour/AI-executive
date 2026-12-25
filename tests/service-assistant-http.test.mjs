@@ -201,7 +201,7 @@ test("service route offers the gateway's read tools for the owner and returns pl
   const connectorUrl=`http://127.0.0.1:${connector.address().port}/mcp`;
   const tokenFile=path.join(root,"connector-token"),configFile=path.join(root,"connectors.json");
   writeFileSync(tokenFile,"synthetic-connector-token");
-  writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:5,
+  writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:9,
     offerWhen:["mesic"],tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
       argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
   process.env.AI_EXECUTIVE_CONNECTORS_FILE=configFile;process.env.AI_EXECUTIVE_TOOL_GATEWAY="1";
@@ -232,13 +232,33 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.deepEqual(bodies[1].messages.slice(1),[
       {role:"user",content:"Kolik to bylo minulý měsíc?"},
       {role:"assistant",content:null,tool_calls:[{id:"earlier-0-0",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]},
-      {role:"tool",tool_call_id:"earlier-0-0",content:"(starší výsledek už není k dispozici)"},
+      {role:"tool",tool_call_id:"earlier-0-0",content:"(starší výsledek už není k dispozici, pro další dotaz zavolej nástroj znovu)"},
       {role:"assistant",content:result.message},{role:"user",content:"A předtím?"}]);
     // offerWhen: the previous question kept the tool on offer, an older one does not.
     assert.equal(bodies[1].tools.length,1);
     bodies=[{}];
     assert.equal((await request({message:"A co mám dnes?",conversation:"c1"},NEXT_DIRECT)).status,200);
     assert.equal(bodies[1].tools,undefined);
+    // A question that names the connector's topic is not answered from an earlier answer: the model is asked
+    // once to use the tool. A question about something else and a refusal stay as they are.
+    const passthrough=globalThis.fetch;
+    const ask=async(message,...answers)=>{
+      let sent=0;const errors=console.error;console.error=()=>{};
+      globalThis.fetch=async(target,init)=>{
+        if(String(target)===connectorUrl)return passthrough(target,init);
+        const content=answers[sent++];
+        if(content===undefined)return new Response(null,{status:500});
+        return Response.json({choices:[content===null
+          ?{finish_reason:"tool_calls",message:{role:"assistant",content,tool_calls:[{id:"n1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}
+          :{finish_reason:"stop",message:{role:"assistant",content}}]});
+      };
+      try{return [(await (await request({message,conversation:"c1"},NEXT_DIRECT)).json()).message,sent];}
+      finally{globalThis.fetch=passthrough;console.error=errors;}
+    };
+    assert.deepEqual(await ask("A který měsíc byl nejlepší?","Leden.",null,"Březen."),["Březen.",3]);
+    assert.deepEqual(await ask("A který měsíc?","Leden."),["Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.",2]);
+    assert.deepEqual(await ask("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",1]);
+    assert.deepEqual(await ask("Díky.","Rádo se stalo."),["Rádo se stalo.",1]);
     // The token still decides first, and a change during the tool loop withholds the reply.
     bodies=[];
     assert.equal((await request(undefined,{},null)).status,401);

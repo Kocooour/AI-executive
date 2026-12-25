@@ -17,6 +17,8 @@ export const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
 type McpConnection = ReturnType<typeof createMcpConnection>;
 type CallResult = { content: string; proposal?: ToolProposal };
 export interface ToolGatewayRequest {
+  /** The last question names the topic of an available connector with offerWhen. */
+  readonly onTopic: boolean;
   modelTools(): ReturnType<typeof toolDescription>[];
   call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult>;
   close(): Promise<void>;
@@ -158,7 +160,9 @@ export function loadToolGateway() {
       let closed = false;
       const active = () => !closed && toolGatewayEnabled() && withinBudget();
 
+      const lastQuestion = questions.slice(-1);
       return {
+        onTopic: Array.from(reads.values()).some(({ connector }) => connector.offerWhen && offersConnector(connector, lastQuestion)),
         modelTools() {
           if (!active() || attempts >= MAX_TOOL_CALLS) return [];
           const allowed = Array.from(reads.values(), read => read.tool);

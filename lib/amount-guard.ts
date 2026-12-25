@@ -8,7 +8,7 @@ const AMOUNT = new RegExp(`(${NUMBER}(?:[-–]\\s?${NUMBER})?-?\\s?(?:tis(?:\\.|
   `(?<!\\p{L})(?:Kč|CZK|EUR|€)\\s?(${NUMBER})|(\\d[\\d\\s.]{0,20}),[-–](?!\\d)`, "giu");
 const STATES_AMOUNT = new RegExp(`\\d\\s?(?:%|,-|tis|${CURRENCY})`, "iu");
 // "Nemohu přesunout 1 000 Kč" repeats the request, it states nothing.
-const REFUSAL = /^\s*(?:Nemohu|Nemůžu|Neumím)\s+(?!(?:\p{L}+\s+){0,3}(?:zjistit|ověřit|najít|určit|říct|říci)(?!\p{L}))[^.!?,]{0,300}/iu;
+export const REFUSAL = /^\s*(?:Nemohu|Nemůžu|Neumím)\s+(?!(?:\p{L}+\s+){0,3}(?:zjistit|ověřit|najít|určit|říct|říci)(?!\p{L}))[^.!?,]{0,300}/iu;
 
 /** Whole numbers in a text without its dates: "1 130,50" and "1.130" both as 1130, "2 tisíce" as 2000. */
 function wholeNumbers(text: string): number[] {
