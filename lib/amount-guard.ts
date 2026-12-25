@@ -1,4 +1,4 @@
-/** Recognises an amount of money that the local model made up instead of using a tool. */
+/** Recognises an amount of money that the local model made up instead of using a tool, and writes spending without a minus. */
 type Message = { role: string; content: string | null };
 
 const CURRENCY = "(?:Kč|Kc|CZK|EUR|€|korun(?:a|y|u|ách|ami)?|eur(?:a|o)?)(?!\\p{L})";
@@ -74,4 +74,44 @@ const POINTS_BACK = /(?<!\p{L})(?:t[aeouy]|ten|toho|tomu|tom|tech|tohle|tenhle|t
 export function asksNewAmount(question: string): boolean {
   const plain = question.normalize("NFD").replace(/\p{M}/gu, "");
   return !COMPARES.test(plain) && (PERIOD.test(plain) || ITEM.test(plain) || !POINTS_BACK.test(plain));
+}
+
+const NEGATIVE = `[-−–](?=${NUMBER}\\s?${CURRENCY})`;
+const SPENT = "(?<!\\p{L})(?:(?:utratil|zaplatil|vydal)(?:[aiy]|s)?|utraceno|zaplaceno)(?!\\p{L})";
+// Where the minus may mean a comparison, a balance or a refund.
+const COMPARED = /(?<!\p{L})(?:(?:méně|míň|více?|než)(?!\p{L})|(?:o?proti|srovn|porovn|meziměs|meziroč|rozdíl|změn|odchyl|kles|pokles|úspor|ušetř|plán)\p{L}*)/iu;
+const OTHER = "(?:(?:zbýv|zbyl|zůst|stav(?!e?b)|rozpoč|vrat|vrác|vrát|storn|slev|dobrop|refund|cashback|přepla|přečerp|zbyt|příj|bilanc|sald|dluh|úč[te]|kont)\\p{L}*|(?:a|i|ale|o|je|jsou|byl[oay]?|má|máš|máte|mám)(?!\\p{L}))";
+// Between the verb and its amount only a period, "celkem" and "za stavební materiál".
+const PERIOD_WORDS = "(?:v|ve|za|od|do)\\s(?:(?:tento|tomto|tenhle|minulý|minulém|celý|celém)\\s)?(?:\\p{L}{3,12}|\\d{4})(?:\\s(?:a\\s\\p{L}{3,12}|\\d{4}))?";
+const GAP = `(?:\\s(?:jsi|jste|jsem|si|celkem|dohromady|už|zatím|asi|zhruba|přibližně|letos|dnes|včera|(?!${PERIOD_WORDS}\\s${OTHER})${PERIOD_WORDS}|za(?:\\s(?!${OTHER})\\p{L}+){1,3})){0,4}`;
+const SPENT_AMOUNT = new RegExp(`(${SPENT}${GAP}\\s[*_]{0,3})${NEGATIVE}`, "giu");
+const HAS_OTHER = new RegExp(`(?<!\\p{L})${OTHER.replace("a|i|ale|o|je|", "")}`, "iu");
+const LIST_HEADING = new RegExp(`${SPENT}(?:\\snejvíce?)?${GAP}(?:\\s[*_]{0,3}[-−–]?${NUMBER}\\s?${CURRENCY}[*_]{0,3}${GAP})?(?:\\s(?:za|takto|následovně|v těchto kategoriích))?:[*_]{0,3}$`, "iu");
+const LIST_ITEM = /^\s*(?:[-*•]|\d{1,2}[.)])\s/u;
+const LIST_TOTAL = /^\s*(?:[-*•]\s+)?[*_]{0,3}(?:celkem|dohromady)(?!\p{L})/iu;
+const LIST_AMOUNT = new RegExp(`^(\\s*(?:\\d{1,2}[.)]\\s)?[^\\d]{0,100}\\s[*_]{0,3})${NEGATIVE}(${NUMBER}\\s?${CURRENCY}[*_.\\s]*)$`, "iu");
+
+/** "Utratil jsi -500 Kč" as "Utratil jsi 500 Kč": the data give an expense as a negative amount and the model copies
+ * it. Only the amount right after such a verb, and a list under "Utratil jsi za:" with nothing but negative amounts.
+ * Anywhere else the minus may be a balance, a difference or a refund: a needless minus is better than a lost one. */
+export function spendingWithoutMinus(text: string): string {
+  if (COMPARED.test(text)) return text;
+  const lines = text.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const heading = LIST_HEADING.test(lines[i].trimEnd());
+    lines[i] = lines[i].replace(SPENT_AMOUNT, "$1");
+    if (!heading) continue;
+    const skipBlank = (at: number) => { while (at < lines.length && !lines[at].trim()) at++; return at; };
+    const start = skipBlank(i + 1);
+    let end = start;
+    while (end < lines.length && LIST_ITEM.test(lines[end])) end++;
+    const total = skipBlank(end);
+    const list = lines.slice(start, end);
+    if (total < lines.length && LIST_TOTAL.test(lines[total])) list.push(lines[total]);
+    if (list.every((line) => LIST_AMOUNT.test(line) && !HAS_OTHER.test(line))) {
+      list.forEach((line, at) => { lines[at < end - start ? start + at : total] = line.replace(LIST_AMOUNT, "$1$2"); });
+    }
+    i = Math.max(i, end - 1);
+  }
+  return lines.join("\n");
 }

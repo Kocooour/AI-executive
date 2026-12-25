@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-const {asksNewAmount,derivedAmounts,inventsAmount,statesAmount}=await import("../lib/amount-guard.ts");
+const {asksNewAmount,derivedAmounts,inventsAmount,spendingWithoutMinus,statesAmount}=await import("../lib/amount-guard.ts");
 
 test("an amount is made up when neither the data nor the question has it",()=>{
   const sources=[{role:"system",content:'Dnes je 2026-12-24. {"title":"Zaplatit 1200 Kč"}'},{role:"user",content:"Mám dost na 300 Kč?"}];
@@ -78,4 +78,65 @@ test("long hostile text stays fast",()=>{
   const started=performance.now();
   for(const part of ["1 ","1.","1 500–","Nemohu ","tis ","1. ","1,-","1 Kč "])inventsAmount(part.repeat(4000),[{role:"user",content:part.repeat(16000)}]);
   assert.ok(performance.now()-started<3000);
+});
+
+test("spending is written without the minus of the data", () => {
+  for (const [given, expected] of [
+    ["V listopadu jsi utratil -1 234,50 Kč za jídlo.", "V listopadu jsi utratil 1 234,50 Kč za jídlo."],
+    ["Za říjen a listopad jsi utratil **-2\u00a0000 Kč** za jídlo.", "Za říjen a listopad jsi utratil **2\u00a0000 Kč** za jídlo."],
+    ["Utratila jste celkem −500 Kč.", "Utratila jste celkem 500 Kč."],
+    ["Utratil jsi v listopadu za stavební materiál -500 Kč.", "Utratil jsi v listopadu za stavební materiál 500 Kč."],
+    ["Bylo zaplaceno -2 000 Kč.", "Bylo zaplaceno 2 000 Kč."],
+    ["Utratil jsi za jídlo v listopadu -500 Kč.", "Utratil jsi za jídlo v listopadu 500 Kč."],
+    ["Zůstatek je -200 Kč, protože jsi utratil -500 Kč.", "Zůstatek je -200 Kč, protože jsi utratil 500 Kč."],
+    ["Utratil jsi -500 Kč a na účtu máš -200 Kč.", "Utratil jsi 500 Kč a na účtu máš -200 Kč."],
+    ["Utratil jsi za:\n\n- Bydlení: -800 Kč\n- **Stavba a zahrada**: -400,5 Kč\n\nCelkem -1 200,5 Kč.",
+      "Utratil jsi za:\n\n- Bydlení: 800 Kč\n- **Stavba a zahrada**: 400,5 Kč\n\nCelkem 1 200,5 Kč."],
+    ["Nejvíc jsi v listopadu utratil za tyto kategorie:\n* Jídlo: **-500 Kč**", "Nejvíc jsi v listopadu utratil za tyto kategorie:\n* Jídlo: **500 Kč**"],
+    ["V listopadu jsi utratil -800 Kč:\r\n1. Bydlení: -800 Kč\r\n", "V listopadu jsi utratil 800 Kč:\r\n1. Bydlení: 800 Kč\r\n"],
+  ]) assert.equal(spendingWithoutMinus(given), expected);
+});
+
+test("a minus that may have a meaning stays", () => {
+  for (const text of [
+    "Zůstatek účtu je -200 Kč.",
+    "Zůstatek po výdajích je -200 Kč.",
+    "Rozdíl ve výdajích je -200 Kč.",
+    "Příjmy byly 600 Kč a výdaje 800 Kč, celkem tedy -200 Kč.",
+    "V listopadu jsi utratil 800 Kč, což je -200 Kč oproti říjnu.",
+    "Utratil jsi 5 000 Kč, na kontě je -200 Kč.",
+    "Utratil jsi všechno a zbývá -200 Kč.",
+    "Utratil jsi o -200 Kč méně.",
+    "Oproti říjnu jsi v listopadu utratil -200 Kč.",
+    "Utratil jsi ve srovnání s říjnem -200 Kč.",
+    "Účet, ze kterého jsi zaplatil nájem má stav -200 Kč.",
+    "Po tom co jsi zaplatil nájem klesl účet na -200 Kč.",
+    "Utratil jsi hodně – stav účtu -200 Kč.",
+    "V listopadu jsi utratil méně než v říjnu:\n- Jídlo: -500 Kč",
+    "Utratil jsi 800 Kč, na účtech máš:\n- Běžný účet: -200 Kč",
+    "Utratil jsi 800 Kč, aktuální stav účtů:\n- Běžný účet: -200 Kč",
+    "Utratil jsi za:\n- Jídlo: -500 Kč\n- Storno: -50 Kč",
+    "Rozdíl oproti říjnu:\n\nV listopadu jsi utratil za:\n- Jídlo: -200 Kč",
+    "Utratil jsi 800 Kč a zbytek v obálkách:\n- Jídlo: -200 Kč",
+    "Utratil jsi 800 Kč - stav obálek:\n- Jídlo: -200 Kč",
+    "Zaplatit elektřinu; poslední transakce: -60 Kč",
+    "Poslední transakce:\n- Kavárna: -60 Kč",
+    "Změna výdajů proti říjnu:\n- Jídlo: -500 Kč",
+    "Oproti říjnu jsi utratil za:\n- Jídlo: -500 Kč",
+    "Utratil jsi za:\n- Doprava: -300 Kč\n- Vratka: -50 Kč",
+    "Utratil jsi za:\n- Bydlení: -800 Kč\n- Vrácené zboží: 300 Kč",
+    "Utratil jsi v období 5.-12. 11. 500 Kč.",
+    "Utratil jsi 500-700 Kč nebo 500 - 700 Kč.",
+    "Utratil jsi:\n- 500 Kč za kávu",
+  ]) assert.equal(spendingWithoutMinus(text), text);
+  assert.equal(spendingWithoutMinus("Utratil jsi za:\n- Jídlo: -500 Kč\n\n- Spořicí: -200 Kč"),
+    "Utratil jsi za:\n- Jídlo: 500 Kč\n\n- Spořicí: -200 Kč");
+});
+
+test("removing the minus stays fast on long hostile text", () => {
+  const started = performance.now();
+  for (const part of ["utratil ", "utratil: ", " ", "-1 ", "\n- -1 Kč", "utratil:\n- 1 ", "utratil:\n- -1 Kč\n", "\n1. ", "a: ", " za a", " v a a"]) {
+    spendingWithoutMinus("utratil:" + part.repeat(20_000 / part.length));
+  }
+  assert.ok(performance.now() - started < 2_000);
 });
