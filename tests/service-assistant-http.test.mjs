@@ -202,7 +202,7 @@ test("service route offers the gateway's read tools for the owner and returns pl
   const tokenFile=path.join(root,"connector-token"),configFile=path.join(root,"connectors.json");
   writeFileSync(tokenFile,"synthetic-connector-token");
   writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:5,
-    tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
+    offerWhen:["mesic"],tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
       argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
   process.env.AI_EXECUTIVE_CONNECTORS_FILE=configFile;process.env.AI_EXECUTIVE_TOOL_GATEWAY="1";
   let bodies=[],race=()=>{};
@@ -234,6 +234,11 @@ test("service route offers the gateway's read tools for the owner and returns pl
       {role:"assistant",content:null,tool_calls:[{id:"earlier-0-0",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]},
       {role:"tool",tool_call_id:"earlier-0-0",content:"(starší výsledek už není k dispozici)"},
       {role:"assistant",content:result.message},{role:"user",content:"A předtím?"}]);
+    // offerWhen: the previous question kept the tool on offer, an older one does not.
+    assert.equal(bodies[1].tools.length,1);
+    bodies=[{}];
+    assert.equal((await request({message:"A co mám dnes?",conversation:"c1"},NEXT_DIRECT)).status,200);
+    assert.equal(bodies[1].tools,undefined);
     // The token still decides first, and a change during the tool loop withholds the reply.
     bodies=[];
     assert.equal((await request(undefined,{},null)).status,401);
