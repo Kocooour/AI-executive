@@ -56,7 +56,8 @@ obsahuje poslední nebo předposlední otázka uživatele. Jinak se s ním Lumi 
 nástroj nejde zavolat. Porovnávají se celá slova bez ohledu na velikost písmen a
 diakritiku, hvězdička na konci povolí libovolné zakončení (`sklad*`). Důvod: každý další
 nástroj lokálnímu modelu mírně zhoršuje odpovědi na nesouvisející dotazy. Bez pole se
-konektor nabízí vždy. Pole není bezpečnostní hranice. Starší verze Lumi ho neznají
+konektor nabízí vždy. Aspoň jeden konektor má zůstat bez něj: zadání pro model s nástroji
+počítá s tím, že nějaký nástroj dostane. Pole není bezpečnostní hranice. Starší verze Lumi ho neznají
 a kvůli němu vypnou celou bránu.
 
 Volitelné pole konektoru `oauthRefresh` je objekt `{ "tokenUrl", "clientId" }`.

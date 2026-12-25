@@ -353,7 +353,7 @@ test("offerWhen offers and contacts a connector only for matching questions", as
     assert.equal(connector.requests() > before, names.length > 0);
     return names.length > 0;
   };
-  for (const question of ["Co je ve SKLADU?", "sklad", "Mala  dilna funguje?", "Co je ve skladu?".normalize("NFD")]) {
+  for (const question of ["Co je ve SKLADU?", "sklad", "Mala  dilna funguje?", "Co je ve skla\u00addu?", "Co je ve skladu?".normalize("NFD")]) {
     assert.equal(await offered(question), true, question);
   }
   // A word must match from its start to its end.

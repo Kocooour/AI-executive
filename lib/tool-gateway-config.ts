@@ -150,7 +150,7 @@ function loopbackUrl(input: string): URL {
 
 /** Case and diacritics do not decide, people often leave them out. */
 function plainText(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text.normalize("NFD").replace(/[\p{M}\p{Cf}]/gu, "").toLowerCase();
 }
 
 /** Whole words, or words starting with the term when it ends with "*". */
