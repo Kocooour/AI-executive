@@ -64,8 +64,10 @@ const PERIOD = new RegExp("\\d\\.\\s?\\d|(?<!\\d)20\\d{2}(?!\\d)|(?<!\\p{L})(?:(
   "dnes|vcera(?!\\p{L})|vcerejs|predevc|predtim|minul|posledn|predchoz|predlon|v?loni|lonsk|letos|tyd(?:en|n)|vikend|mesic|ctvrtlet|kvartal|vanoc|velikon|prazdnin|" +
   "pondel|uter[yek]|ctvrt[ek]|pat(?:ek|k)|sobot|nedel)", "iu");
 const COMPARES = /(?<!\p{L})(?:dohromady|soucet|souctu|rozdil\p{L}*|vice?|min|mene|opravdu|rikal\p{L}*|psal\p{L}*)(?!\p{L})/iu;
-// "za benzín", "za druhé auto", but not "za všechno" or "za ten druhý?".
-const ITEM = /(?<!\p{L})za\s+(?!(?:(?:ten|tu|ty|to)\s+)?(?:ten|tu|ty|to|vsechn\p{L}|vse|kolik|obe|oba|prvni|druh[yaeou]|treti)\s*(?:[?.!]|$))\p{L}/iu;
+// "za benzín", "za druhé auto", but not "za všechno", "za tu ledničku" or "za ten druhý?".
+const ITEM = new RegExp("(?<!\\p{L})za\\s+(?!" +
+  "(?:ten|tu|ty|to|toto|tohle|tenhle|tuhle|nej|ni|ne|vsechn\\p{L}*|vse|celou|kolik|co|jak\\p{L}*|kazd\\p{L}*|kus)(?!\\p{L})|" +
+  "(?:obe|oba|prvni|druh(?:y|ou|e)|treti)\\s*(?:[?.!,]|$))\\p{L}", "iu");
 // Unlike the words above, these mean an earlier answer only when the question names no period or item.
 const REFERS_BACK = /(?<!\p{L})(?:celkem|prvni|druh[yae]|treti|obe|oba|drazsi|levnejsi|to\s+byl[oay]?|to\s+je|(?:je|bylo)\s+to)(?!\p{L})/iu;
 
