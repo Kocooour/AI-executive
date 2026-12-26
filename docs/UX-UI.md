@@ -241,6 +241,13 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 - **Soukromí:** tituly/count se vydávají až po ověření živé relace, úplné Area ACL matice a monotónních content epoch; stejnogenerační selhání pasivního ověření i BFCache musí obsah okamžitě skrýt. UI je responzivní v 390 i 1280 px. Historický Gmail je live connected read-only, nikoli archivovaná schránka; vytváření legacy tasku je v cílovém profilu zakázané.
 - **Stav:** opt-in implementace bez dosud doloženého zeleného CI/browser E2E a produkční aktivace. C-3b návrhy a Přijmout nejsou součástí.
 
+## #574 — jediný přepínač rozsahu (2026-12-26)
+
+- V `personal-v1` hlavička neobsahuje menu starých prostorů na počítači ani na telefonu. Jediným přepínačem v pracovních pohledech je **Vše / Osobní / Sdílené** pod nadpisem. Na telefonu jsou hledání a Lumi Chat v jednom řádku horní lišty.
+- **Kalendář a pošta zobrazují vše, co je připojené,** bez volby prostoru a nezávisle na přepínači rozsahu. Stejná událost ze dvou kalendářů je vidět jednou. Stejná poštovní adresa připojená dvakrát je ve čtečce jednou; v Nastavení zůstávají obě připojení, odlišená názvem staršího prostoru.
+- Barva aktivní položky navigace sleduje zvolený rozsah stejně jako proužek v horní liště. Není ukazatelem oprávnění.
+- Nastavení → **Starší prostory** ponechává dosavadní volbu jen pro Agenty a Kontext. Ostatní profily si menu prostorů ponechávají.
+
 ## #542 A — čitelnost a drobnosti podle Apple HIG (2026-12-17)
 
 - Můj plán zobrazuje v klidu lokalizovaný den včetně roku (např. `čt 17. 12. 2026`). Nativní pole typu date zůstává editorem se stejnou ISO hodnotou, klávesnicí a názvem zahrnujícím zobrazené datum. V režimu vynucených barev má přednost čitelný nativní editor.
