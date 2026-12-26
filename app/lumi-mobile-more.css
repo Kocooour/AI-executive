@@ -40,19 +40,6 @@
     border-radius: var(--radius-pill);
     background: var(--muted-light);
   }
-  .appShell .mobileMore .mobileMoreClose {
-    display: grid;
-    place-items: center;
-    margin-left: auto;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    padding: 0;
-    border-radius: var(--radius-xs);
-    background: transparent;
-    color: var(--text);
-    font-size: 25px;
-  }
   .appShell .mobileMoreGroup { margin: 0; padding: 10px 0; border: 0; background: transparent; }
   .appShell .mobileMoreGroup + .mobileMoreGroup { border-top: 1px solid var(--line); }
   .appShell .mobileMoreGroup h3 {
@@ -83,7 +70,7 @@
   .appShell .mobileMore .mobileMoreItem:hover,
   .appShell .mobileMore .mobileMoreItem:focus-visible { background: var(--hover); }
   :root .appShell .mobileMore .mobileMoreItem[aria-current="page"] {
-    background: var(--workspace-soft) !important;
+    background: var(--navigation-active-background) !important;
     color: var(--text) !important;
     font-weight: 650;
   }

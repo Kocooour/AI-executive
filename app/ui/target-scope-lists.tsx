@@ -267,10 +267,11 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
   return <section className="targetScopeList" data-testid="target-scope-list"
     data-scope={scope} data-kind={kind} data-state={state.kind}
     aria-label={kind==="project"?copy.projectsRegion:copy.notesRegion}>
-    <p ref={statusRef} role="status" tabIndex={-1} className="targetScopeStatus">
+    <p ref={statusRef} role="status" tabIndex={-1} className={`targetScopeStatus${page&&state.kind==="ready"&&!state.more?" srOnly":""}`}>
       {state.kind==="error"?copy.hidden
         :state.kind==="ready"&&state.more?copy.loadingMore
         :page?copy.loaded:copy.loading}
+      {page&&detail&&state.kind==="ready"&&!state.more&&<>{" "}{copy.openDetailNote}</>}
     </p>
     {state.kind==="error"&&state.reason==="rate-limited"&&
       <TargetDataStatus failure="rate_limited" language={language} onAction={reload}/>}
@@ -308,6 +309,6 @@ export default function TargetScopeLists({kind,language="cs",detail=false,create
       onClick={()=>{statusRef.current?.focus();void more();}}>
       {state.more?copy.loadingMore:copy.loadMore}</button>}
     {projectComplete&&kind==="project"&&completion.overlay}
-    {page&&<p className="targetScopeNote">{detail?copy.openDetailNote:kind==="note"?copy.notesTitleOnlyNote:copy.readOnlyNote}</p>}
+    {page&&!detail&&<p className="targetScopeNote">{kind==="note"?copy.notesTitleOnlyNote:copy.readOnlyNote}</p>}
   </section>;
 }

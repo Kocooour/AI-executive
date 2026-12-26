@@ -25,13 +25,14 @@ import "../target-staging/my-plan/preview/preview.css";
 import "./target-my-plan.css";
 import "./target-details.css";
 
-export default function TargetMyPlan({gates,language="cs",scopeDriven=false,taskDetail=false,titleAccentHost,planningRead=false,calendarFeed}:{
+export default function TargetMyPlan({gates,language="cs",scopeDriven=false,taskDetail=false,titleAccentHost,dateHost,planningRead=false,calendarFeed}:{
   /** v28: ✦ suggestion + Someday group (separately gated, default off). */
   planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
   gates:{statusWrite:boolean;whenWrite:boolean};
   /** R3-FE-4a: task titles open the authorized task detail in the main app. */
   taskDetail?:boolean;
   titleAccentHost?:HTMLDivElement|null;
+  dateHost?:HTMLDivElement|null;
   /** R3-FE-3: the global All / Personal / Shared scope drives the plan's area filter. */
   scopeDriven?:boolean;
   /** R3-FE-2b: follows the app language; Czech by default. */
@@ -101,5 +102,5 @@ export default function TargetMyPlan({gates,language="cs",scopeDriven=false,task
     statusWriteEnabled={gates.statusWrite} whenWriteEnabled={gates.whenWrite} planningRead={planningRead} calendarFeed={calendarFeed}
     onRefusal={onRefusal} areaFilter={scopeDriven?scope:undefined}
     onOpenTask={taskDetail?(id,opener)=>openTargetDetail({kind:"task",id,view:"MyPlanPreview"},opener):undefined}
-    openTaskLabel={detailCopy[language].planOpenTask} titleAccentHost={titleAccentHost}/>;
+    openTaskLabel={detailCopy[language].planOpenTask} titleAccentHost={titleAccentHost} dateHost={dateHost}/>;
 }

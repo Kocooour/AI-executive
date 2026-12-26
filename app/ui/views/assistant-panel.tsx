@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { AssistantFrame } from "./assistant-frame";
 import type { LumiApp } from "../use-lumi-app";
 import type { AIProposal } from "../types";
 import { proposalApprovalGate } from "../../../lib/ai-proposal-gate";
@@ -48,7 +49,6 @@ export function AssistantPanel({ app }: { app: LumiApp }) {
     messages,
     resolveAIProposal,
     setAiText,
-    setAssistantOpen,
     tr,
     undoAIAction,
     writeWorkspaceId,
@@ -107,11 +107,7 @@ export function AssistantPanel({ app }: { app: LumiApp }) {
   return (
     <>
       {assistantOpen && (
-        <div className="assistantPanel">
-          <div className="assistantHead">
-            <b>{tr("assistant")}</b>
-            <button aria-label={tr("close")} onClick={() => setAssistantOpen(false)}>×</button>
-          </div>
+        <AssistantFrame app={app}>
           <div className="assistantContext">
             {context
               ? tr("assistantContextFocus").replace("{workspace}", workspaceName).replace("{focus}", context.focus.title)
@@ -188,7 +184,7 @@ export function AssistantPanel({ app }: { app: LumiApp }) {
               </div>
             </section>
           </div>}
-        </div>
+        </AssistantFrame>
       )}
     </>
   );

@@ -4,7 +4,7 @@ import type { LumiApp } from "../use-lumi-app";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
 
-export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSearch?: boolean }) {
+export function Topbar({ app, targetSearch = false, targetPlan = false }: { app: LumiApp; targetSearch?: boolean; targetPlan?: boolean }) {
   const {
     activeWorkspaceId,
     activeWorkspaceTone,
@@ -15,10 +15,39 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
     setView,
     setWorkspaceMenuOpen,
     tr,
+    view,
     workspaceMenuOpen,
     workspaceName,
     workspaces,
   } = app;
+  const searchInput = useRef<HTMLInputElement>(null);
+  const focusSearchInput = useRef(false);
+  const [mobile, setMobile] = useState(false);
+  // On a phone the field stays in the header only where people start a search, and while they search.
+  // The same input stays mounted when typing opens Search, so focus, the keyboard and IME input survive.
+  const inlineSearch = targetPlan || view === "Home" || view === "Search";
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 700px)");
+    const update = () => setMobile(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  useEffect(() => {
+    if (view === "Search" && focusSearchInput.current) {
+      focusSearchInput.current = false;
+      searchInput.current?.focus();
+    }
+  }, [view]);
+  const openSearch = () => {
+    if (view !== "Search") setView("Search");
+  };
+  const openSearchFromIcon = () => {
+    focusSearchInput.current = true;
+    if (view === "Search") searchInput.current?.focus();
+    else setView("Search");
+  };
+  const submitSearch = () => window.dispatchEvent(new Event(TARGET_MAIN_SEARCH_SUBMIT_EVENT));
   const header=useRef<HTMLElement|null>(null);
   const [scrolled,setScrolled]=useState(false);
   useEffect(()=>{
@@ -36,7 +65,7 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
   },[]);
   return (
     <>
-        <header ref={header} className="topbar" data-scrolled={scrolled?"true":undefined}>
+        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-scrolled={scrolled?"true":undefined}>
           <button
             className="mobileWorkspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
@@ -62,23 +91,29 @@ export function Topbar({ app, targetSearch = false }: { app: LumiApp; targetSear
               <button className={activeWorkspaceId === "all" ? "active" : ""} data-workspace-id="all" onClick={() => selectWorkspace("all")}><WorkspaceTile tone="all" label={tr("allWork")} /><span className="workspaceOptionName">{tr("allWork")}</span></button>
             </div>
           )}
-          <label className="searchField">
+          {(!mobile || inlineSearch) && <label className="searchField">
             <span aria-hidden="true">⌕</span>
             <input
+              ref={searchInput}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onFocus={() => setView("Search")}
+              onChange={event => {
+                setQuery(event.target.value);
+                openSearch();
+              }}
+              onFocus={openSearch}
               onKeyDown={(event) => {
-                if(targetSearch && event.key==="Enter"){
-                  event.preventDefault();
-                  window.dispatchEvent(new Event(TARGET_MAIN_SEARCH_SUBMIT_EVENT));
-                }
+                if(event.key!=="Enter")return;
+                event.preventDefault();
+                openSearch();
+                if (targetSearch) submitSearch();
               }}
               placeholder={tr("search")}
               aria-label={tr("search")}
             />
             <kbd>⌘ K</kbd>
-          </label>
+          </label>}
+          {mobile && !inlineSearch && <button type="button" className="mobileSearchButton"
+            aria-label={tr("Search")} onClick={openSearchFromIcon}><span aria-hidden="true">⌕</span></button>}
           <button
             className="aiButton"
             onClick={() => setAssistantOpen(true)}

@@ -102,7 +102,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
     if (!previewCalendar) {
-      // Preserve legacy status/error handling unchanged.
+      setCalendarStatus("");
       void loadCalendar().catch(() => setCalendarStatus(tr("calendarCouldNotBe")));
       return;
     }
@@ -156,25 +156,33 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
       {!eventsOnly && <CalendarEventActions app={app} event={event} />}
     </article>;
   };
+  const sourceState = calendarSources.length === 0 ? "disconnected" : !calendarFresh ? "stale" : null;
+  const manageCalendar = () => { setSettingsSection("calendar"); setView("Settings"); };
+  const failed = showPreviewRefreshFailure || (!previewCalendar && calendarStatus === tr("calendarCouldNotBe"));
+  const emptyToday = calendarFresh && !sourceState ? <p className="attentionEmpty">{tr("noBlockingEvent")}</p> : null;
   return view === "Calendar" ? <section className="calendarView homeSection" aria-labelledby="calendar-view-title">
-    <div className="homeSectionHead"><span id="calendar-view-title"><span className="sectionDot todayDot" />{tr("todaySCalendar")}</span><button type="button" onClick={refreshCalendar}>{tr("refresh")}</button></div>
-    {previewCalendar ? (
-      v1Status === "selected-day" ? null : (
-        <p role="status" data-calendar-v1-status={v1Status}
-          className={`calendarFreshness ${v1Status === "fresh" ? "fresh" : v1Status}`}>
-          {v1Status === "disconnected" ? tr("calendarDisconnected")
-            : v1Status === "stale" ? `${tr("calendarStale")} ${tr("freeWindowsAreHidden")}`
-              : `${shownFreeHours.toFixed(1)} ${tr("freeHours")}`}
-        </p>
-      )
-    ) : (
-      <>
-        <p className="attentionMeta">{tr("sourceConnectedReadOnly")} · {calendarTimezone}</p>
-        <p role="status" className={`calendarFreshness ${calendarSources.length === 0 ? "disconnected" : calendarFresh && (!mobileDayMode || shownDay === calendarToday) ? "fresh" : "stale"}`}>{calendarSources.length === 0 ? tr("calendarDisconnected") : calendarFresh && (!mobileDayMode || shownDay === calendarToday) ? `${shownFreeHours.toFixed(1)} ${tr("freeHours")}` : tr("capacityUnknown")}</p>
-        {!calendarFresh && calendarSources.length > 0 && <p className="attentionEmpty" role="status">{tr("calendarStale")} {tr("freeWindowsAreHidden")}</p>}
-        {calendarSources.map((source) => <p className="attentionMeta" key={source.id}>{source.label} · {source.lastSuccessAt ? `${tr("lastSync")} ${new Date(source.lastSuccessAt).toLocaleString(language === "cs" ? "cs-CZ" : "en-GB")}` : tr("capacityUnknown")}</p>)}
-      </>
-    )}
+    <div className="homeSectionHead">
+      <span id="calendar-view-title"><span className="sectionDot todayDot" />{tr("todaySCalendar")}</span>
+      {!sourceState && !failed && <button type="button" onClick={refreshCalendar}>{tr("refresh")}</button>}
+    </div>
+    {failed ? <div className="calendarSourceNotice" data-calendar-v1-refresh-failed>
+      <p role="alert">{tr("calendarStale")}</p>
+      <button type="button" onClick={refreshCalendar}>{tr("retry")}</button>
+    </div> : sourceState ? <div className="calendarSourceNotice">
+      <p role="status" className={`calendarFreshness ${sourceState}`}
+        data-calendar-v1-status={previewCalendar&&!remoteDay?sourceState:undefined}>
+        {tr(sourceState === "disconnected" ? "calendarDisconnected" : "calendarStale")}
+        <span className="srOnly"> {tr("freeWindowsAreHidden")}</span>
+      </p>
+      <button type="button" onClick={sourceState === "disconnected" ? manageCalendar : refreshCalendar}>
+        {tr(sourceState === "disconnected" ? "calendarConnect" : "retry")}
+      </button>
+    </div> : !remoteDay && <p role="status" className="calendarFreshness fresh"
+      data-calendar-v1-status={previewCalendar?v1Status:undefined}>{shownFreeHours.toFixed(1)} {tr("freeHours")}</p>}
+    {!previewCalendar && !sourceState && <p className="attentionMeta">{tr("sourceConnectedReadOnly")} · {calendarTimezone}</p>}
+    {!previewCalendar && calendarSources.map(source => <p className="attentionMeta" key={source.id}>
+      {source.label} · {source.lastSuccessAt ? `${tr("lastSync")} ${new Date(source.lastSuccessAt).toLocaleString(language === "cs" ? "cs-CZ" : "en-GB")}` : tr("capacityUnknown")}
+    </p>)}
     {!eventsOnly&&<CalendarEventNotice app={app} />}
     {mobileDayMode ? (
       <section className="mobileCalendarDay" aria-labelledby="mobile-calendar-day-heading">
@@ -204,11 +212,11 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
         ) : (
           <DayTimeline key={`${workspaceId}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly}
             dayEvents={remoteDay ? selectedDayRead?.events : undefined}
-            empty={<p className="attentionEmpty">{calendarSources.length === 0 ? tr("calendarDisconnected") :
-              shownDay !== calendarToday ? (language === "cs" ? "Žádné události v dostupných datech pro vybraný den; úplnost není zaručena." : "No events in available data for this day; completeness is not guaranteed.") :
-              calendarFresh ? tr("noBlockingEvent") : tr("calendarStale")}</p>} />
+            empty={shownDay !== calendarToday
+              ? <p className="attentionEmpty">{language === "cs" ? "Žádné události v dostupných datech pro vybraný den; úplnost není zaručena." : "No events in available data for this day; completeness is not guaranteed."}</p>
+              : emptyToday ?? (sourceState ? <p className="attentionEmpty">{tr("capacityUnknown")}</p> : null)} />
         )}
-        {shownDay === calendarToday && calendarFresh && shownFreeWindows.length > 0 &&
+        {shownDay === calendarToday && calendarFresh && !failed && shownFreeWindows.length > 0 &&
           <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) =>
             `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
         {!eventsOnly && shownDay === calendarToday && dayPlanStatus && <p role="status">{dayPlanStatus}</p>}
@@ -216,15 +224,16 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     ) : (
       <>
         <section className="calendarOverview" aria-labelledby="calendar-today-title"><h3 id="calendar-today-title">{tr("calendarTodayOverview")}</h3>
-          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly} empty={<p className="attentionEmpty">{calendarSources.length === 0 ? tr("calendarDisconnected") : calendarFresh ? tr("noBlockingEvent") : tr("calendarStale")}</p>} />
-          {calendarFresh && shownFreeWindows.length > 0 && <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) => `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
+          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly}
+            empty={emptyToday ?? (sourceState ? <p className="attentionEmpty">{tr("capacityUnknown")}</p> : null)} />
+          {calendarFresh && !failed && shownFreeWindows.length > 0 && <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) => `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
           {!eventsOnly && dayPlanStatus && <p role="status">{dayPlanStatus}</p>}</section>
-        <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearbyCalendarEventsAll.length === 0 ? <p className="attentionEmpty">{calendarSources.length === 0 ? tr("calendarDisconnected") : tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearbyCalendarEventsAll.map((event) => eventCard(event, true))}</div>}</section>
+        {/* Without a fresh source an empty week says nothing, so the heading goes too. */}
+        {!(sourceState && nearbyCalendarEventsAll.length === 0) && <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearbyCalendarEventsAll.length === 0 ? <p className="attentionEmpty">{tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearbyCalendarEventsAll.map((event) => eventCard(event, true))}</div>}</section>}
       </>
     )}
-    <button type="button" className="textAction" onClick={() => setView("Today", eventsOnly ? { previewMyPlan: true } : undefined)}>{tr("openTodaySWork")} →</button><button type="button" className="textAction" onClick={() => { setSettingsSection("calendar"); setView("Settings"); }}>{tr("manageCalendars")} →</button>{!previewCalendar && calendarStatus && <p role="status">{calendarStatus}</p>}
-    {previewCalendar && showPreviewRefreshFailure && <p role="alert" data-calendar-v1-refresh-failed>
-      {language === "cs" ? "Obnovení kalendáře se nepodařilo. Zkuste to znovu." : "Calendar refresh failed. Try again."}
-    </p>}
+    <button type="button" className="textAction" onClick={() => setView("Today", eventsOnly ? { previewMyPlan: true } : undefined)}>{tr("openTodaySWork")} →</button>
+    {sourceState !== "disconnected" && <button type="button" className="textAction" onClick={manageCalendar}>{tr("manageCalendars")} →</button>}
+    {!previewCalendar && !failed && calendarStatus && <p role="status">{calendarStatus}</p>}
   </section> : null;
 }

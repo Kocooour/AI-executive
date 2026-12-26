@@ -1391,9 +1391,25 @@ article {
   padding: 14px;
   border-bottom: 1px solid #eee;
 }
-.assistantHead button {
+.appShell button.sheetCloseButton {
+  display: grid;
+  place-items: center;
   margin-left: auto;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text);
+  font-size: 1.5625rem;
 }
+.appShell button.sheetCloseButton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.assistantSheetHandle { display: none; }
 .assistantContext {
   padding: 10px 14px;
   background: #f7f6ff;
@@ -1523,10 +1539,11 @@ article {
 }
 @media (max-width: 700px) {
   .assistantPanel {
-    inset: 0;
+    inset: auto 0 0;
     width: auto;
-    border-radius: 0;
-    bottom: 64px;
+    height: min(80dvh, calc(100dvh - env(safe-area-inset-top, 0px)));
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .desktopProposalImpact, .aiProposalActions { display: none; }
   .mobileApprovalBackdrop { align-items: flex-end; padding: 0; }
@@ -2273,9 +2290,18 @@ article:hover > .dragHandle,
   .preferenceGrid {
     grid-template-columns: 1fr;
   }
-  .assistantPanel {
-    padding-top: env(safe-area-inset-top);
-    bottom: calc(70px + env(safe-area-inset-bottom));
+  .assistantSheetHandle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 28px;
+    touch-action: none;
+  }
+  .assistantSheetHandle::before {
+    content: "";
+    width: 36px;
+    height: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--muted-light);
   }
   .capture {
     display: none;
@@ -3418,7 +3444,27 @@ h3 {
 .calendarOverview { display: grid; gap: 8px; }
 .calendarOverview > h3 { margin: 8px 0 0; font-size: 1rem; }
 .calendarFreshness { font-weight: 700; }
-.calendarFreshness.stale, .calendarFreshness.disconnected { color: var(--danger, #a64220); }
+.calendarSourceNotice .calendarFreshness { font-weight: inherit; }
+.calendarSourceNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  color: var(--muted);
+}
+.calendarSourceNotice p { margin: 0; }
+.appShell .calendarSourceNotice button {
+  font: inherit;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.appShell .calendarSourceNotice button:hover { background: var(--surface-subtle); }
+.calendarSourceNotice [role="alert"] { color: var(--danger); }
 .calendarAgendaItem, .calendarPlanItem { border: 1px solid var(--line, #e8e8ef); border-radius: 12px; background: var(--surface, #fff); overflow: hidden; }
 .calendarAgendaItem.busy, .calendarPlanItem.existing { border-left: 4px solid var(--accent, #6557e8); }
 .calendarAgendaItem.free { opacity: .78; }

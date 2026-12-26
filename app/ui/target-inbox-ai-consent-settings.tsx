@@ -73,13 +73,14 @@ export default function InboxAIConsentSettings({language="cs"}:{
   }
   if(state.kind==="disabled")return null;
   return <div className="targetInboxAIConsent"
-      data-testid="target-c3b-consent-settings">
+      data-testid="target-c3b-consent-settings" aria-busy={state.kind==="loading"}>
     <h2>{speak("AI návrhy pro Inbox","AI suggestions for Inbox")}</h2>
-    <p>{speak(
+    {state.kind==="ready"&&<p>{speak(
       "Bez souhlasu fungují pouze lokální pravidla. Po výslovném zapnutí se OpenAI odesílá jen název aktuálního soukromého úkolu a názvy vašich soukromých Oblastí a projektů. Žádné poznámky ani sdílená data. Ukládání odpovědí je vypnuté, poskytovatel však může uchovávat bezpečnostní záznamy.",
       "Without consent only local rules run. Enabling sends OpenAI only the current private task title and names of your private Areas/projects, never notes or shared data. Response-object storage is disabled, but provider safety logs may still exist."
-    )}</p>
-    {state.kind==="loading"&&<p role="status">{speak(
+    )}</p>}
+    {state.kind==="loading"&&<div className="consentLoadingRow" aria-hidden="true"/>}
+    {state.kind==="loading"&&<p role="status" className="srOnly">{speak(
       "Ověřuji souhlas…","Checking consent…")}</p>}
     {state.kind==="error"&&<p role="alert">{speak(
       "Aktuální stav souhlasu nelze ověřit. Mohl se změnit; obnovte kontrolu nebo souhlas odvolejte.",

@@ -78,7 +78,7 @@ export function MobileNav({ app, navigation, targetPlan = false, onTargetCapture
             <div className="mobileMoreHeader">
               <span className="mobileMoreHandle" aria-hidden="true" />
               <h2 id="mobile-more-title">{tr("More")}</h2>
-              <button type="button" className="mobileMoreClose" aria-label={tr("closeMenu")} title={tr("closeMenu")} onClick={() => setMoreOpen(false)}><span aria-hidden="true">×</span></button>
+              <button type="button" className="mobileMoreClose sheetCloseButton" aria-label={tr("closeMenu")} title={tr("closeMenu")} onClick={() => setMoreOpen(false)}><span aria-hidden="true">×</span></button>
             </div>
             {!personalV1 && groups.map((group) => (
               <section className="mobileMoreGroup" key={group.title} aria-labelledby={`mobile-more-${group.title}`}>

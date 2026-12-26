@@ -145,14 +145,20 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
       </div>}
   </section>;
 }
+/** iPhone and iPad (also iPadOS reporting a Mac) where showPicker() does nothing for date fields. */
+function appleTouchWebKit():boolean{
+  return /iP(?:hone|ad|od)/.test(navigator.userAgent)||
+    (navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+}
 export function TargetStagingMyPlanPreview({
   statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,
-  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,
+  language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,dateHost,
 }:{
   /** R3-FE-4a: embedded only; opens the authorized task detail in the main app. */
   onOpenTask?:(taskId:string,opener:HTMLElement)=>void;
   openTaskLabel?:(title:string)=>string;
   titleAccentHost?:HTMLDivElement|null;
+  dateHost?:HTMLDivElement|null;
   /** R3-FE-3: when given, the global scope (Vše / Osobní / Sdílené) owns the
    * area filter: the plan's own toolbar filter is hidden and this value is used. */
   areaFilter?:MyPlanSliceFilter;
@@ -175,6 +181,18 @@ export function TargetStagingMyPlanPreview({
   const [ownFilter,setAreaFilter]=useState<MyPlanSliceFilter>("all");
   const areaFilter=controlledFilter??ownFilter;
   const [refresh,setRefresh]=useState(0);
+  const [dateEditorOpen,setDateEditorOpen]=useState(false);
+  const lastTitleText=useRef<string|null>(null);
+  const dateInputRef=useRef<HTMLInputElement>(null);
+  const dateButtonRef=useRef<HTMLButtonElement>(null);
+  const restoreDateFocus=useRef(false);
+  useEffect(()=>{
+    if(dateEditorOpen)dateInputRef.current?.focus();
+    else if(restoreDateFocus.current){
+      restoreDateFocus.current=false;
+      dateButtonRef.current?.focus();
+    }
+  },[dateEditorOpen]);
   const [state,setState]=useState<ReadState>({status:"loading"});
   const [moreBusy,setMoreBusy]=useState(false);
   const [action,setAction]=useState<StatusAction>({kind:"idle"});
@@ -907,14 +925,75 @@ export function TargetStagingMyPlanPreview({
   }
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
+  const titleText=titleCount===null?null:
+    copy.dayTodayAndEarlier+": "+new Intl.NumberFormat(copy.locale).format(titleCount);
+  if(titleText!==null)lastTitleText.current=titleText;
+  // A verified view without a count has no row to hold for the next read either.
+  else if(state.status==="ready"&&!anyPending&&state.page.areaFilter===areaFilter&&state.page.evaluationDate===date)
+    lastTitleText.current=null;
+  // While another scope is verified, an invisible copy keeps the title row and the scope switcher
+  // in place without showing a count that is not yet authorized. Another day, an error or a verified
+  // scope without a count has no row.
+  const holdTitle=embedded&&followToday&&(state.status==="loading"||(state.status==="ready"&&anyPending))&&
+    lastTitleText.current!==null;
   const formattedDay=date?myPlanToolbarDate(date,language):"";
+  const dateLabel=copy.toolbarDay+(formattedDay?": "+formattedDay:"");
+  const isOtherDay=Boolean(date&&date!==localMyPlanDate());
+  const closeDateEditor=(restoreFocus:boolean)=>{
+    if(!dateEditorOpen)return;
+    restoreDateFocus.current=restoreFocus;
+    setDateEditorOpen(false);
+  };
+  const dateInput=<input type="date" lang={copy.locale} ref={embedded?dateInputRef:undefined}
+    className={embedded&&!dateEditorOpen?"targetPlanNativePicker":undefined}
+    aria-label={embedded?dateLabel:undefined}
+    aria-hidden={embedded&&!dateEditorOpen?true:undefined}
+    tabIndex={embedded&&!dateEditorOpen?-1:undefined}
+    disabled={anyPending} value={date??""}
+    onBlur={()=>closeDateEditor(false)}
+    onKeyDown={event=>{
+      if(!dateEditorOpen||(event.key!=="Escape"&&event.key!=="Enter"))return;
+      event.preventDefault();
+      closeDateEditor(true);
+    }}
+    onChange={event=>{
+      // The revealed field stays open while the user types the day, month and year.
+      const chosen=event.target.value;
+      if(!validMyPlanDate(chosen))return;
+      if(toolbarChangeBlocked())return;
+      resetFeedback();
+      // A manual date remains pinned at midnight; choosing today follows today again.
+      if(chosen===localMyPlanDate())setFollowToday(true);
+      else setFollowToday(false);
+      // Focus stays where it is: on a touch screen the field is still open while the wheel turns.
+      if(chosen!==date){invalidate("stale",true);setDate(chosen);}
+    }}/>;
+  const dateControl=<span className="targetPlanDateEditor">
+    {!dateEditorOpen&&<button type="button" className="targetPlanDateDisplay" ref={dateButtonRef}
+      aria-label={dateLabel} disabled={anyPending} onClick={()=>{
+        const editor=dateInputRef.current;
+        // iOS WebKit has showPicker() but ignores it for date fields without an error, so the
+        // field is revealed and focused there instead. Touch taps reach the overlaid field directly.
+        if(editor?.showPicker&&!appleTouchWebKit()){
+          try{editor.showPicker();return;}
+          catch{ /* Reveal the native field when the browser can't open it programmatically. */ }
+        }
+        setDateEditorOpen(true);
+      }}>
+      {date?shortDay(date,language):copy.toolbarDay} <span aria-hidden="true">▾</span>
+    </button>}
+    {dateInput}
+  </span>;
   const Root=embedded?"section":"main";
   return <Root className={embedded?"stagingMyPlanPreview stagingMyPlanEmbedded":"stagingMyPlanPreview"}
     data-testid={embedded?"target-my-plan":undefined}
     aria-label={embedded?copy.regionLabel:undefined}>
-    {titleAccentHost&&titleCount!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
-      {copy.dayTodayAndEarlier}: {new Intl.NumberFormat(copy.locale).format(titleCount)}
+    {embedded&&dateHost&&createPortal(dateControl,dateHost)}
+    {titleAccentHost&&titleText!==null&&createPortal(<p className="v2PlanTitleAccent" data-testid="v2-plan-title-accent">
+      {titleText}
     </p>,titleAccentHost)}
+    {titleAccentHost&&titleText===null&&holdTitle&&createPortal(<p className="v2PlanTitleAccent" aria-hidden="true"
+      style={{visibility:"hidden"}}>{lastTitleText.current}</p>,titleAccentHost)}
     {!embedded&&<header>
       <p className="stagingMyPlanEyebrow">{copy.eyebrow}</p>
       <h1>{copy.heading}</h1>
@@ -924,21 +1003,9 @@ export function TargetStagingMyPlanPreview({
           ?copy.headerStatus
           :copy.headerReadOnly}</p>
     </header>}
-    <div className="stagingMyPlanToolbar">
-      <label>{copy.toolbarDay}
-        <span className={embedded?"targetPlanDateEditor":undefined} style={embedded?undefined:{display:"contents"}}>
-        {embedded&&<span className="targetPlanDateDisplay" aria-hidden="true">{formattedDay}</span>}
-        <input type="date" lang={copy.locale} aria-label={embedded?copy.toolbarDay+(formattedDay?": "+formattedDay:""):undefined} disabled={anyPending} value={date??""}
-          onChange={event=>{
-            const chosen=event.target.value;
-            if(!validMyPlanDate(chosen))return;
-            if(toolbarChangeBlocked())return;
-            resetFeedback();
-            setFollowToday(false); // A manual date remains pinned at midnight.
-            if(chosen!==date){invalidate("stale",true);setDate(chosen);}
-          }}/>
-        </span>
-      </label>
+    {(!embedded||!dateHost||controlledFilter===undefined||isOtherDay)&&<div className="stagingMyPlanToolbar">
+      {!embedded&&<label>{copy.toolbarDay}{dateInput}</label>}
+      {embedded&&!dateHost&&dateControl}
       {controlledFilter===undefined&&<label>{copy.toolbarWork}
         <select value={areaFilter} disabled={anyPending}
           onChange={event=>{
@@ -952,7 +1019,7 @@ export function TargetStagingMyPlanPreview({
           <option value="shared">{copy.filterShared}</option>
         </select>
       </label>}
-      <button type="button" disabled={anyPending} onClick={()=>{
+      {(!embedded||isOtherDay)&&<button type="button" disabled={anyPending} onClick={()=>{
         if(toolbarChangeBlocked())return;
         resetFeedback();
         const chosen=localMyPlanDate();
@@ -960,10 +1027,12 @@ export function TargetStagingMyPlanPreview({
         setFollowToday(true);
         if(chosen===date)setRefresh(n=>n+1);
         else setDate(chosen);
-      }}>{copy.currentDay}</button>
-      <button type="button" disabled={anyPending}
-        onClick={refreshPlan}>{copy.refresh}</button>
-    </div>
+        // This button disappears on today; keep focus on the day control next to the title.
+        if(embedded)requestAnimationFrame(()=>dateButtonRef.current?.focus());
+      }}>{copy.currentDay}</button>}
+      {!embedded&&<button type="button" disabled={anyPending}
+        onClick={refreshPlan}>{copy.refresh}</button>}
+    </div>}
     {state.status==="loading"&&<p role="status">{copy.loading}</p>}
     {whenWriteEnabled&&whenAction.kind==="pending"&&
       <p role="status" className="stagingMyPlanMutation">{copy.whenPending}</p>}
@@ -975,6 +1044,17 @@ export function TargetStagingMyPlanPreview({
       <p role="status" className="stagingMyPlanMutation">{copy.statusChecking}</p>}
     {state.status==="error"&&
       <p role="alert" className="stagingMyPlanWarning">{reasons[state.reason]}</p>}
+    {embedded&&state.status==="error"&&state.reason!=="signed-out"&&
+      // The committed and uncertain write states below already offer their own reload or check.
+      !(statusWriteEnabled&&action.kind==="committed"&&action.status==="completed"&&confirmedCommand.current!==null)&&
+      !(whenWriteEnabled&&whenAction.kind==="committed"&&whenAction.undoable&&confirmedWhen.current!==null)&&
+      !(whenWriteEnabled&&whenAction.kind==="uncertain")&&!(statusWriteEnabled&&action.kind==="uncertain")&&
+      <button type="button" className="stagingMyPlanRetry" data-testid="target-my-plan-retry"
+        disabled={anyPending} onClick={()=>{
+          refreshPlan();
+          // The button leaves with the error; keep keyboard focus on the plan's day control.
+          requestAnimationFrame(()=>{if(document.activeElement===document.body)dateButtonRef.current?.focus();});
+        }}>{copy.retry}</button>}
     {statusWriteEnabled&&state.status==="error"&&
       state.reason!=="signed-out"&&action.kind==="committed"&&
       action.status==="completed"&&confirmedCommand.current!==null&&

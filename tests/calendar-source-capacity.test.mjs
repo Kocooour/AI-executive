@@ -55,8 +55,8 @@ test("C-1: only target Calendar uses raw source capacity; legacy and partial pro
   assert.match(ui, /calendarEvents\.filter\(\(event\) => event\.workspaceId === workspaceId\)/);
   assert.match(ui, /const shownFreeHours = sourceCapacity\?\.freeHours \?\? freeHours/);
   assert.match(ui, /const shownFreeWindows = sourceCapacity\?\.freeWindows \?\? freeWindows/);
-  assert.equal((ui.match(/shownFreeHours\.toFixed\(1\)/g) || []).length, 2,
-    "both v1 and legacy status lines use the gated capacity");
+  assert.match(ui, /sourceState \? [\s\S]*? : !remoteDay && <p role="status" className="calendarFreshness fresh"\s*data-calendar-v1-status=\{previewCalendar\?v1Status:undefined\}>\{shownFreeHours\.toFixed\(1\)\}/,
+    "the shared fresh status line uses the gated capacity after the missing and stale branches");
   assert.equal((ui.match(/shownFreeWindows\.slice\(0, 3\)/g) || []).length, 2,
     "both mobile and desktop free-window lines use the gated capacity");
 });

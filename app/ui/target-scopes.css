@@ -66,3 +66,19 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
   }
   .targetScopeOption[aria-checked="true"] .targetScopeDot { background: CanvasText; }
 }
+
+.targetNoteCreateAction { margin-block: 4px 14px; }
+.appShell button.targetScopeCreateAction {
+  font: inherit;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--control-border);
+  background: var(--surface);
+  color: inherit;
+  cursor: pointer;
+}
+.appShell button.targetScopeCreateAction:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}

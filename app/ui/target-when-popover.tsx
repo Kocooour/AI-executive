@@ -9,6 +9,7 @@ import type {DeferSuggestion} from "../../lib/target-defer-suggestion";
 import {addDays} from "../../lib/target-defer-suggestion";
 import {initialWhenFocus,moveWhenFocus,whenGridDays,validWhenDay,whenMonthStart,whenMonthPage,whenPageFocus} from "../../lib/target-when-grid";
 import {longDay,monthLabel,shortDay,whenCopy,whenWeekdays,type WhenPopoverLanguage} from "../../lib/target-when-popover-copy";
+import {SheetDragHandle} from "./sheet-drag-handle";
 import "./target-when-popover.css";
 
 export type WhenChoice=
@@ -37,7 +38,6 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   const [place,setPlace]=useState<React.CSSProperties|undefined>(undefined);
   const root=useRef<HTMLDivElement|null>(null);
   const cancelRef=useRef<HTMLButtonElement|null>(null);
-  const sheetDrag=useRef<{id:number;x:number;y:number;horizontal:boolean}|null>(null);
   const days=useMemo(()=>whenGridDays(today,page),[today,page]);
   const month=whenMonthStart(today,page);
   const dayRefs=useRef(new Map<string,HTMLButtonElement>());
@@ -54,7 +54,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   useEffect(()=>{
     if(!open)return;
     const initial=initialWhenFocus(today,whenOn);
-    sheetDrag.current=null;setPage(initial.page);setOverdue(null);wantFocus.current=initial.day;
+    setPage(initial.page);setOverdue(null);wantFocus.current=initial.day;
     setFocusDay(initial.day);
   },[open,today,whenOn]);
   useEffect(()=>{
@@ -149,27 +149,7 @@ export function TargetWhenPopover({open,anchor,onClose,language,title,today,when
   };
   const node=<div ref={root} className="targetWhen" role="dialog" aria-modal="false" aria-label={copy.dialog(title)}
     data-testid="target-when-popover" data-lumi-overlay="when" style={place} onKeyDown={onKeyDown}>
-    <div className="targetWhenHandle" aria-hidden="true" data-testid="target-when-handle"
-      onPointerDown={e=>{
-        if(!e.isPrimary||e.pointerType==="mouse"||!window.matchMedia("(max-width:700px)").matches)return;
-        sheetDrag.current={id:e.pointerId,x:e.clientX,y:e.clientY,horizontal:false};
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={e=>{
-        const drag=sheetDrag.current;
-        if(!drag||drag.id!==e.pointerId)return;
-        const dx=Math.abs(e.clientX-drag.x),dy=Math.abs(e.clientY-drag.y);
-        if(dx>20&&dx>dy)drag.horizontal=true;
-      }}
-      onPointerUp={e=>{
-        const drag=sheetDrag.current;
-        if(!drag||drag.id!==e.pointerId)return;
-        sheetDrag.current=null;
-        const dx=Math.abs(e.clientX-drag.x),dy=e.clientY-drag.y;
-        if(!drag.horizontal&&dy>=80&&dy>1.5*dx)close();
-      }}
-      onPointerCancel={()=>{sheetDrag.current=null;}}
-      onLostPointerCapture={()=>{sheetDrag.current=null;}}/>
+    <SheetDragHandle key={`${today}:${whenOn??""}`} className="targetWhenHandle" testId="target-when-handle" close={close}/>
     <div className="targetWhenHead">
       <button type="button" className="targetWhenNav" disabled={page===0||busy} aria-label={copy.back} data-testid="target-when-prev" onClick={()=>changeMonth(Math.max(0,page-1))}>‹</button>
       <strong className="targetWhenMonth" aria-live="polite" data-month={month.slice(0,7)}>{monthLabel(month,language)}</strong>

@@ -102,6 +102,7 @@ for(const width of [390,1280]){
       await expect(page.getByTestId("target-private-note-areas")).toHaveCount(0);
 
       const input=page.locator(".searchField input");
+      if(width===390)await page.getByRole("button",{name:"Hledání",exact:true}).click();
       await input.fill("Seed");
       const search=page.getByTestId("target-main-title-search");
       await expect(search).toBeVisible();

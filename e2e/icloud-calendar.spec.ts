@@ -165,7 +165,10 @@ test("iCloud: a refused password stops reading until a new app-specific password
   // Planning no longer claims free time from it.
   await page.goto("/?view=Calendar");
   await waitUntilSynced(page);
-  await expect(page.locator(".calendarView").getByRole("status").first()).toContainText("Kapacita neověřena");
+  const calendarStatus = page.locator(".calendarView").getByRole("status").first();
+  await expect(calendarStatus).toContainText("Kalendář se nepodařilo obnovit.");
+  await expect(calendarStatus).toContainText("Volné časy nezobrazujeme");
+  await expect(page.locator(".calendarView")).not.toContainText("h volno");
 
   const again = await openCalendarSettings(page);
   await again.getByRole("button", { name: "Změnit heslo" }).click();

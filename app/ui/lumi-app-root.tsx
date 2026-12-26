@@ -71,6 +71,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
   // Owner decision 2026-11-09: with target scopes on, the single global scope governs the
   // sidebar projects, the inspector and quick capture (see docs/R3-FE-04A-DETAILS.md).
   const scopesOn = Boolean(targetScopes?.enabled);
+  const [planDateHost, setPlanDateHost] = useState<HTMLDivElement | null>(null);
   const [planAccentHost, setPlanAccentHost] = useState<HTMLDivElement | null>(null);
   // All staging, Area and write flags must be on before the global FAB opens
   // the R3 private-note creator; no implicit legacy-write fallback.
@@ -257,7 +258,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             <button type="button" onClick={app.dismissRestoredNotice}>{tr("restoredNoticeOk")}</button>
           </div>
         )}
-        <Topbar app={app} targetSearch={targetSearch} />
+        <Topbar app={app} targetSearch={targetSearch} targetPlan={targetPlan || planActive} />
         {mobileDesignV1Preview && app.projectSyncNotices.map((notice) => (
           <div key={notice.projectId} className="navigationUnavailableNotice" role="alert"
             data-testid="project-sync-warning">
@@ -286,13 +287,6 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
               {language === "cs" ? "Skrýt upozornění" : "Dismiss notice"}
             </button>
           </div>
-        )}
-        {targetPlan && (
-          <p className="mobileV1PreviewNotice" role="status" data-plan-source="target-staging">
-            {language === "cs"
-              ? "Můj plán zobrazuje úkoly uložené na serveru: vaše soukromé úkoly a sdílené úkoly přiřazené vám. Původní místní seznam Dnes se zde nepoužívá."
-              : "My Plan shows tasks stored on the server: your private tasks and shared tasks assigned to you. The previous local Today list is not used here."}
-          </p>
         )}
         {!targetPlan && mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today" && (
           <p className="mobileV1PreviewNotice" role="status" data-plan-source="legacy-today">
@@ -332,17 +326,19 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             <div className="pageTitleRow">
               <h1 tabIndex={mobileDesignV1Preview ? -1 : undefined}>{mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today"
                 ? (language === "cs" ? "Můj plán" : "My Plan") : tr(archiveReadView(view))}</h1>
-              {(view === "Today" || homeAppearance) && <time>{new Intl.DateTimeFormat(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</time>}
+              {targetPlan && <div className="targetPlanDateHost" ref={setPlanDateHost} />}
+              {!targetPlan && (view === "Today" || homeAppearance) && <time>{new Intl.DateTimeFormat(language === "cs" ? "cs-CZ" : "en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date())}</time>}
               {view === "Today" && !targetPlan && <TodayHeaderMeta app={app} />}
             </div>
             {targetPlan && <div className="v2PlanAccentHost" ref={setPlanAccentHost} />}
           </div>
           {scopeSwitcher && <TargetScopeSwitcher language={language} variant={targetPlan ? "plan" : "lists"} />}
-          {scopeList==="note"&&targetPrivateNoteAreas&&<button type="button"
-            className="targetScopeAreaChooserButton" data-testid="target-private-area-open"
-            onClick={()=>openAreaChooser(false,"note")}>{targetPrivateNoteCreate
-              ?(language==="cs"?"Nová soukromá poznámka":"New private note")
-              :(language==="cs"?"Oblasti pro novou poznámku":"Areas for a new note")}</button>}
+          {scopeList==="note"&&targetPrivateNoteAreas&&<div className="targetNoteCreateAction">
+            <button type="button" className="targetScopeCreateAction" data-testid="target-private-area-open"
+              onClick={()=>openAreaChooser(false,"note")}>{targetPrivateNoteCreate
+                ?(language==="cs"?"Nová soukromá poznámka":"New private note")
+                :(language==="cs"?"Oblasti pro novou poznámku":"Areas for a new note")}</button>
+          </div>}
           {legacySearchSurfaces.heldBack && !targetOverview && <HeldBack app={app} />}
           {taskCaptureReady&&<TargetPrivateTaskCreatedNotice language={language}
             onCreated={closeAreaChooser}
@@ -381,7 +377,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
           <AgentsView app={app} />
           <SettingsView app={app} />
           {targetPlan && targetMyPlan
-            ? <TargetMyPlan gates={targetMyPlan} planningRead={Boolean(targetPlanning?.deferLoad)} calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} titleAccentHost={planAccentHost} />
+            ? <TargetMyPlan gates={targetMyPlan} planningRead={Boolean(targetPlanning?.deferLoad)} calendarFeed={{fresh:app.calendarFresh,sourceCount:app.calendarSources.length,events:app.calendarEvents}} language={language} scopeDriven={scopesOn} taskDetail={detailGates.task} titleAccentHost={planAccentHost} dateHost={planDateHost} />
             : scopeList
               ? <TargetScopeLists key={scopeList==="note"?scopeList+":"+noteListRevision:scopeList} kind={scopeList} language={language}
                 detail={scopeList === "project" ? detailGates.project : detailGates.note}

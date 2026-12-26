@@ -25,15 +25,16 @@ test("UI-04d: v1 calendar has a single human status, no raw timezone or duplicat
   assert.match(src, /const previewCalendar = mobileDesignV1Preview/);
   assert.match(src, /const v1Status = calendarV1SurfaceState\(\{/);
   assert.match(src, /selectedOtherDay: remoteDay/);
-  assert.match(src, /data-calendar-v1-status=\{v1Status\}/);
-  assert.match(src, /v1Status === "selected-day" \? null/);
-  assert.match(src, /v1Status === "stale" \? `\$\{tr\("calendarStale"\)\} \$\{tr\("freeWindowsAreHidden"\)\}`/);
-  assert.match(src, /\{previewCalendar \? \([\s\S]*?\) : \(\s*<>\s*<p className="attentionMeta">\{tr\("sourceConnectedReadOnly"\)\} · \{calendarTimezone\}/);
-  assert.match(src, /\{!previewCalendar && calendarStatus && <p role="status">\{calendarStatus\}<\/p>\}/);
-  assert.match(src, /\{previewCalendar && showPreviewRefreshFailure && <p role="alert" data-calendar-v1-refresh-failed>/);
+  assert.match(src, /data-calendar-v1-status=\{previewCalendar&&!remoteDay\?sourceState:undefined\}/);
+  assert.match(src, /data-calendar-v1-status=\{previewCalendar\?v1Status:undefined\}/);
+  assert.match(src, /!remoteDay && <p role="status" className="calendarFreshness fresh"/);
+  assert.match(src, /tr\(sourceState === "disconnected" \? "calendarDisconnected" : "calendarStale"\)/);
+  assert.match(src, /<span className="srOnly"> \{tr\("freeWindowsAreHidden"\)\}/);
+  assert.match(src, /!previewCalendar && !sourceState && <p className="attentionMeta">\{tr\("sourceConnectedReadOnly"\)\} · \{calendarTimezone\}/);
+  assert.match(src, /!previewCalendar && !failed && calendarStatus && <p role="status">\{calendarStatus\}/);
+  assert.match(src, /failed \? <div className="calendarSourceNotice" data-calendar-v1-refresh-failed>\s*<p role="alert">/);
   assert.match(src, /shownDay !== calendarToday && <p role="status" className="attentionMeta">/);
-  // The legacy fallback still shows the historical connection diagnostics.
-  assert.match(src, /\{calendarSources\.map\(\(source\) => <p className="attentionMeta"/);
+  assert.match(src, /!previewCalendar && calendarSources\.map\(source => <p className="attentionMeta"/);
 });
 
 test("UI-04d: one Today button and accessible swipeable day bubbles replace week arrows", () => {

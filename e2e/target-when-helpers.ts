@@ -93,3 +93,14 @@ export function mondayOf(day:string):string{
   d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7));
   return d.toISOString().slice(0,10);
 }
+
+export async function touchSwipe(page:Page,from:[number,number],to:[number,number]){
+  const cdp=await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
+  const point=(x:number,y:number)=>({x,y,id:1});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(...from)]});
+  for(let i=1;i<=6;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",
+    touchPoints:[point(from[0]+(to[0]-from[0])*i/6,from[1]+(to[1]-from[1])*i/6)]});
+  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
+}

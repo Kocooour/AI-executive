@@ -1,3 +1,4 @@
+import {touchSwipe} from "./target-when-helpers";
 /** #529 (V2 PR 7): quick completion and When popover through the REAL isolated personal-v1 stack
  * (browser -> Next routes -> real SQLite). No route mocking, no fabricated DOM. Run in the
  * personal acceptance workflow (LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true) at 390 and 1280 px.
@@ -135,16 +136,6 @@ async function projectFeedbackLayout(page:Page,row:Locator,width:number){
   expect(rb.x+rb.width).toBeLessThanOrEqual(rowBox.x+rowBox.width+1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth),
     "no horizontal scroll at "+width).toBe(true);
-}
-async function touchSwipe(page:Page,from:[number,number],to:[number,number]){
-  const cdp=await page.context().newCDPSession(page);
-  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:1});
-  const point=(x:number,y:number)=>({x,y,id:1});
-  await cdp.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[point(...from)]});
-  for(let i=1;i<=6;i++)await cdp.send("Input.dispatchTouchEvent",{type:"touchMove",
-    touchPoints:[point(from[0]+(to[0]-from[0])*i/6,from[1]+(to[1]-from[1])*i/6)]});
-  await cdp.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-  await cdp.send("Emulation.setTouchEmulationEnabled",{enabled:false});
 }
 
 for(const width of [390,1280]){

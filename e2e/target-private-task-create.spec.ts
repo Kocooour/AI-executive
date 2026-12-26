@@ -1009,6 +1009,7 @@ for(const width of [390,1280]){
     });
     await page.goto("/?view=Calendar&scope=personal");
     const input=page.locator(".searchField input");
+    if(width===390)await page.getByRole("button",{name:"Hledání",exact:true}).click();
     await input.fill("integration");
     const search=page.getByTestId("target-main-title-search");
     await expect(search).toBeVisible();

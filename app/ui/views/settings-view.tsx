@@ -11,7 +11,7 @@ import InboxAIConsentSettings from "../target-inbox-ai-consent-settings";
 import TargetPushSettings from "../target-push-settings";
 
 const settingsTabLabels: Record<string, string> = {
-  general: "settingsGeneral", workspace: "workspace", access: "access", notifications: "settingsNotifications",
+  general: "settingsGeneral", workspace: "settingsWorkspace", access: "access", notifications: "settingsNotifications",
   calendar: "settingsCalendar", mail: "settingsMail", data: "settingsData", context: "settingsContext",
 };
 
@@ -206,7 +206,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 <p>{tr("refreshInstalledIcon")}</p>
               </section>
               <section hidden={settingsSection !== "workspace"}>
-                <h2>{tr("workspace")}</h2>
+                <h2>{tr("settingsWorkspace")}</h2>
                 <label>
                   {tr("currentView")}
                   <select

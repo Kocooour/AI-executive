@@ -12,3 +12,10 @@
 /* V2: no user-agent grey button; the in-progress state stays readable. */
 .targetInboxAIConsent>button:disabled{cursor:progress;color:var(--muted)}
 @media(max-width:480px){.targetInboxAIConsent{padding:.75rem;margin:.75rem 0}}
+
+.consentLoadingRow {
+  width: min(100%, 22rem);
+  height: 24px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-subtle);
+}

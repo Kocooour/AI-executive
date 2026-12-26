@@ -187,11 +187,13 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
   const toolbar=plan.locator(".stagingMyPlanToolbar");
   const fab=page.locator('[data-target-private-capture-fab="mobile"]');
   await expect(scope).toBeVisible();
-  await expect(toolbar).toBeVisible();
+  await expect(toolbar).toHaveCount(0);
+  const dateControl=page.locator(".pageTitleRow .targetPlanDateEditor");
+  await expect(dateControl).toBeVisible();
   await expect(fab).toBeVisible();
   await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
   await expect(page.locator("html")).toHaveCSS("font-size","32px");
-  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[toolbar,":scope > label, :scope > button, input, select"]] as const){
+  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[dateControl,"button"]] as const){
     const bounds=await container.boundingBox();
     if(!bounds)throw Error("Missing container bounds");
     expect(bounds.x).toBeGreaterThanOrEqual(-1);
@@ -205,15 +207,8 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
       expect(await item.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     }
   }
-  const buttons=toolbar.locator(":scope > button");
-  await expect(buttons).toHaveCount(2);
-  const first=(await buttons.nth(0).boundingBox())!,second=(await buttons.nth(1).boundingBox())!;
-  const bar=(await toolbar.boundingBox())!;
-  expect(first.width).toBeGreaterThanOrEqual(bar.width-2);
-  expect(second.width).toBeGreaterThanOrEqual(bar.width-2);
-  expect(second.y).toBeGreaterThanOrEqual(first.y+first.height);
-  // A fixed FAB must leave each control fully reachable above it when scrolled into view.
-  for(const control of await toolbar.locator("input,select,button").all()){
+  // A fixed FAB must leave the single date control reachable at larger text sizes.
+  for(const control of await dateControl.getByRole("button").all()){
     await control.evaluate(el=>el.scrollIntoView({block:"center"}));
     const box=(await control.boundingBox())!,floating=(await fab.boundingBox())!;
     expect(box.x+box.width<=floating.x||box.x>=floating.x+floating.width||
@@ -232,6 +227,100 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
 });
 
 for(const width of [390,1280]){
+  test("#565: the scope switcher stays in place during the next authorized read at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    const title="Scope layout "+width+" "+Math.random().toString(36).slice(2,8);
+    await page.locator('[data-target-private-capture-fab="'+(width===390?"mobile":"desktop")+'"]').click();
+    await page.getByTestId("target-capture-task-kind").click();
+    await page.getByTestId("target-private-task-area").selectOption({label:store.seed.areaTitle});
+    await page.getByTestId("target-private-task-form").getByRole("textbox",{name:"Název úkolu"}).fill(title);
+    await page.getByTestId("target-private-task-save").click();
+    await expect(page.getByTestId("target-private-task-created")).toBeVisible();
+    await page.getByRole("button",{name:"Skrýt",exact:true}).click();
+    await pickWhenDay(page,plan,title,localDay(0));
+
+    const switcher=page.getByTestId("target-scope-switcher");
+    const accent=page.getByTestId("v2-plan-title-accent");
+    await expect(accent).toBeVisible();
+    await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+    const before=await switcher.boundingBox();
+    expect(before).not.toBeNull();
+
+    // Hold only the new request. Once released it goes to the real SQLite-backed route.
+    const allSlice=(url:URL)=>url.pathname==="/api/target-staging/my-plan/slice"&&url.searchParams.get("areaFilter")==="all";
+    let releaseRead!:()=>void;
+    const waitForRead=new Promise<void>(resolve=>{releaseRead=resolve;});
+    await page.route(allSlice,async route=>{await waitForRead;await route.continue();});
+    try{
+      const started=page.waitForRequest(request=>allSlice(new URL(request.url())));
+      await switcher.locator('[data-scope-option="all"]').click();
+      await started;
+      await expect(switcher.locator('[data-scope-option="all"]')).toHaveAttribute("aria-checked","true");
+      await expect(accent).toHaveCount(0);
+      expect(await switcher.boundingBox()).toEqual(before);
+    }finally{
+      releaseRead();
+    }
+    await expect(accent).toBeVisible();
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();
+    expect(await switcher.boundingBox()).toEqual(before);
+  });
+
+  test("#565: a failed My Plan read offers Zkusit znovu at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    const slice=(url:URL)=>url.pathname==="/api/target-staging/my-plan/slice";
+    let failing=true;
+    await page.route(slice,route=>failing
+      ?route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:"unavailable"})})
+      :route.continue());
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    await expect(plan.getByRole("alert")).toBeVisible();
+    const retry=plan.getByTestId("target-my-plan-retry");
+    await expect(retry).toHaveText("Zkusit znovu");
+    const box=(await retry.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    failing=false;
+    const reread=page.waitForResponse(response=>slice(new URL(response.url()))&&response.status()===200);
+    await retry.click();
+    await reread;
+    await expect(retry).toHaveCount(0);
+    await expect(plan.getByRole("alert")).toHaveCount(0);
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
+  });
+
+  test("#565: the revealed day field keeps a year typed digit by digit at "+width+"px",async({page})=>{
+    if(!store)throw new Error("Requires the real isolated target store");
+    await page.setViewportSize({width,height:844});
+    // Without showPicker() (as on iOS) the day control reveals the native field instead.
+    await page.addInitScript(()=>{Object.defineProperty(HTMLInputElement.prototype,"showPicker",{value:undefined,configurable:true});});
+    const years:string[]=[];
+    page.on("request",request=>{
+      const url=new URL(request.url());
+      if(url.pathname==="/api/target-staging/my-plan/slice")years.push((url.searchParams.get("evaluationDate")??"").slice(0,4));
+    });
+    await page.goto("/?view=MyPlanPreview&scope=personal");
+    const plan=page.getByTestId("target-my-plan");
+    await expect(plan.getByRole("region",{name:/^Dnes a dřívější/})).toBeVisible();
+    await page.locator(".targetPlanDateDisplay").click();
+    const field=page.locator(".targetPlanDateEditor input[type=date]");
+    await expect(field).toBeFocused();
+    const before=await field.inputValue();
+    const target=String(Number(before.slice(0,4))+2);
+    // Chromium's cs-CZ date field: day, month, year. Move to the year segment and type it.
+    await page.keyboard.press("ArrowRight");await page.keyboard.press("ArrowRight");
+    for(const digit of target)await page.keyboard.press(digit);
+    await expect(field).toHaveValue(target+before.slice(4));
+    await expect(field).toBeFocused();
+    await expect.poll(()=>years.includes(target)).toBe(true);
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".targetPlanDateDisplay")).toBeFocused();
+  });
+
   test("one owner, private Areas only: the whole daily loop on the real store at "+width+"px",async({page})=>{
     test.setTimeout(180_000);
     if(!store)throw new Error("The isolated target store was not created");
@@ -273,11 +362,11 @@ for(const width of [390,1280]){
     const dateValue=await dateEditor.inputValue();
     const [year,month,day]=dateValue.split("-");
     const localizedDate=new RegExp("^(po|út|st|čt|pá|so|ne) "+Number(day)+"\\. "+Number(month)+"\\. "+year+"$");
-    await expect(dateDisplay).toHaveText(localizedDate);
-    await expect(dateEditor).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
-    await dateEditor.focus();
-    await expect(dateEditor).toBeFocused();
-    await expect(dateDisplay).toHaveCSS("visibility","hidden");
+    await expect(dateDisplay).toHaveText(new RegExp(localizedDate.source.replace(" "+year+"$", " ▾$")));
+    await expect(dateDisplay).toHaveAccessibleName(new RegExp("^Den: "+localizedDate.source.slice(1)));
+    await dateDisplay.focus();
+    await expect(dateDisplay).toBeFocused();
+    await expect(dateDisplay).toBeVisible();
     await page.locator(".pageTitleRow h1").focus();
     await expect(dateDisplay).toHaveCSS("visibility","visible");
     expect(count(calls,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
@@ -547,8 +636,9 @@ for(const width of [390,1280]){
 
     // 9. Main Search finds the renamed task, project and note by title (every search is a fresh server read).
     const search=async()=>{
+      if(width===390)await page.getByRole("button",{name:"Hledání",exact:true}).click();
       const input=page.locator(".searchField input");
-      await input.fill(token); // Focus/typing navigates to Search and never fetches.
+      await input.fill(token);
       const section=page.getByTestId("target-main-title-search");
       await expect(section).toBeVisible();
       const mark=calls.length;
@@ -582,11 +672,11 @@ for(const width of [390,1280]){
     await openMyPlan();
     await planRow(taskRenamed).click();
     await detail.getByTestId("target-detail-edit-delete").click();
+    const planMark=calls.length;
     await detail.getByTestId("target-detail-edit-confirm-yes").click();
     await expect(detail.getByTestId("target-detail-edit-deleted")).toBeVisible();
-    const planMark=calls.length;
     await closeDetail();
-    await page.getByRole("button",{name:"Obnovit"}).click();
+    await expect(page.getByTestId("target-my-plan").getByRole("button",{name:"Obnovit",exact:true})).toHaveCount(0);
     await expect.poll(()=>readsAfter(planMark,"GET",/\/my-plan\/slice$/)).toBeGreaterThan(0);
     await expect(today).toBeVisible();
     await expect(tomorrow).toBeVisible();

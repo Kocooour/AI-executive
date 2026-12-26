@@ -384,11 +384,11 @@ export function TargetHomeAttention({language,openable,onRefusal,generation,when
   const feedback=<p ref={feedbackRef} className="targetHomeAttentionFeedback" role="status"
     aria-live="polite" aria-atomic="true" tabIndex={-1}>{notice}</p>;
   const panel=()=>{
-  if(state.kind==="loading")return <p role="status">{t.loading}</p>;
+  if(state.kind==="loading")return <p role="status" className="srOnly">{t.loading}</p>;
   if(state.kind==="error")return <section role="status"><p>{t.error}</p>
     <button ref={retryRef} type="button" onClick={()=>reload()}>{t.retry}</button></section>;
   const {page}=state;
-  if(page.explanationLanguage!==language||!page.explanations)return <p role="status">{t.loading}</p>;
+  if(page.explanationLanguage!==language||!page.explanations)return <p role="status" className="srOnly">{t.loading}</p>;
   const visible=expanded?page.items:page.items.slice(0,HOME_ATTENTION_LIMIT);
   // A just completed card lingers briefly as a check beside its Undo (D1), even if the re-read dropped it.
   const items=quick?quick.rows(visible,"attention"):visible;
