@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./fixtures";
-import { openSettings, settingsSections } from "./helpers";
+import { confirmDialog, openSettings, settingsSections } from "./helpers";
 import { startGmailMock, mockGmailRefresh } from "./gmail-mock";
 import { gmailMockPort } from "../playwright.config";
 import { sealMail } from "../lib/mail-gmail";
@@ -136,6 +136,26 @@ for (const width of [390, 1280]) {
       // Both connections of the same address stay manageable, told apart by the older space.
       await expect(settings.getByText("first-574@example.invalid")).toHaveCount(2);
       await expect(settings.getByText("Gmail · Pouze ke čtení · Tým 574").or(settings.locator("small", { hasText: "Tým 574" })).first()).toBeVisible();
+      // Turning one account off while the status is unavailable leaves the other accounts unknown, not "off".
+      await page.route("**/api/mail/gmail/sync", (route) => route.request().postDataJSON().action === "status"
+        ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"temporary"}' })
+        : route.fulfill({ contentType: "application/json", body: '{"accounts":[]}' }));
+      await settingsSections(page).filter({ hasText: "Kalendář" }).click();
+      await settingsSections(page).filter({ hasText: "Pošta" }).click();
+      const accounts = settings.getByRole("heading", { name: "Synchronizace metadat" });
+      const unknown = settings.getByText("Stav neznámý", { exact: true });
+      await expect(settings.getByText("second-574@example.invalid")).toBeVisible();
+      const connected = await accounts.count();
+      expect(connected).toBeGreaterThanOrEqual(mails.length);
+      await expect(unknown).toHaveCount(connected);
+      const disabled = page.waitForResponse((response) => response.url().endsWith("/api/mail/gmail/sync")
+        && response.request().postDataJSON().action === "disable");
+      await settings.getByRole("button", { name: "Vypnout a smazat metadata" }).first().click();
+      await confirmDialog(page).getByRole("button", { name: "Vypnout a smazat" }).click();
+      await disabled;
+      await expect(settings.getByRole("button", { name: "Vypnout a smazat metadata" }).first()).toBeEnabled();
+      await expect(unknown).toHaveCount(connected);
+      await page.unroute("**/api/mail/gmail/sync");
       await settingsSections(page).filter({ hasText: "Starší prostory" }).click();
       await expect(settings.getByText("Tato volba platí jen pro Agenty a Kontext.")).toBeVisible();
       await page.getByLabel("Aktuální pohled").selectOption("personal");

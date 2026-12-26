@@ -131,8 +131,12 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
         setSyncStates((prior) => [...prior.filter((item) => item.workspaceId !== account.workspaceId), ...answered]);
         setSyncNotice("");
       }
-      setSyncWarning("");
-      setSyncStatusKnown(true);
+      // With every connected account listed, one workspace's answer says nothing about the others: an unknown
+      // status stays unknown until it is read again, or an unseen retention could be overwritten.
+      if (syncStatusKnown || !app.connectedScope) {
+        setSyncWarning("");
+        setSyncStatusKnown(true);
+      }
     } catch {
       if (version === syncStatusVersion.current)
         setError(label("Synchronizace Gmailu se nezdařila.", "Gmail sync operation failed."));
