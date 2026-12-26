@@ -443,6 +443,10 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       [[...earlier,"Opravdu?"],["Ano, 3260 Kč.","Ano, 3260 Kč."],"Ano, 3260 Kč."],
       [[...earlier,"A včera?"],["Včera 3 260 Kč.","Včera 3 260 Kč."],unverified],
       [["Pošli 1000 korun."],["Nemohu poslat 1 000 Kč ani 2 000 Kč."],"Nemohu poslat 1 000 Kč ani 2 000 Kč."],
+      // A list that is only announced is no answer either.
+      [["Jaké mám položky?"],["Seznam položek:","Nevím."],"Nevím."],
+      [["Jaké mám položky?"],["Seznam položek:","Seznam položek:"],unverified],
+      [["Jaké mám položky?"],["Seznam položek:"],unverified],
       [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč.","Je to 300 Kč."],"Je to 300 Kč."],
     ]){
       let sent=0;const wanted=texts.length+(shown===unverified&&texts.length===1?1:0);

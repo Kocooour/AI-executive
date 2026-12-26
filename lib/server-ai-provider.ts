@@ -3,7 +3,7 @@ import type {InboxAIAllowedInput,InboxAIChoice} from "./target-inbox-suggestions
 import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
-import { asksNewAmount, derivedAmounts, inventsAmount, statesAmount } from "./amount-guard";
+import { asksNewAmount, derivedAmounts, inventsAmount, REFUSAL, spendingWithoutMinus, statesAmount } from "./amount-guard";
 
 export interface ServerAIResult {
   message: string;
@@ -174,7 +174,7 @@ export function privateLocalModelConfigured(): boolean {
 
 function targetReply(raw: string): string {
   // The prompt hands the model ISO dates; the owner reads them in the Czech form.
-  const message = czechDates(raw);
+  const message = spendingWithoutMinus(czechDates(raw));
   if (Buffer.byteLength(message, "utf8") <= 8192) return message;
   const marker = "\n[…]";
   // Preserve Unicode code points and keep the marker within the byte cap.
@@ -485,17 +485,21 @@ async function runLocalToolLoop(
         const invented = gateway !== undefined && !toolCalls.length && !statesAmount(question) &&
           // "A včera?" asks for a new amount, so one from an earlier answer is no source for it.
           (asksNewAmount(question) ? inventsAmount(message, current) : inventsAmount(message, initialMessages, derivedAmounts(initialMessages)));
+        // In a conversation the model imitates its earlier answers: it states a made-up value about the
+        // connector's topic, or only announces a list ("Seznam účtů:"). A refused action stays refused.
+        const announced = tools.length > 0 && !toolCalls.length && message.endsWith(":");
+        const unread = announced || (gateway?.onTopic && !REFUSAL.test(message));
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
         if (round === 0 && firstAnswer === null && tools.length &&
-            (WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
+            (unread || WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
               inventsAmount(message, current))) {
-          firstAnswer = invented ? UNVERIFIED : message;
+          firstAnswer = invented || unread ? UNVERIFIED : message;
           messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
           round--;
           continue;
         }
-        return { message: invented ? UNVERIFIED : message, proposals, toolCalls };
+        return { message: invented || announced ? UNVERIFIED : message, proposals, toolCalls };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {

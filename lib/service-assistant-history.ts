@@ -82,7 +82,7 @@ export function asMessages(earlier: readonly Exchange[]): LocalToolMessage[] {
     return [
       { role: "user", content: question },
       ...(calls.length ? [{ role: "assistant" as const, content: null, tool_calls: calls }] : []),
-      ...calls.map(({ id }) => ({ role: "tool" as const, tool_call_id: id, content: "(starší výsledek už není k dispozici)" })),
+      ...calls.map(({ id }) => ({ role: "tool" as const, tool_call_id: id, content: "(starší výsledek už není k dispozici, pro další dotaz zavolej nástroj znovu)" })),
       { role: "assistant", content: answer },
     ];
   });
