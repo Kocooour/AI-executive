@@ -60,6 +60,7 @@ import { useAppBadge } from "./hooks/use-app-badge";
 import { useSync } from "./hooks/use-sync";
 import { localizeServerError } from "../../lib/server-errors";
 import { legacyInboxMailViewFor, retiredArchiveAddress, retiredArchiveView } from "../../lib/target-shell-views";
+import { CONNECTED_SCOPE, connectedScopeQuery } from "../../lib/connected-scope";
 import { workspaceTone } from "./workspace-tone";
 
 // All client state, effects and handlers of the Lumi app shell, moved verbatim from app/page.tsx.
@@ -458,6 +459,12 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   }, [activeWorkspaceId, writeWorkspaceId, view, authState, capture, assistantOpen, moreOpen]);
   const calendarWorkspaceSelection = useRef("personal");
   calendarWorkspaceSelection.current = activeWorkspaceId === "all" ? writeWorkspaceId : activeWorkspaceId;
+  // personal-v1 has no workspace menu (#574): calendars and mail show everything connected there. Other
+  // profiles keep reading the selected workspace.
+  const connectedScope = preferTargetPlan;
+  const calendarScope = connectedScope ? CONNECTED_SCOPE : calendarWorkspaceSelection.current;
+  const calendarScopeSelection = useRef(calendarScope);
+  calendarScopeSelection.current = calendarScope;
   // Context commands. One user intent keeps one idempotency key (and, for a new object, one id)
   // until it succeeds or the draft behind it changes, so a retry after a lost response is the same
   // command and cannot duplicate. The refs below also bind every response to the object it was
@@ -963,14 +970,14 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     }
   }
 
-  async function loadCalendar(workspaceId = activeWorkspaceId === "all" ? writeWorkspaceId : activeWorkspaceId) {
+  async function loadCalendar(scope = calendarScope) {
     const loadVersion = ++calendarLoadVersion.current;
     const from = Date.now() - 24 * 60 * 60_000;
     const to = Date.now() + 14 * 24 * 60 * 60_000;
-    const response = await fetch(`/api/calendar?workspaceId=${encodeURIComponent(workspaceId)}&from=${from}&to=${to}`, { cache: "no-store" });
+    const response = await fetch(`/api/calendar?${connectedScopeQuery(scope)}&from=${from}&to=${to}`, { cache: "no-store" });
     if (!response.ok) throw new Error(tr("calendarUnavailable"));
     const data = await response.json();
-    if (loadVersion !== calendarLoadVersion.current || calendarWorkspaceSelection.current !== workspaceId) return;
+    if (loadVersion !== calendarLoadVersion.current || calendarScopeSelection.current !== scope) return;
     setCalendarSources(Array.isArray(data.sources) ? data.sources : []);
     setCalendarEvents(Array.isArray(data.events) ? data.events : []);
     setCalendarFreshNow(Date.now());
@@ -988,17 +995,18 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     try {
       const response = await fetch("/api/calendar", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action, sourceId, workspaceId, label: calendarLabel, url: calendarUrl }),
+        // A new calendar has no visible workspace choice in personal-v1; it is stored under the personal one.
+        body: JSON.stringify({ action, sourceId, workspaceId: connectedScope ? personalWorkspaceId : workspaceId, label: calendarLabel, url: calendarUrl }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(localizeServerError(data.error, tr) || tr("calendarActionFailed"));
       setCalendarUrl("");
-      await loadCalendar(workspaceId);
+      await loadCalendar();
       await loadDayPlan(workspaceId, calendarToday);
       setCalendarStatus(tr(action === "connect" ? "calendarConnectedReadOnly" : action === "refresh" ? "calendarRefreshed" : "calendarWasDisconnected"));
     } catch (error) {
       setCalendarUrl("");
-      await loadCalendar(workspaceId).catch(() => undefined);
+      await loadCalendar().catch(() => undefined);
       setCalendarStatus(error instanceof Error ? error.message : tr("calendarActionFailed"));
     } finally {
       setCalendarBusy(false);
@@ -1501,13 +1509,18 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     finally { contextInFlight.current.delete(busyKey); setContextInboxBusy(""); }
   }
 
+  // On its own dependency, so choosing an older workspace in Settings leaves the connected calendars as they are.
+  useEffect(() => {
+    if (authState !== "ready") return;
+    setCalendarSources([]);
+    setCalendarEvents([]);
+    loadCalendar(calendarScope).catch(() => undefined);
+  }, [authState, calendarScope]);
+
   useEffect(() => {
     if (authState !== "ready") return;
     loadAgents().catch(() => undefined);
     const workspaceId = activeWorkspaceId === "all" ? writeWorkspaceId : activeWorkspaceId;
-    setCalendarSources([]);
-    setCalendarEvents([]);
-    loadCalendar(workspaceId).catch(() => undefined);
     loadDurableContext(workspaceId).catch(() => setContextStatus(tr("contextIsUnavailable")));
     setContextClaims([]);
     currentContextHistory.current = { undo: null, redo: null, recent: [] };
@@ -4827,6 +4840,9 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   return {
     mailSourceToOpen,
     legacyMailInboxView,
+    calendarScope,
+    calendarScopeSelection,
+    connectedScope,
     inboxTab,
     setInboxTab,
     projectsAttention,

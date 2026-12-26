@@ -106,7 +106,8 @@ export function Sidebar({ app, navigation, targetPlan = false, onTargetCapture }
           <span className="brandMark" aria-hidden="true"><span className="v2LumiSpark">✦</span></span>
           <span><strong>Lumi</strong><small>{tr("appTagline")}</small></span>
         </div>
-        <div className="workspaceSwitcher">
+        {/* #574: personal-v1 has one switcher, Vše / Osobní / Sdílené under the page title. */}
+        {!personalV1 && <div className="workspaceSwitcher">
           <button
             className="workspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
@@ -153,7 +154,7 @@ export function Sidebar({ app, navigation, targetPlan = false, onTargetCapture }
               </button>
             </div>
           )}
-        </div>
+        </div>}
         <nav aria-label={tr("mainNavigation")}>
           {navViews.map((x) => {
             const planPreview = mobileDesignV1Preview && x === "MyPlanPreview";

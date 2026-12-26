@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { authenticationBinding, isAuthenticated } from "../../../../lib/auth";
 import { fenceRestoredClient } from "../../../../lib/restore-fence";
 import { HttpInputError, enforceRateLimit, readJsonBody, requireSameOrigin } from "../../../../lib/http-security";
-import { disconnectMailAccount, listMailAccounts, MailError, startGmailAuthorization } from "../../../../lib/mail-gmail";
+import { disconnectMailAccount, listConnectedMailAccounts, listMailAccounts, MailError, startGmailAuthorization } from "../../../../lib/mail-gmail";
+import { ConnectedScopeError, connectedScopeRequested } from "../../../../lib/connected-scope";
 import { recordSecurityEvent } from "../../../../lib/security-audit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
-const fail = (error: unknown) => json(
+const fail = (error: unknown) => error instanceof ConnectedScopeError ? json({ error: error.message }, 400) : json(
   { error: error instanceof MailError || error instanceof HttpInputError ? error.message : "Mail request failed" },
   error instanceof MailError || error instanceof HttpInputError ? error.status : 500,
 );
@@ -18,7 +19,10 @@ export async function GET(request: Request) {
   const limited = enforceRateLimit(request, "gmail-accounts-read", 120, 10 * 60_000);
   if (limited) return json({ error: limited.error }, limited.status);
   try {
-    const workspaceId = new URL(request.url).searchParams.get("workspaceId") || "";
+    const params = new URL(request.url).searchParams;
+    if (connectedScopeRequested(params.get("scope"), params.get("workspaceId")))
+      return json({ accounts: listConnectedMailAccounts() });
+    const workspaceId = params.get("workspaceId") || "";
     return json({ accounts: listMailAccounts(workspaceId) });
   } catch (error) { return fail(error); }
 }

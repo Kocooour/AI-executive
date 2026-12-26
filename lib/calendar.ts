@@ -457,6 +457,33 @@ export function listCalendarEvents(workspaceId: string, from: number, to: number
     .map((row) => JSON.parse(String((row as { payload: string }).payload)) as CalendarEvent);
 }
 
+/**
+ * Events of every connected calendar of the instance owner, whatever legacy workspace each calendar is
+ * stored under (#574, #573); listCalendarSources() is the matching list of sources. Duplicates are kept.
+ * Calendars carry no user id yet: before a second identity can sign in, this has to filter by owner.
+ */
+export function listAllCalendarEvents(from: number, to: number) {
+  if (to <= from || to - from > 120 * 24 * 60 * 60_000) throw new Error("Invalid calendar range");
+  return getDatabase().prepare(`SELECT payload FROM calendar_events
+    WHERE end_at > ? AND start_at < ? ORDER BY start_at, id LIMIT ?`)
+    .all(from, to, MAX_EVENTS)
+    .map((row) => JSON.parse(String((row as { payload: string }).payload)) as CalendarEvent);
+}
+
+/**
+ * For display: an event read from several calendars (same UID, place in the series, time and name) appears
+ * once. A copy that occupies time wins over a free one, so the owner never looks available by mistake.
+ */
+export function uniqueCalendarEvents(events: CalendarEvent[]) {
+  const unique = new Map<string, CalendarEvent>();
+  for (const event of events) {
+    const key = JSON.stringify([event.uid, event.slotKey || event.occurrenceKey, event.start, event.end, event.title]);
+    const known = unique.get(key);
+    if (!known || (event.busy && !known.busy)) unique.set(key, event);
+  }
+  return [...unique.values()];
+}
+
 function zonedDateTimeToMs(dateValue: string, timeValue: string, timeZone: string) {
   const [year, month, date] = dateValue.split("-").map(Number);
   const [hour, minute] = timeValue.split(":").map(Number);
