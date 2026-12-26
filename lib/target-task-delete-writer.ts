@@ -147,6 +147,67 @@ export function verifyTargetTaskDeleteCommand(
 }
 
 /**
+ * Tombstone, DELETE, receipt and audit of one live task, inside the caller's pinned BEGIN IMMEDIATE.
+ * The caller has already proven the write right, the CAS revision and the pin. False means nothing may
+ * be committed: the caller must return without calling `commit`, which rolls everything back.
+ */
+export function deleteTargetTaskRowLocked(
+  db: DatabaseSync, actor: string,
+  request: { taskId: string; expectedRevision: string; receiptKey: string; receiptDigest: string; restoreGeneration: string },
+): boolean {
+  const before = db.prepare(`
+    SELECT t.revision AS revision, a.id AS area_id, a.policy_revision AS policy_revision
+      FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+      JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
+     WHERE t.id=?
+  `).get(request.taskId) as { revision: number; area_id: string; policy_revision: number } | undefined;
+  if (!before) return false;
+  // Capacity fails closed before anything is written.
+  const count = (sql: string, ...args: string[]) =>
+    (db.prepare(sql).get(...args) as { n: number }).n;
+  if (count("SELECT COUNT(*) AS n FROM metadata WHERE key LIKE ?",
+        TARGET_STAGING_DELETE_RECEIPT_PREFIX + "%") >= TARGET_STAGING_MAX_RECEIPTS ||
+      count("SELECT COUNT(*) AS n FROM task_delete_audit") >= TARGET_STAGING_AUDIT_MAX_EVENTS ||
+      count("SELECT COUNT(*) AS n FROM task_tombstones") >= TARGET_STAGING_MAX_TOMBSTONES) return false;
+  const committedAt = Date.now();
+  if (!Number.isSafeInteger(committedAt) || committedAt <= 0) return false;
+
+  // The tombstone's change_seq is the exact next log sequence (verified again
+  // by task_tombstones_consistency); the DELETE's trigger then logs it under
+  // that very sequence. Read back below, never assumed.
+  const nextSeq = Number((db.prepare("SELECT COALESCE(MAX(seq),0)+1 AS n FROM change_log")
+    .get() as { n: number }).n);
+  const tombstoneRevision = before.revision + 1;
+  db.prepare(`INSERT INTO task_tombstones(id,area_id,revision,change_seq,deleted_at_ms)
+    VALUES (?,?,?,?,?)`).run(request.taskId, before.area_id, tombstoneRevision, nextSeq, committedAt);
+  if (db.prepare("DELETE FROM tasks WHERE id=?").run(request.taskId).changes !== 1) return false;
+  const logged = db.prepare(`SELECT seq, area_id, revision FROM change_log
+    WHERE entity_kind='task' AND entity_id=? AND op='tombstone'`)
+    .all(request.taskId) as { seq: number; area_id: string; revision: number }[];
+  const stored = db.prepare("SELECT change_seq, area_id, revision FROM task_tombstones WHERE id=?")
+    .get(request.taskId) as { change_seq: number; area_id: string; revision: number } | undefined;
+  if (logged.length !== 1 || !stored || logged[0].seq !== nextSeq ||
+      stored.change_seq !== nextSeq || logged[0].area_id !== before.area_id ||
+      stored.area_id !== before.area_id || logged[0].revision !== tombstoneRevision ||
+      stored.revision !== tombstoneRevision) return false;
+
+  db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(request.receiptKey, request.receiptDigest);
+  // Content-free: no title or credential material enters the audit trail.
+  db.prepare(`
+    INSERT INTO task_delete_audit(
+      receipt_key, actor_user_id, task_id, area_id, policy_revision,
+      revision_before, tombstone_revision, change_seq, expected_revision,
+      restore_generation, committed_at_ms
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+  `).run(
+    request.receiptKey, actor, request.taskId, before.area_id, before.policy_revision,
+    before.revision, tombstoneRevision, nextSeq, request.expectedRevision,
+    request.restoreGeneration, committedAt,
+  );
+  return true;
+}
+
+/**
  * `durableSessionTokenHash` binds the mutation to a durable staging session
  * (R2-ID.1) whose row, expiry and identity epoch are verified INSIDE the write
  * transaction, before any change and again immediately before COMMIT.
@@ -194,56 +255,11 @@ export function deletePreflightedTargetTask(
     if (targetTaskWriteRevision(db, request.taskId) !== request.expectedRevision) {
       return { ok: false, reason: "stale_revision" };
     }
-    const before = db.prepare(`
-      SELECT t.revision AS revision, a.id AS area_id, a.policy_revision AS policy_revision
-        FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
-        JOIN areas a ON a.id=COALESCE(t.area_id,p.area_id)
-       WHERE t.id=?
-    `).get(request.taskId) as { revision: number; area_id: string; policy_revision: number } | undefined;
-    if (!before) return failed();
     if (!context.stillPinned() || !context.noSidecars()) return denied();
-    // Capacity fails closed before anything is written.
-    const count = (sql: string, ...args: string[]) =>
-      (db.prepare(sql).get(...args) as { n: number }).n;
-    if (count("SELECT COUNT(*) AS n FROM metadata WHERE key LIKE ?",
-          TARGET_STAGING_DELETE_RECEIPT_PREFIX + "%") >= TARGET_STAGING_MAX_RECEIPTS ||
-        count("SELECT COUNT(*) AS n FROM task_delete_audit") >= TARGET_STAGING_AUDIT_MAX_EVENTS ||
-        count("SELECT COUNT(*) AS n FROM task_tombstones") >= TARGET_STAGING_MAX_TOMBSTONES) return failed();
-    const committedAt = Date.now();
-    if (!Number.isSafeInteger(committedAt) || committedAt <= 0) return failed();
-
-    // The tombstone's change_seq is the exact next log sequence (verified again
-    // by task_tombstones_consistency); the DELETE's trigger then logs it under
-    // that very sequence. Read back below, never assumed.
-    const nextSeq = Number((db.prepare("SELECT COALESCE(MAX(seq),0)+1 AS n FROM change_log")
-      .get() as { n: number }).n);
-    const tombstoneRevision = before.revision + 1;
-    db.prepare(`INSERT INTO task_tombstones(id,area_id,revision,change_seq,deleted_at_ms)
-      VALUES (?,?,?,?,?)`).run(request.taskId, before.area_id, tombstoneRevision, nextSeq, committedAt);
-    if (db.prepare("DELETE FROM tasks WHERE id=?").run(request.taskId).changes !== 1) return failed();
-    const logged = db.prepare(`SELECT seq, area_id, revision FROM change_log
-      WHERE entity_kind='task' AND entity_id=? AND op='tombstone'`)
-      .all(request.taskId) as { seq: number; area_id: string; revision: number }[];
-    const stored = db.prepare("SELECT change_seq, area_id, revision FROM task_tombstones WHERE id=?")
-      .get(request.taskId) as { change_seq: number; area_id: string; revision: number } | undefined;
-    if (logged.length !== 1 || !stored || logged[0].seq !== nextSeq ||
-        stored.change_seq !== nextSeq || logged[0].area_id !== before.area_id ||
-        stored.area_id !== before.area_id || logged[0].revision !== tombstoneRevision ||
-        stored.revision !== tombstoneRevision) return failed();
-
-    db.prepare("INSERT INTO metadata(key,value) VALUES (?,?)").run(receiptKey, receiptDigest);
-    // Content-free: no title or credential material enters the audit trail.
-    db.prepare(`
-      INSERT INTO task_delete_audit(
-        receipt_key, actor_user_id, task_id, area_id, policy_revision,
-        revision_before, tombstone_revision, change_seq, expected_revision,
-        restore_generation, committed_at_ms
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
-    `).run(
-      receiptKey, actor, request.taskId, before.area_id, before.policy_revision,
-      before.revision, tombstoneRevision, nextSeq, request.expectedRevision,
-      store.expectedRestoreGeneration, committedAt,
-    );
+    if (!deleteTargetTaskRowLocked(db, actor, {
+      taskId: request.taskId, expectedRevision: request.expectedRevision, receiptKey, receiptDigest,
+      restoreGeneration: store.expectedRestoreGeneration,
+    })) return failed();
     // Linearization point, still inside BEGIN IMMEDIATE: a session revoked or
     // expired while the command ran rolls back tombstone, delete, log entry,
     // receipt and audit together.

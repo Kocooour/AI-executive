@@ -733,6 +733,15 @@ Lumi never rewrites. When enabled, the target chat offers the read tools to the
 instance owner only, and so does the local service assistant below if it is enabled:
 its token then also gives access to connector data.
 
+### Calendar task decisions: rollback after first use (issue #573)
+
+No schema upgrade and no operator step: the feature is default-off and stores its decisions in the
+`r3:calendar-task:v1:` metadata namespace of schema v28. While that namespace is empty, older code keeps
+working with the same target store. After the first accepted or dismissed event, code from before #573 rejects the
+unknown namespace in preflight and target reads and writes fail closed. Rolling the code back past #573 then
+also means restoring the target backup taken before that first use. Never delete the rows by hand.
+Turning the flag off is always safe and hides the feature without touching any data.
+
 ## Local service assistant (optional, default-off)
 
 `POST /api/service/assistant` (see [ARCHITECTURE.md](../docs/ARCHITECTURE.md#chat-pro-důvěryhodnou-lokální-službu-read-only)) stays disabled unless the owner separately approves it. It is not part of the personal-v1 profile and does not change `target-profile-env.mjs --check`.

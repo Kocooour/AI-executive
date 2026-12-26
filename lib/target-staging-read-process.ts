@@ -194,6 +194,8 @@ export function createStagingReadRunner(
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTIFICATIONS_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTIFICATIONS_WRITE_ENABLED:
           process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTIFICATIONS_WRITE_ENABLED || "",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED:
+          process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED || "",
         AI_EXECUTIVE_TARGET_STAGING_DIRECTORY: config.stagingDirectory,
         AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION: config.expectedRestoreGeneration,
         AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID: config.ownerUserId,
@@ -2787,6 +2789,10 @@ export function parseStagingProjectStatusPreview(value:unknown):StagingProjectSt
     openTaskCount:v.openTaskCount as number,openTasksDigest:v.openTasksDigest,
     tooManyTasks:v.tooManyTasks,writeAreaId:v.writeAreaId}};
 }
+/** #573: raw child reply; `target-staging-calendar-tasks-http-process.ts` validates it. */
+export const readStagingCalendarTasksInChild=(config:StagingPersonalReadConfig):Promise<unknown|null>=>
+  runChild(config,"target-staging-calendar-tasks-read-child.mjs",[]);
+
 export async function readStagingProjectStatusPreviewInChild(
   config:StagingPersonalReadConfig,projectId:string,
 ):Promise<StagingProjectStatusPreviewResult|null>{

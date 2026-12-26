@@ -146,6 +146,7 @@ const exempt = {
 
   "POST /api/target-staging/project-title/recovery": "read-only actor-scoped receipt recovery from isolated staging SQLite with current session, generation and project write ACL; no legacy backup data is modified or returned",
   "POST /api/target-staging/projects/[projectId]/title/cancel": "cancellation fence writes only the isolated staging SQLite, not the legacy backup scope; exact project/actor/restore generation and current Area ACL are checked in the same pinned BEGIN IMMEDIATE write transaction as PATCH, with durable session and anti-rollback witness journal; a late PATCH checks this tombstone before mutation",
+  "POST /api/target-staging/calendar-tasks": "writes only the isolated target store, outside the legacy backup scope; the calendar cache is only read, and a pinned BEGIN IMMEDIATE transaction checks the target restore generation, live session, owner, decision revision CAS and command UUID before the task and the decision commit together",
   "PATCH /api/target-staging/projects/[projectId]/title": "renames projects only in separate isolated staging SQLite, outside the legacy backup scope; the staging anchor and pinned writer verify restore generation, live session, current Area editor/admin or private-owner ACL, project revision CAS, idempotent audit and journal before atomic commit",
 };
 
