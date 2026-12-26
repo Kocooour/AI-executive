@@ -1,0 +1,154 @@
+/** #574 through the REAL isolated personal-v1 stack: one scope switcher, no workspace menu, and calendars and
+ * mail that show everything connected whatever older workspace is remembered in the browser or chosen in
+ * Settings. Synthetic rows in the throwaway legacy store; Gmail is the local mock. Every row is removed
+ * again, because the #501 scenario of the same run compares the protected tables. */
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { test, expect } from "./fixtures";
+import { openSettings, settingsSections } from "./helpers";
+import { startGmailMock, mockGmailRefresh } from "./gmail-mock";
+import { gmailMockPort } from "../playwright.config";
+import { sealMail } from "../lib/mail-gmail";
+
+test.skip(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E !== "true",
+  "needs the real isolated target store; it is opt-in");
+
+const team = "e2e-574-team";
+const calendars = [["e2e-574-a", "personal"], ["e2e-574-b", team]] as const;
+const mails = [
+  ["57400000-0000-4000-8000-000000000001", "personal", "first-574@example.invalid", 1],
+  ["57400000-0000-4000-8000-000000000002", team, "second-574@example.invalid", 2],
+  ["57400000-0000-4000-8000-000000000003", team, "first-574@example.invalid", 3],
+] as const;
+
+function legacyStore<T>(run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(path.join(process.env.LUMI_E2E_RUN_DIR!, "data", "store.sqlite"));
+  try { db.exec("PRAGMA busy_timeout=3000"); return run(db); } finally { db.close(); }
+}
+function clear(db: DatabaseSync) {
+  db.prepare("DELETE FROM calendar_events WHERE source_id LIKE 'e2e-574-%'").run();
+  db.prepare("DELETE FROM calendar_sources WHERE id LIKE 'e2e-574-%'").run();
+  db.prepare("DELETE FROM mail_accounts WHERE id LIKE '57400000-%'").run();
+  db.prepare("DELETE FROM entities WHERE id=?").run("workspace:" + team);
+}
+function seed(db: DatabaseSync, day: string) {
+  clear(db);
+  const now = Date.now();
+  db.prepare("INSERT INTO entities(id,payload,updated_at) VALUES(?,?,?)").run("workspace:" + team, JSON.stringify({
+    id: "workspace:" + team, type: "workspace", workspaceId: team, title: "Tým 574", status: "active",
+    properties: { kind: "shared", role: "owner" }, createdAt: now, updatedAt: now }), now);
+  for (const [id, workspace] of calendars) {
+    db.prepare(`INSERT INTO calendar_sources(id,workspace_id,provider,label,encrypted_url,status,last_sync_at,last_success_at,event_count,revision,created_at,updated_at)
+      VALUES(?,?,'ics',?,'synthetic','ready',?,?,2,1,?,?)`).run(id, workspace, id, now, now, now, now);
+    for (const [uid, title, hour] of [[id, "Událost " + id, id.endsWith("a") ? "09" : "11"], ["shared-574", "Společná 574", "13"]]) {
+      const start = `${day}T${hour}:00:00.000Z`, end = `${day}T${hour}:45:00.000Z`;
+      const event = { id: id + ":" + uid, sourceId: id, workspaceId: workspace, uid, occurrenceKey: uid + ":" + start, slotKey: uid + ":" + start,
+        title, start, end, allDay: false, timezone: "UTC", status: "confirmed", transparency: "OPAQUE", busy: true, private: false };
+      db.prepare("INSERT INTO calendar_events(id,source_id,workspace_id,occurrence_key,payload,start_at,end_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+        .run(event.id, id, workspace, event.occurrenceKey, JSON.stringify(event), Date.parse(start), Date.parse(end), now);
+    }
+  }
+  process.env.AI_EXECUTIVE_MAIL_SECRET ||= "e2e-only-mail-encryption-key-0123456789"; // the test server's key (playwright.config.ts)
+  for (const [id, workspace, email, updated] of mails)
+    db.prepare("INSERT INTO mail_accounts(id,provider,workspace_id,email,encrypted_refresh_token,created_at,updated_at) VALUES(?,'gmail',?,?,?,1,?)")
+      .run(id, workspace, email, sealMail(mockGmailRefresh), updated);
+}
+
+async function noWorkspaceMenu(page: Page) {
+  await expect(page.locator(".topbar")).toBeVisible();
+  await expect(page.locator(".workspaceSwitcher, .mobileWorkspaceButton, .workspaceMenu, .pageIntro .eyebrow")).toHaveCount(0);
+}
+async function calendarShowsEverything(page: Page) {
+  const view = page.locator(".calendarView");
+  await expect(view.getByText("Událost e2e-574-a").first()).toBeVisible();
+  await expect(view.getByText("Událost e2e-574-b").first()).toBeVisible();
+  // One event in two calendars is one row.
+  await expect(view.getByText("Společná 574")).toHaveCount(1);
+}
+
+for (const width of [390, 1280]) {
+  test(`#574: one scope switcher, every calendar and mailbox at ${width}px`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/?view=MyPlanPreview");
+    const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const day = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(new Date());
+    const gmail = await startGmailMock(gmailMockPort);
+    try {
+      legacyStore((db) => seed(db, day));
+
+      for (const remembered of ["personal", team, "all"]) {
+        await page.evaluate((id) => localStorage.setItem("ai-executive-active-workspace", id), remembered);
+        await page.goto("/?view=Calendar");
+        await noWorkspaceMenu(page);
+        await calendarShowsEverything(page);
+      }
+
+      for (const view of ["MyPlanPreview", "Projects"]) {
+        await page.goto("/?view=" + view);
+        await noWorkspaceMenu(page);
+        await expect(page.getByTestId("target-scope-switcher")).toHaveCount(1);
+      }
+      // The active navigation follows the reading scope, not the remembered workspace ("all" above).
+      const tint = () => page.locator(".appShell").evaluate((shell) => getComputedStyle(shell).getPropertyValue("--workspace-color").trim());
+      await expect(page.locator(".appShell")).not.toHaveAttribute("data-workspace-tone", /.*/);
+      const tints: string[] = [];
+      for (const scope of ["all", "personal", "shared"]) {
+        await page.locator(`[data-scope-option="${scope}"]`).click();
+        await expect(page.locator(".v2ReadScope")).toHaveAttribute("data-read-scope", scope);
+        tints.push(await tint());
+      }
+      expect(new Set(tints).size).toBe(3);
+
+      // The header has no hole where the button was: search starts at the left edge of the bar on a phone.
+      if (width === 390) {
+        const field = (await page.locator(".topbar .mobileSearchButton").boundingBox())!;
+        const chat = (await page.locator(".topbar .aiButton").boundingBox())!;
+        expect(Math.min(field.width, field.height, chat.width, chat.height)).toBeGreaterThanOrEqual(44);
+        expect(Math.abs(field.y - chat.y)).toBeLessThan(3);
+        await page.goto("/?view=MyPlanPreview");
+        const inline = (await page.locator(".topbar .searchField").boundingBox())!;
+        const bar = (await page.locator(".topbar").boundingBox())!;
+        expect(inline.x).toBeLessThan(24);
+        expect(bar.height).toBeLessThan(80);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      }
+
+      await page.goto("/?view=Inbox");
+      await noWorkspaceMenu(page);
+      await page.locator('[data-inbox-tab="mail"]').click();
+      const reader = page.locator(".mailReader");
+      // One address under two workspaces is one mailbox in the reader.
+      await expect(reader.getByText("first-574@example.invalid")).toHaveCount(1);
+      for (const [, workspace, email] of [mails[2], mails[1]]) {
+        const row = reader.locator(".calendarSources > div").filter({ hasText: email });
+        const request = page.waitForRequest("**/api/mail/gmail/messages");
+        await row.getByRole("button", { name: "Doručené" }).click();
+        expect((await request).postDataJSON().workspaceId).toBe(workspace);
+        await reader.getByRole("button", { name: "Přečíst zprávu" }).click();
+        await expect(reader.getByRole("region", { name: "Detail e-mailu" })).toContainText("E2E zpráva");
+      }
+
+      await openSettings(page);
+      await settingsSections(page).filter({ hasText: "Pošta" }).click();
+      const settings = page.locator(".settingsPanel");
+      // Both connections of the same address stay manageable, told apart by the older space.
+      await expect(settings.getByText("first-574@example.invalid")).toHaveCount(2);
+      await expect(settings.getByText("Gmail · Pouze ke čtení · Tým 574").or(settings.locator("small", { hasText: "Tým 574" })).first()).toBeVisible();
+      await settingsSections(page).filter({ hasText: "Starší prostory" }).click();
+      await expect(settings.getByText("Tato volba platí jen pro Agenty a Kontext.")).toBeVisible();
+      await page.getByLabel("Aktuální pohled").selectOption("personal");
+      const before = await tint();
+      await page.getByLabel("Aktuální pohled").selectOption(team);
+      expect(await tint()).toBe(before);
+      await settingsSections(page).filter({ hasText: "Kalendář" }).click();
+      for (const [id] of calendars) await expect(settings.getByText(id, { exact: true })).toBeVisible();
+      await page.locator('[data-nav-view="Calendar"]:visible').first().click();
+      await calendarShowsEverything(page);
+    } finally {
+      legacyStore(clear);
+      await gmail.close();
+    }
+  });
+}

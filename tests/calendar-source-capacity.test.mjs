@@ -52,7 +52,7 @@ test("C-1: only target Calendar uses raw source capacity; legacy and partial pro
   const ui = readFileSync(new URL("../app/ui/views/calendar-view.tsx", import.meta.url), "utf8");
   assert.match(root, /<CalendarView app=\{app\} eventsOnly=\{shellNavigation\.personalV1\} \/>/);
   assert.match(ui, /const sourceCapacity = eventsOnly \? calendarSourceCapacity\(/);
-  assert.match(ui, /calendarEvents\.filter\(\(event\) => event\.workspaceId === workspaceId\)/);
+  assert.match(ui, /calendarEvents\.filter\(\(event\) => connectedScope \|\| event\.workspaceId === calendarScope\)/);
   assert.match(ui, /const shownFreeHours = sourceCapacity\?\.freeHours \?\? freeHours/);
   assert.match(ui, /const shownFreeWindows = sourceCapacity\?\.freeWindows \?\? freeWindows/);
   assert.match(ui, /sourceState \? [\s\S]*? : !remoteDay && <p role="status" className="calendarFreshness fresh"\s*data-calendar-v1-status=\{previewCalendar\?v1Status:undefined\}>\{shownFreeHours\.toFixed\(1\)\}/,

@@ -367,7 +367,6 @@ for (const width of [390, 1280]) {
       await measure("topbar search contour",page.locator(".topbar .searchField:visible"),3,"border");
       await measure("topbar search shortcut",page.locator(".topbar .searchField kbd:visible"),4.5,"text",false);
       await measure("topbar assistant label",page.locator(".topbar .aiButtonLabel:visible"),4.5,"text",false);
-      await measure("mobile workspace label",page.locator(".topbar .mobileWorkspaceName:visible"),4.5,"text",false);
       const selectedScope = switcher.locator('[aria-checked="true"]');
       await selectedScope.focus();
       // Keyboard navigation exercises the actual focus-visible style.
@@ -413,7 +412,6 @@ for (const width of [390, 1280]) {
         await expect(sidebar).toBeVisible();
         await measure("sidebar brand text",sidebar.locator(".appIdentity strong:visible"),4.5);
         await measure("sidebar tagline",sidebar.locator(".appIdentity small:visible"),4.5);
-        await measure("sidebar workspace label",sidebar.locator(".workspaceButton b:visible"),4.5,"text",false);
         await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
         await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
         await navIcons("sidebar active navigation icon",sidebar.locator("nav button.active .navLabel > span"),true);
