@@ -108,6 +108,8 @@ test("Search announces a local-only task when saving is unavailable", async ({ p
   await expect(capture.locator(".captureSuggestionState.error")).toBeVisible();
   await capture.getByRole("button", { name: "Přidat úkol" }).click();
   await expect(capture).toHaveCount(0);
+  // #565: on a phone, views other than My Plan and Home show a search icon instead of the field.
+  await page.getByRole("button", { name: "Hledání", exact: true }).click();
   await page.getByRole("textbox", { name: "Hledat ve všem" }).fill(title);
   const pending = page.locator(".searchExplorer").getByRole("button", {
     name: `Otevřít ${title} · Úkol · Čeká na uložení`, exact: true,
