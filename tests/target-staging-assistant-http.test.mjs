@@ -449,6 +449,8 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
       [["Jaké mám položky?"],["Seznam položek:"],unverified],
       // Without offerWhen too: "not available" is asked again once, then it stands.
       [["Jaké mám položky?"],["Seznam položek není k dispozici v poskytnutých datech.","Mýdlo."],"Mýdlo."],
+      [["Jaké mám položky?"],["Tenhle seznam nemám k\u00a0dispozici.","Mýdlo."],"Mýdlo."],
+      [["Co mám zítra?"],["V dostupných datech jsou 3 úkoly."],"V dostupných datech jsou 3 úkoly."],
       [["Jaké mám položky?"],["Seznam položek není k dispozici.","Seznam položek není k dispozici."],"Seznam položek není k dispozici."],
       [["Kolik je 15 % z 2000 Kč?"],["Je to 300 Kč.","Je to 300 Kč."],"Je to 300 Kč."],
     ]){

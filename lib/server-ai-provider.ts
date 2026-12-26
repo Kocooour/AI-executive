@@ -408,7 +408,7 @@ const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 // "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
 const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
 // "Seznam účtů není k dispozici v poskytnutých datech.": the data hold only tasks, a tool may have it.
-const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nebyl[aoiy]?)\s+(?:\p{L}{1,30}\s+){0,3}k dispozici(?!\p{L})|(?<!\p{L})v (?:poskytnutých|dostupných) datech(?!\p{L})/iu;
+const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nemám)\s+(?:\p{L}{1,30}\s+){0,3}(?:k\s+dispozici|dostupn\p{L}{1,2}|v\s+(?:poskytnutých|dostupných)\s+datech)(?!\p{L})/iu;
 
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
 /** Returns null after any failure; only a fixed diagnostic code is logged. */

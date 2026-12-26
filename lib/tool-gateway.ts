@@ -17,7 +17,7 @@ export const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
 type McpConnection = ReturnType<typeof createMcpConnection>;
 type CallResult = { content: string; proposal?: ToolProposal };
 export interface ToolGatewayRequest {
-  /** The last question names the topic of a connector with offerWhen: one that answered, or only ones that failed. */
+  /** The last question names the topic of a connector with offerWhen: at least one offers its tools, or none does. */
   readonly topic: "available" | "unavailable" | null;
   modelTools(): ReturnType<typeof toolDescription>[];
   call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult>;
