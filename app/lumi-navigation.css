@@ -12,10 +12,9 @@
   --navigation-active-background: var(--workspace-soft);
   background: var(--app-bg);
 }
-html[data-theme="light"] .appShell {
-  --navigation-active-icon: var(--on-accent-soft);
-  --navigation-active-background: var(--accent-soft);
-}
+/* The light workspace tints need the existing darker on-accent-soft ink for >=3:1. The active
+   background stays the workspace tint, as the sidebar band and tile (design-navigation e2e). */
+html[data-theme="light"] .appShell { --navigation-active-icon: var(--on-accent-soft); }
 .appShell[data-workspace-tone="work"] {
   --workspace-color: var(--ws-work);
   --workspace-soft: var(--ws-work-soft);
