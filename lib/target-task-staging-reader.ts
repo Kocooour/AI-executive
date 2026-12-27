@@ -19,6 +19,7 @@ import {readPrivateStructureCreateStatus,readPrivateStructureCreateRecovery,
 import { readPrivateTaskCreateStatus,readPrivateTaskCreateRecovery,
   type PrivateTaskCreateCommand,type PrivateTaskCreateStatus,
   type PrivateTaskCreateRecovery } from "./target-private-task-create-writer";
+import { readCalendarTaskDecisions } from "./target-calendar-task-writer";
 import { readAuthorizedDeferLoad, readAuthorizedSomedayTasks, type DeferLoad, type SomedayTask } from "./target-defer-load-read-model";
 import { readProjectStatusPreview, type ProjectStatusPreview } from "./target-project-status-core";
 import { TARGET_STORE_FILENAME, hasTargetInboxSchema, isSupportedTargetSchemaVersion, TARGET_STORE_LEGACY_SCHEMA_VERSION, verifyExistingTargetStagingPath } from "./target-store-bootstrap";
@@ -694,6 +695,17 @@ export function readPreflightedProjectStatusPreview(
       if(!preflight(db))return null;
       const actor=verifiedActor(db,access);
       return actor?readProjectStatusPreview(db,actor,projectId):null;
+    },()=>null));
+}
+/** #573: the actor's calendar decisions and profile time zone, one pinned preflighted snapshot. */
+export function readPreflightedCalendarTaskDecisions(
+  store:TargetStagingReadStore,access:TargetStagingReadCredential,
+):ReturnType<typeof readCalendarTaskDecisions>{
+  return withPreflightedStore(store,()=>null,(db,preflight)=>
+    inReadSnapshot(db,()=>{
+      if(!preflight(db))return null;
+      const actor=verifiedActor(db,access);
+      return actor?readCalendarTaskDecisions(db,actor):null;
     },()=>null));
 }
 export function readPreflightedPersonalWhenCommandPreview(

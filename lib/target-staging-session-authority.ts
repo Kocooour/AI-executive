@@ -77,7 +77,7 @@ import {
   readPreflightedGlobalNotePage,
   readPreflightedGlobalCombinedPage,
   readPreflightedAuthorizedTitleSearchPage,
-  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,readPreflightedProjectStatusPreview,readPreflightedDeferLoad,readPreflightedSomedayTasks,
+  readPreflightedPersonalWhenCommandPreview,readPreflightedPersonalWhenReceipt,readPreflightedProjectStatusPreview,readPreflightedDeferLoad,readPreflightedSomedayTasks,readPreflightedCalendarTaskDecisions,
   readPreflightedPersonalWhenReceiptSnapshot,
   readPreflightedAttentionCommandPreview,readPreflightedAttentionReceiptSnapshot,
   type TargetAttentionReceiptSnapshot,
@@ -138,6 +138,8 @@ import {cancelPreflightedTargetInboxTriage,type TargetInboxTriageCancelResult}
   from "./target-inbox-triage-cancel";
 import {writePreflightedProjectStatus,validTargetProjectStatusCommand,
   type TargetProjectStatusCommand,type TargetProjectStatusResult} from "./target-project-status-writer";
+import {writePreflightedCalendarTask,type CalendarTaskCommand,type CalendarTaskResult}
+  from "./target-calendar-task-writer";
 import type {ProjectStatusPreview} from "./target-project-status-core";
 import type {DeferLoad,SomedayTask} from "./target-defer-load-read-model";
 import {writePreflightedPersonalWhen,validTargetStagingPersonalWhenCommand,
@@ -1182,6 +1184,22 @@ export class TargetStagingSessionAuthority {
     if(!credential)return {ok:false,reason:"unauthorized"};
     if(!validTargetProjectStatusCommand(command))return {ok:false,reason:"invalid_request"};
     return writePreflightedProjectStatus(this.#store,credential,command,durableSessionTokenHash);
+  }
+
+  /** #573: the actor's decisions about calendar events. */
+  calendarTaskDecisions(actorUserId:string):ReturnType<typeof readPreflightedCalendarTaskDecisions> {
+    if(this.#closed)return null;
+    try {
+      const credential=this.#oneShotReadCredential(actorUserId);
+      return credential?readPreflightedCalendarTaskDecisions(this.#store,credential):null;
+    }catch{return null;}
+  }
+
+  /** #573: atomic task from an event, "not a task" or Undo; durable session rechecked under lock. */
+  writeCalendarTask(sessionToken:string,command:CalendarTaskCommand,durableSessionTokenHash?:string):CalendarTaskResult {
+    const credential=this.#credential(sessionToken,true);
+    return credential?writePreflightedCalendarTask(this.#store,credential,command,durableSessionTokenHash)
+      :{ok:false,reason:"unauthorized"};
   }
 
   /** One authenticated pinned snapshot for the actor's own whenOn command. */
