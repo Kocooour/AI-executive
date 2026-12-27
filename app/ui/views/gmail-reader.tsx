@@ -174,8 +174,8 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
         "Connected email — read only. Messages are fetched live, not from an archived snapshot.")}</p>}
       {loaded && accounts.length === 0 && !error && (
         <div className="empty mailTabEmpty">
-          <p><strong>{tr("mailTabNoAccountTitle")}</strong></p>
-          <p>{tr("mailTabNoAccountBody")}</p>
+          <p><strong>{tr(app.connectedScope ? "mailNoAccounts" : "mailTabNoAccountTitle")}</strong></p>
+          <p>{tr(app.connectedScope ? "mailTabNoAccountBodyConnected" : "mailTabNoAccountBody")}</p>
           <button type="button" className="primaryAction" onClick={() => { app.setSettingsSection("mail"); app.setView("Settings"); app.closeDetail(); }}>{tr("mailTabOpenSettings")}</button>
         </div>
       )}

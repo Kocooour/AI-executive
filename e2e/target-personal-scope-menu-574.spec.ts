@@ -130,6 +130,14 @@ for (const width of [390, 1280]) {
         await expect(reader.getByRole("region", { name: "Detail e-mailu" })).toContainText("E2E zpráva");
       }
 
+      // With nothing connected the reader does not send the owner to another space.
+      await page.route("**/api/mail/gmail?*", (route) => route.fulfill({ contentType: "application/json", body: '{"accounts":[]}' }));
+      await page.reload();
+      await page.locator('[data-inbox-tab="mail"]').click();
+      await expect(reader.getByText("Žádný Gmail není připojený.")).toBeVisible();
+      await expect(reader).not.toContainText("prostoru");
+      await page.unroute("**/api/mail/gmail?*");
+
       await openSettings(page);
       await settingsSections(page).filter({ hasText: "Pošta" }).click();
       const settings = page.locator(".settingsPanel");

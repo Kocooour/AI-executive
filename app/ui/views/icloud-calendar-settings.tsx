@@ -161,7 +161,7 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
 
   const choiceList = (
     <fieldset className="icloudChoices" disabled={busy}>
-      <legend>{tr("icloudChoose")}</legend>
+      <legend>{tr(connectedScope ? "icloudChooseConnected" : "icloudChoose")}</legend>
       {choices.length === 0 && <p>{tr("icloudNoCalendars")}</p>}
       {choices.map((choice) => {
         const checked = choice.id in selection;

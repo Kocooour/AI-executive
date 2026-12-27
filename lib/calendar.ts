@@ -471,13 +471,14 @@ export function listAllCalendarEvents(from: number, to: number) {
 }
 
 /**
- * For display: an event read from several calendars (same UID, place in the series, time and name) appears
- * once. A copy that occupies time wins over a free one, so the owner never looks available by mistake.
+ * For display: an event read from several calendars (same UID, time and name) appears once. The slot in the
+ * series is not compared: a calendar that holds only one moved occurrence does not know the original one.
+ * A copy that occupies time wins over a free one, so the owner never looks available by mistake.
  */
 export function uniqueCalendarEvents(events: CalendarEvent[]) {
   const unique = new Map<string, CalendarEvent>();
   for (const event of events) {
-    const key = JSON.stringify([event.uid, event.slotKey || event.occurrenceKey, event.start, event.end, event.title]);
+    const key = JSON.stringify([event.uid, event.start, event.end, event.title]);
     const known = unique.get(key);
     if (!known || (event.busy && !known.busy)) unique.set(key, event);
   }

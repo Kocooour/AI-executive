@@ -88,6 +88,16 @@ test("all calendars are read together, duplicates only merged for display", asyn
   assert.deepEqual(ids(body.events), ["e-a", "e-b", "e-both-b", "e-renamed-a", "e-renamed-b"]);
 });
 
+test("a moved occurrence merges with a calendar that holds only that occurrence", () => {
+  const moved = { uid: "series", title: "Synthetic", start: "2026-12-29T04:00:00.000Z", end: "2026-12-29T05:00:00.000Z", busy: true };
+  const events = [
+    { ...moved, sourceId: "a", slotKey: "series:2026-12-29T02:00:00.000Z" },
+    { ...moved, sourceId: "b", slotKey: "series:2026-12-29T04:00:00.000Z" },
+    { ...moved, sourceId: "a", slotKey: "series:2026-12-30T02:00:00.000Z", start: "2026-12-30T02:00:00.000Z", end: "2026-12-30T03:00:00.000Z" },
+  ];
+  assert.deepEqual(calendar.uniqueCalendarEvents(events).map((event) => event.start), [moved.start, "2026-12-30T02:00:00.000Z"]);
+});
+
 test("a missing workspace still means personal and an invalid scope is refused", async () => {
   const range = `from=${now}&to=${now + 86_400_000}`;
   const personal = await (await get(calendarRoute, `/api/calendar?${range}`)).json();
