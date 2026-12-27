@@ -576,7 +576,7 @@ for(const width of [390,1280]){
     await page.route(settingsPath,async route=>{
       await gate;
       await route.fulfill({status:width===390?503:401,contentType:"application/json",body:'{"error":"unavailable"}'});
-    },{times:1});
+    }); // Every read fails until Retry: the section may load its settings more than once.
     const reminders=page.getByTestId("legacy-planning-preferences");
     try{
       await page.goto("/?view=Settings");
@@ -591,6 +591,7 @@ for(const width of [390,1280]){
     await expect(reminders.getByTestId("legacy-notification-device-actions")).toHaveCount(0);
     await expect(reminders.getByLabel("Začátek pracovního dne",{exact:true})).toBeEnabled();
     // Retry really reaches the disabled endpoint, restoring the legacy controls.
+    await page.unroute(settingsPath);
     await targetSettings.getByRole("button",{name:"Zkusit znovu"}).click();
     await expect(targetSettings).toHaveCount(0);
     await expect(reminders.getByRole("heading",{name:"Připomínky"})).toBeVisible();
