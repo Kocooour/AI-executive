@@ -28,7 +28,7 @@ test("UI-04d: v1 calendar has a single human status, no raw timezone or duplicat
   assert.match(src, /data-calendar-v1-status=\{previewCalendar&&!remoteDay\?sourceState:undefined\}/);
   assert.match(src, /data-calendar-v1-status=\{previewCalendar\?v1Status:undefined\}/);
   assert.match(src, /!remoteDay && <p role="status" className="calendarFreshness fresh"/);
-  assert.match(src, /tr\(sourceState === "disconnected" \? "calendarDisconnected" : "calendarStale"\)/);
+  assert.match(src, /tr\(sourceState === "disconnected" \? "calendarDisconnected" : app\.calendarTruncated \? "calendarPartial" : "calendarStale"\)/);
   assert.match(src, /<span className="srOnly"> \{tr\("freeWindowsAreHidden"\)\}/);
   assert.match(src, /!previewCalendar && !sourceState && <p className="attentionMeta">\{tr\("sourceConnectedReadOnly"\)\} · \{calendarTimezone\}/);
   assert.match(src, /!previewCalendar && !failed && calendarStatus && <p role="status">\{calendarStatus\}/);

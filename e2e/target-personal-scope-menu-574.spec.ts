@@ -20,6 +20,7 @@ const mails = [
   ["57400000-0000-4000-8000-000000000001", "personal", "first-574@example.invalid", 1],
   ["57400000-0000-4000-8000-000000000002", team, "second-574@example.invalid", 2],
   ["57400000-0000-4000-8000-000000000003", team, "first-574@example.invalid", 3],
+  ["57400000-0000-4000-8000-000000000004", "personal", "own-574@example.invalid", 4],
 ] as const;
 
 function legacyStore<T>(run: (db: DatabaseSync) => T): T {
@@ -121,14 +122,18 @@ for (const width of [390, 1280]) {
       const reader = page.locator(".mailReader");
       // One address under two workspaces is one mailbox in the reader.
       await expect(reader.getByText("first-574@example.invalid")).toHaveCount(1);
-      for (const [, workspace, email] of [mails[2], mails[1]]) {
-        const row = reader.locator(".calendarSources > div").filter({ hasText: email });
-        const request = page.waitForRequest("**/api/mail/gmail/messages");
-        await row.getByRole("button", { name: "Doručené" }).click();
-        expect((await request).postDataJSON().workspaceId).toBe(workspace);
-        await reader.getByRole("button", { name: "Přečíst zprávu" }).click();
-        await expect(reader.getByRole("region", { name: "Detail e-mailu" })).toContainText("E2E zpráva");
-      }
+      // Mailboxes of two different older spaces open side by side, each under its own account and space.
+      const openMailboxes = async () => {
+        for (const [id, workspace, email] of [mails[2], mails[3], mails[1]]) {
+          const row = reader.locator(".calendarSources > div").filter({ hasText: email });
+          const request = page.waitForRequest("**/api/mail/gmail/messages");
+          await row.getByRole("button", { name: "Doručené" }).click();
+          expect((await request).postDataJSON()).toMatchObject({ accountId: id, workspaceId: workspace });
+          await reader.getByRole("button", { name: "Přečíst zprávu" }).click();
+          await expect(reader.getByRole("region", { name: "Detail e-mailu" })).toContainText("E2E zpráva");
+        }
+      };
+      await openMailboxes();
 
       // With nothing connected the reader does not send the owner to another space.
       await page.route("**/api/mail/gmail?*", (route) => route.fulfill({ contentType: "application/json", body: '{"accounts":[]}' }));
@@ -164,6 +169,39 @@ for (const width of [390, 1280]) {
       await expect(settings.getByRole("button", { name: "Vypnout a smazat metadata" }).first()).toBeEnabled();
       await expect(unknown).toHaveCount(connected);
       await page.unroute("**/api/mail/gmail/sync");
+
+      // A status answer from before the change arrives after it: the account must not look turned on again.
+      const target = settings.locator(".calendarSources > div").filter({ hasText: "own-574@example.invalid" });
+      const state = (index: number, retentionDays: number) => ({ accountId: mails[index][0], workspaceId: mails[index][1], enabled: true,
+        retentionDays, lastSyncedAt: null, indexedCount: 1, reconciliationPending: 0, historyPending: false, discoveryPending: false });
+      let turnedOff = false, reads = 0;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      await page.route("**/api/mail/gmail/sync", async (route) => {
+        const answer = (accounts: unknown[]) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ accounts }) });
+        if (route.request().postDataJSON().action === "disable") { turnedOff = true; await answer([]); return; }
+        reads++;
+        const accountsNow = turnedOff ? [state(1, 7)] : [state(1, 7), state(3, 7)];
+        if (!turnedOff) await held;
+        await answer(accountsNow);
+      });
+      await settingsSections(page).filter({ hasText: "Kalendář" }).click();
+      await settingsSections(page).filter({ hasText: "Pošta" }).click();
+      await target.getByRole("button", { name: "Vypnout a smazat metadata" }).click();
+      const readsBefore = reads;
+      expect(readsBefore).toBeGreaterThan(0);
+      await confirmDialog(page).getByRole("button", { name: "Vypnout a smazat" }).click();
+      await expect(target.getByText("Synchronizace vypnutá")).toBeVisible();
+      const late = page.waitForResponse("**/api/mail/gmail/sync");
+      release();
+      await late;
+      await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      await expect(target.getByText("Synchronizace vypnutá")).toBeVisible();
+      const other = settings.locator(".calendarSources > div").filter({ hasText: "second-574@example.invalid" });
+      await expect(other.getByText("Synchronizace zapnutá")).toBeVisible();
+      await expect(other.getByLabel("Uchovávání")).toHaveValue("7");
+      expect(reads).toBeGreaterThan(readsBefore);
+      await page.unroute("**/api/mail/gmail/sync");
       await settingsSections(page).filter({ hasText: "Starší prostory" }).click();
       await expect(settings.getByText("Tato volba platí jen pro Agenty a Kontext.")).toBeVisible();
       await page.getByLabel("Aktuální pohled").selectOption("personal");
@@ -174,6 +212,10 @@ for (const width of [390, 1280]) {
       for (const [id] of calendars) await expect(settings.getByText(id, { exact: true })).toBeVisible();
       await page.locator('[data-nav-view="Calendar"]:visible').first().click();
       await calendarShowsEverything(page);
+      // The older space chosen above changes nothing about mail either.
+      await page.goto("/?view=Inbox");
+      await page.locator('[data-inbox-tab="mail"]').click();
+      await openMailboxes();
     } finally {
       legacyStore(clear);
       await gmail.close();

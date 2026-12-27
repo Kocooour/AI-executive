@@ -252,6 +252,44 @@ test("legacy serialized private response is withheld after another process commi
   assert.equal((await released.text()).includes("NEVER_RELEASE"), false);
 });
 
+test("connected mail reads release nothing after a logout, also with a request body held back", async () => {
+  const { GET: mailAccounts } = await import("../app/api/mail/gmail/route.ts");
+  const { POST: mailSync } = await import("../app/api/mail/gmail/sync/route.ts");
+  const { getDatabase } = await import("../lib/server-store.ts");
+  const accountId = "57500000-0000-4000-8000-000000000001";
+  getDatabase().prepare("INSERT INTO mail_accounts(id,provider,workspace_id,email,encrypted_refresh_token,created_at,updated_at) VALUES(?,'gmail','personal','held@example.invalid','synthetic',1,1)").run(accountId);
+  getDatabase().prepare("INSERT INTO mail_sync_accounts(account_id,workspace_id,consent_id,retention_days,created_at,updated_at) VALUES(?,'personal','synthetic',7,1,1)").run(accountId);
+  const token = await tokenFromLogin();
+  const status = (body) => mailSync(request("/api/mail/gmail/sync", token, {
+    method: "POST", headers: { origin: url, "content-type": "application/json" }, body, duplex: "half" }));
+  const message = JSON.stringify({ action: "status", scope: "connected" });
+  assert.match(await (await status(message)).text(), new RegExp(accountId));
+  let send;
+  const held = status(new ReadableStream({ start(controller) {
+    send = () => { controller.enqueue(new TextEncoder().encode(message)); controller.close(); };
+  } }));
+  cutoff.revokeAllOwnerSessions();
+  send();
+  const late = await held;
+  assert.equal(late.status, 401);
+  assert.match(late.headers.get("cache-control"), /no-store/);
+  assert.equal((await late.text()).includes(accountId), false);
+
+  // The account list has no await: the logout lands while the answer is being built, before it is released.
+  const fresh = await tokenFromLogin();
+  const listed = await mailAccounts(request("/api/mail/gmail?scope=connected", fresh));
+  assert.match(await listed.text(), new RegExp(accountId));
+  const { NextResponse } = await import("next/server");
+  const serialize = NextResponse.json;
+  let first = true;
+  NextResponse.json = (...args) => { const answer = serialize.apply(NextResponse, args); if (first) { first = false; cutoff.revokeAllOwnerSessions(); } return answer; };
+  try {
+    const withheld = await mailAccounts(request("/api/mail/gmail?scope=connected", fresh));
+    assert.equal(withheld.status, 401);
+    assert.equal((await withheld.text()).includes(accountId), false);
+  } finally { NextResponse.json = serialize; }
+});
+
 test("a private ZIP stream stops before its next chunk when another worker logs out", async () => {
   const token = await tokenFromLogin();
   const { Readable } = await import("node:stream");

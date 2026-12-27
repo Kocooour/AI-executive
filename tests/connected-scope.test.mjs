@@ -89,13 +89,33 @@ test("all calendars are read together, duplicates only merged for display", asyn
 });
 
 test("a moved occurrence merges with a calendar that holds only that occurrence", () => {
-  const moved = { uid: "series", title: "Synthetic", start: "2026-12-29T04:00:00.000Z", end: "2026-12-29T05:00:00.000Z", busy: true };
-  const events = [
-    { ...moved, sourceId: "a", slotKey: "series:2026-12-29T02:00:00.000Z" },
-    { ...moved, sourceId: "b", slotKey: "series:2026-12-29T04:00:00.000Z" },
-    { ...moved, sourceId: "a", slotKey: "series:2026-12-30T02:00:00.000Z", start: "2026-12-30T02:00:00.000Z", end: "2026-12-30T03:00:00.000Z" },
-  ];
-  assert.deepEqual(calendar.uniqueCalendarEvents(events).map((event) => event.start), [moved.start, "2026-12-30T02:00:00.000Z"]);
+  const day = 40 * 86_400_000, at = (hours) => new Date(now + day + hours * 3_600_000).toISOString();
+  const moved = { start: at(4), end: at(5) };
+  addEvent("m-a", "cal-a", "personal", "series", "Moved", { ...moved, slotKey: "series:" + at(2) });
+  addEvent("m-b", "cal-b", team, "series", "Moved", { ...moved, slotKey: "series:" + at(4) });
+  addEvent("m-next", "cal-a", "personal", "series", "Moved", { start: at(26), end: at(27), slotKey: "series:" + at(26), occurrenceKey: "series:" + at(26) });
+  assert.deepEqual(calendar.listConnectedCalendarEvents(now + day, now + day + 2 * 86_400_000).events.map((event) => event.start), [moved.start, at(26)]);
+});
+
+test("the limit counts distinct events after the busy copy is chosen, and says when it left some out", async () => {
+  const from = now + 60 * 86_400_000, to = from + 86_400_000;
+  const slot = (minute) => ({ start: new Date(from + minute * 1000).toISOString(), end: new Date(from + minute * 1000 + 60_000).toISOString() });
+  db.exec("BEGIN");
+  for (let index = 0; index < 4999; index++) addEvent(`l-${index}`, "cal-a", "personal", `l-${index}`, "Filler", slot(index));
+  // The free copy sorts first, so a limit before the merging would keep it and lose the busy one.
+  addEvent("z-free", "cal-a", "personal", "edge", "Edge", { ...slot(6000), busy: false });
+  addEvent("z-zbusy", "cal-b", team, "edge", "Edge", slot(6000));
+  db.exec("COMMIT");
+  const read = async () => (await get(calendarRoute, `/api/calendar?scope=connected&from=${from}&to=${to}`)).json();
+  const full = await read();
+  assert.equal(full.events.length, 5000);
+  assert.equal(full.truncated, false);
+  assert.equal(full.events.at(-1).id, "z-zbusy");
+  assert.equal(full.events.at(-1).busy, true);
+  addEvent("z-over", "cal-b", team, "over", "One too many", slot(7000));
+  const over = await read();
+  assert.equal(over.events.length, 5000);
+  assert.equal(over.truncated, true);
 });
 
 test("a missing workspace still means personal and an invalid scope is refused", async () => {

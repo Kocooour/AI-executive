@@ -4,13 +4,12 @@ import { fenceRestoredClient } from "../../../lib/restore-fence";
 import { isAuthenticated } from "../../../lib/auth";
 import {
   deleteCalendarSource,
-  listAllCalendarEvents,
+  listConnectedCalendarEvents,
   listCalendarEvents,
   listCalendarSources,
   refreshCalDavAccount,
   refreshCalendarSource,
   saveCalendarSource,
-  uniqueCalendarEvents,
 } from "../../../lib/calendar";
 import { enforceRateLimit, HttpInputError, readJsonBody, requireSameOrigin } from "../../../lib/http-security";
 import { connectedScopeRequested } from "../../../lib/connected-scope";
@@ -40,7 +39,7 @@ export async function GET(request: Request) {
     const to = Number(url.searchParams.get("to") || Date.now() + 14 * 24 * 60 * 60_000);
     return releaseOwnerRead(request, NextResponse.json({
       sources: listCalendarSources().filter((source) => connected || source.workspaceId === workspaceId),
-      events: connected ? uniqueCalendarEvents(listAllCalendarEvents(from, to)) : listCalendarEvents(workspaceId, from, to),
+      ...(connected ? listConnectedCalendarEvents(from, to) : { events: listCalendarEvents(workspaceId, from, to) }),
     }));
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Calendar read failed" }, { status: 400 });

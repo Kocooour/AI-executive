@@ -680,8 +680,9 @@ freshness work exactly as for ICS.
 every connected source and its events, whatever legacy workspace the source is stored under. The mode is explicit; a missing
 `workspaceId` still means `personal`, and an unknown scope or a scope combined with a workspace is refused with 400. The range (120
 days) and event-count limits apply to the whole answer. An event present in several calendars (same UID, time and title)
-is returned once and a copy that occupies time wins. `listAllCalendarEvents` in `lib/calendar.ts` is the shared
-server read, without the merging. New calendars are stored under `personal`; the iCloud selection keeps the workspace a calendar
+is returned once and a copy that occupies time wins. The busy copy is chosen before the
+event limit, which counts distinct events; when some are left out the answer says `truncated` and free time is not shown as
+verified. `listAllCalendarEvents` in `lib/calendar.ts` is the shared server read, without the merging. New calendars are stored under `personal`; the iCloud selection keeps the workspace a calendar
 already has. The older workspace chosen in Settings now applies only to Agents, Context and the legacy day plan. Calendar sources
 have no user ID yet: before a second identity can sign in, this read must be limited to that person's own calendars.
 

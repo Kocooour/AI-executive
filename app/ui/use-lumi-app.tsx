@@ -175,6 +175,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     [calendarSources, setCalendarSources] = useState<CalendarSourceState[]>([]),
     [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]),
     [calendarFreshNow, setCalendarFreshNow] = useState(() => Date.now()),
+    [calendarTruncated, setCalendarTruncated] = useState(false),
     [calendarLabel, setCalendarLabel] = useState("Outlook calendar"),
     [calendarUrl, setCalendarUrl] = useState(""),
     [calendarBusy, setCalendarBusy] = useState(false),
@@ -980,6 +981,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     if (loadVersion !== calendarLoadVersion.current || calendarScopeSelection.current !== scope) return;
     setCalendarSources(Array.isArray(data.sources) ? data.sources : []);
     setCalendarEvents(Array.isArray(data.events) ? data.events : []);
+    setCalendarTruncated(data.truncated === true);
     setCalendarFreshNow(Date.now());
     setCalendarLoadSucceededVersion(loadVersion);
     // A later successful load ends an earlier "could not be refreshed" alert.
@@ -1514,6 +1516,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     if (authState !== "ready") return;
     setCalendarSources([]);
     setCalendarEvents([]);
+    setCalendarTruncated(false);
     loadCalendar(calendarScope).catch(() => undefined);
   }, [authState, calendarScope]);
 
@@ -2751,7 +2754,8 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
   ], [calendarToday, calendarTimezone]);
   const calendarDayEventsAll = useMemo(() => calendarEvents.filter((event) =>
     calendarEventOverlapsLocalRange(event, calendarTodayRange)), [calendarEvents, calendarTodayRange]);
-  const calendarFresh = calendarSources.length > 0 && calendarSources.every((source) =>
+  // An answer that left events out never proves free time.
+  const calendarFresh = calendarSources.length > 0 && !calendarTruncated && calendarSources.every((source) =>
     source.status === "ready" && source.lastSuccessAt !== null &&
     calendarFreshNow >= source.lastSuccessAt && calendarFreshNow - source.lastSuccessAt <= 30 * 60_000,
   );
@@ -4913,6 +4917,7 @@ export function useLumiApp(options: { targetDetails?: boolean; targetUnified?: b
     calendarAction,
     calendarBusy,
     calendarFresh,
+    calendarTruncated,
     calendarLabel,
     calendarSources,
     calendarStatus,

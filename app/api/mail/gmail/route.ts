@@ -4,6 +4,7 @@ import { fenceRestoredClient } from "../../../../lib/restore-fence";
 import { HttpInputError, enforceRateLimit, readJsonBody, requireSameOrigin } from "../../../../lib/http-security";
 import { disconnectMailAccount, listConnectedMailAccounts, listMailAccounts, MailError, startGmailAuthorization } from "../../../../lib/mail-gmail";
 import { ConnectedScopeError, connectedScopeRequested } from "../../../../lib/connected-scope";
+import { releaseOwnerRead } from "../../../../lib/owner-session-read-release";
 import { recordSecurityEvent } from "../../../../lib/security-audit";
 
 export const runtime = "nodejs";
@@ -21,9 +22,9 @@ export async function GET(request: Request) {
   try {
     const params = new URL(request.url).searchParams;
     if (connectedScopeRequested(params.get("scope"), params.get("workspaceId")))
-      return json({ accounts: listConnectedMailAccounts() });
+      return releaseOwnerRead(request, json({ accounts: listConnectedMailAccounts() }));
     const workspaceId = params.get("workspaceId") || "";
-    return json({ accounts: listMailAccounts(workspaceId) });
+    return releaseOwnerRead(request, json({ accounts: listMailAccounts(workspaceId) }));
   } catch (error) { return fail(error); }
 }
 

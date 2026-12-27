@@ -471,18 +471,24 @@ export function listAllCalendarEvents(from: number, to: number) {
 }
 
 /**
- * For display: an event read from several calendars (same UID, time and name) appears once. The slot in the
- * series is not compared: a calendar that holds only one moved occurrence does not know the original one.
- * A copy that occupies time wins over a free one, so the owner never looks available by mistake.
+ * For display: the same events, where one read from several calendars (same UID, time and name) appears once.
+ * The slot in the series is not compared: a calendar that holds only one moved occurrence does not know the
+ * original one. A copy that occupies time wins over a free one, so the owner never looks available by mistake;
+ * it is chosen before the limit, which counts distinct events. `truncated` says that some were left out.
  */
-export function uniqueCalendarEvents(events: CalendarEvent[]) {
-  const unique = new Map<string, CalendarEvent>();
-  for (const event of events) {
-    const key = JSON.stringify([event.uid, event.start, event.end, event.title]);
-    const known = unique.get(key);
-    if (!known || (event.busy && !known.busy)) unique.set(key, event);
-  }
-  return [...unique.values()];
+export function listConnectedCalendarEvents(from: number, to: number) {
+  if (to <= from || to - from > 120 * 24 * 60 * 60_000) throw new Error("Invalid calendar range");
+  const rows = getDatabase().prepare(`SELECT payload FROM (
+      SELECT payload, start_at, id, ROW_NUMBER() OVER (
+        PARTITION BY json_extract(payload, '$.uid'), start_at, end_at, json_extract(payload, '$.title')
+        ORDER BY json_extract(payload, '$.busy') DESC, id) AS copy
+      FROM calendar_events WHERE end_at > ? AND start_at < ?)
+    WHERE copy = 1 ORDER BY start_at, id LIMIT ?`)
+    .all(from, to, MAX_EVENTS + 1) as Array<{ payload: string }>;
+  return {
+    events: rows.slice(0, MAX_EVENTS).map((row) => JSON.parse(row.payload) as CalendarEvent),
+    truncated: rows.length > MAX_EVENTS,
+  };
 }
 
 function zonedDateTimeToMs(dateValue: string, timeValue: string, timeZone: string) {

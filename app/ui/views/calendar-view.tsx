@@ -171,7 +171,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     </div> : sourceState ? <div className="calendarSourceNotice">
       <p role="status" className={`calendarFreshness ${sourceState}`}
         data-calendar-v1-status={previewCalendar&&!remoteDay?sourceState:undefined}>
-        {tr(sourceState === "disconnected" ? "calendarDisconnected" : "calendarStale")}
+        {tr(sourceState === "disconnected" ? "calendarDisconnected" : app.calendarTruncated ? "calendarPartial" : "calendarStale")}
         <span className="srOnly"> {tr("freeWindowsAreHidden")}</span>
       </p>
       <button type="button" onClick={sourceState === "disconnected" ? manageCalendar : refreshCalendar}>

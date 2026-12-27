@@ -94,7 +94,7 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
     // overwrite a 7-day retention policy with the default 30-day value.
     // Opt-out must remain available even when the status endpoint fails.
     if (!scope || busy || (action !== "disable" && !syncStatusKnown)) return;
-    const version = syncStatusVersion.current;
+    let version = syncStatusVersion.current;
     const saved = syncStates.find((state) => state.accountId === account.id);
     const retentionDays = retentions[account.id] ?? saved?.retentionDays ?? 30;
     // Re-submitting an unchanged policy must not modify consent or its cursor.
@@ -106,6 +106,9 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
       confirmLabel: label("Vypnout a smazat", "Disable and delete"), danger: true,
     }))) return;
     if (version !== syncStatusVersion.current) return; // Workspace changed during confirmation.
+    // From here on a status answer requested before the change is out of date and must not be shown.
+    version = ++syncStatusVersion.current;
+    let statusKnown = syncStatusKnown;
     setBusy(true); setError("");
     try {
       const data = await json("/api/mail/gmail/sync", {
@@ -136,12 +139,17 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
       if (syncStatusKnown || !app.connectedScope) {
         setSyncWarning("");
         setSyncStatusKnown(true);
+        statusKnown = true;
       }
     } catch {
       if (version === syncStatusVersion.current)
         setError(label("Synchronizace Gmailu se nezdařila.", "Gmail sync operation failed."));
     } finally {
-      if (version === syncStatusVersion.current) setBusy(false);
+      if (version === syncStatusVersion.current) {
+        setBusy(false);
+        // Still unknown (the earlier answer was set aside above): read it again after the change.
+        if (!statusKnown) void reloadSyncStatus();
+      }
     }
   }
 
