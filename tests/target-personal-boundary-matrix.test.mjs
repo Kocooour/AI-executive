@@ -90,6 +90,8 @@ function routes(dir = directory) {
 // release gate has been reviewed and explicitly classified.
 const disabledRoutes = new Map([
   // C-3b is enabled in personal-v1 and must obey 401/403 like all handlers.
+  ["GET calendar-tasks", "AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED"],
+  ["POST calendar-tasks", "AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED"],
   ["GET global-index", "AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_COMBINED_ENABLED"],
   ["GET note-sync", "AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTE_SYNC_ENABLED"],
   ["GET note-sync-session", "AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTE_SYNC_ENABLED"],

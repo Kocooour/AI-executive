@@ -273,8 +273,11 @@ test("service route offers the gateway's read tools for the owner and returns pl
 });
 
 test("service history: bounded, forgotten after an hour or a changed scope",async t=>{
-  t.mock.timers.enable({apis:["setInterval","Date"],now:Date.UTC(2026,11,24,12)});
   const {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything}=await import("../lib/service-assistant-history.ts");
+  // Stops the real sweep left by an earlier test. The mocked clearInterval below could not, and a minute
+  // after it started it would make a later test forget its conversations.
+  forgetStale(null,new Date());
+  t.mock.timers.enable({apis:["setInterval","Date"],now:Date.UTC(2026,11,24,12)});
   const at=minutes=>new Date(Date.UTC(2026,11,24,12,minutes));
   let live="s1";
   const remember=(scope,exchange,conversation="c")=>rememberExchange(scope,conversation,exchange,()=>live);
