@@ -301,9 +301,10 @@ for (const width of [390, 1280]) {
       // line, which moves the switcher. The pixel layers of one contour must all be taken after that.
       const afterPlanRead = async (change: () => Promise<void>) => {
         const read = page.waitForResponse((response) =>
-          new URL(response.url()).pathname === "/api/target-staging/my-plan/slice" && response.ok());
+          new URL(response.url()).pathname === "/api/target-staging/my-plan/slice" && response.ok(), {timeout: 30_000});
         await change();
-        await (await read).finished();
+        // The plan is hidden from the start of a read until its rows are rendered.
+        await read;
         await expect(today).toBeVisible();
         await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       };
