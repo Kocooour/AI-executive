@@ -110,8 +110,11 @@ Stejnou výzvu dostane, když bez dat z nástroje uvede peněžní částku, kte
 ani v dotazu, když odpověď končí dvojtečkou, tedy výčet jen ohlásí, nebo když poslední
 otázka odpovídá `offerWhen` dostupného konektoru a odpověď není odmítnutí. V navazujícím
 rozhovoru totiž model napodobuje svou dřívější odpověď a údaj si vymyslí. Trvá-li na částce,
-nebo na samotném ohlášení, Lumi místo ní řekne, že údaj nejde ověřit. Přesná pravidla
-a výjimky popisuje ARCHITECTURE.md.
+nebo na samotném ohlášení, Lumi místo ní řekne, že údaj nejde ověřit. Výzvu dostane i tehdy,
+když bez použití nástroje tvrdí, že údaj není k dispozici. Když žádný konektor, jehož `offerWhen`
+odpovídá poslední otázce, svůj nástroj nenabídne (výpadek), zobrazí se místo odpovědi totéž sdělení, protože by
+nemohla mít zdroj. Odmítnutí akce zůstává. U konektoru bez `offerWhen` se výpadek takto nepozná. Přesná pravidla
+a výjimky jsou v `lib/server-ai-provider.ts` a `lib/amount-guard.ts`.
 Návrhové nástroje se nepředávají. Odpověď obsahuje pouze text modelu, nikoli
 výsledky nástrojů. Kontroly oprávnění a svědka kontextu před voláním modelu a
 před vydáním odpovědi zůstávají v platnosti. Celá smyčka má společný limit 90 sekund.

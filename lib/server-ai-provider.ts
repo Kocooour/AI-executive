@@ -407,6 +407,8 @@ export async function completeLocalOnlyWithTools(
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 // "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
 const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
+// "Seznam účtů není k dispozici v poskytnutých datech.": the data hold only tasks, a tool may have it.
+const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nemám)\s+(?:\p{L}{1,30}\s+){0,3}(?:k\s+dispozici|dostupn\p{L}{1,2}|v\s+(?:poskytnutých|dostupných)\s+datech)(?!\p{L})/iu;
 
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
@@ -488,18 +490,21 @@ async function runLocalToolLoop(
         // In a conversation the model imitates its earlier answers: it states a made-up value about the
         // connector's topic, or only announces a list ("Seznam účtů:"). A refused action stays refused.
         const announced = tools.length > 0 && !toolCalls.length && message.endsWith(":");
-        const unread = announced || (gateway?.onTopic && !REFUSAL.test(message));
+        const onTopic = !REFUSAL.test(message) && !toolCalls.length ? gateway?.topic : null;
+        const unread = announced || onTopic === "available";
+        // The connector for this topic did not answer, so whatever the model says about it has no source.
+        const unreachable = onTopic === "unavailable";
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
-        if (round === 0 && firstAnswer === null && tools.length &&
-            (unread || WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
+        if (round === 0 && firstAnswer === null && tools.length && !unreachable &&
+            (unread || CLAIMS_MISSING.test(message) || WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
               inventsAmount(message, current))) {
           firstAnswer = invented || unread ? UNVERIFIED : message;
           messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
           round--;
           continue;
         }
-        return { message: invented || announced ? UNVERIFIED : message, proposals, toolCalls };
+        return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {

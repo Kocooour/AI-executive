@@ -187,7 +187,9 @@ test("service route offers the gateway's read tools for the owner and returns pl
   const {StreamableHTTPServerTransport}=await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
   const {CallToolRequestSchema,ListToolsRequestSchema}=await import("@modelcontextprotocol/sdk/types.js");
   const f=fixture();local();const calls=[];
+  let connectorDown=false;
   const connector=createServer(async(req,res)=>{
+    if(connectorDown){res.writeHead(503).end();return;}
     const server=new Server({name:"synthetic-demo",version:"1.0.0"},{capabilities:{tools:{}}});
     server.setRequestHandler(ListToolsRequestSchema,()=>({tools:[
       {name:"read_items",inputSchema:{type:"object"}},{name:"write_item",inputSchema:{type:"object"}}]}));
@@ -259,6 +261,15 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.deepEqual(await ask("A který měsíc?","Leden."),["Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.",2]);
     assert.deepEqual(await ask("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",1]);
     assert.deepEqual(await ask("Díky.","Rádo se stalo."),["Rádo se stalo.",1]);
+    // "Not available" is no answer before a tool was used.
+    assert.deepEqual(await ask("Jaké mám položky za měsíc?","Seznam není k dispozici.",null,"Mýdlo."),["Mýdlo.",3]);
+    // The connector is down: an answer about its topic has no source, a refusal and other questions stay.
+    connectorDown=true;
+    const unverified="Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
+    assert.deepEqual(await ask("Je měsíc v pořádku?","Ano, měsíc je v pořádku."),[unverified,1]);
+    assert.deepEqual(await ask("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",1]);
+    assert.deepEqual(await ask("Co mám dnes?","Nic."),["Nic.",1]);
+    connectorDown=false;
     // The token still decides first, and a change during the tool loop withholds the reply.
     bodies=[];
     assert.equal((await request(undefined,{},null)).status,401);
