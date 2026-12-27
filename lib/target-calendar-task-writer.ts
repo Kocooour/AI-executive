@@ -9,7 +9,7 @@
 import {randomUUID} from "node:crypto";
 import type {DatabaseSync} from "node:sqlite";
 import {localDay} from "./calendar-decisions";
-import {addDays,calendarTaskTitle,eventDays,eventEnded} from "./calendar-task-suggestions";
+import {addDays,calendarTaskTitle,eventDays,eventEnded,taskDay} from "./calendar-task-suggestions";
 import type {CalendarTaskDecision} from "./calendar-task-suggestions";
 import {CALENDAR_TASK_KEEP_DAYS,CALENDAR_TASK_MAX_ROWS,calendarTaskRowKey,readCalendarTaskRows}
   from "./target-calendar-task-metadata";
@@ -32,15 +32,16 @@ const HEX=/^[a-f0-9]{64}$/;
 
 type Base={commandId:string;restoreGeneration:string;eventKey:string;expectedRevision:number};
 export type CalendarTaskCommand=
-  |Base&{action:"accept";title:string;startMs:number;endMs:number;allDay:boolean}
+  /** `day` is what the owner was shown; it is only compared with the day computed here. */
+  |Base&{action:"accept";title:string;day:string;startMs:number;endMs:number;allDay:boolean}
   /** `eventKey` is the series key when `scope` is "series". */
   |Base&{action:"dismiss";scope:"event"|"series";startMs:number;endMs:number;allDay:boolean}
   |Base&{action:"undo"};
 export type CalendarTaskResult=
   |{ok:true;revision:number;taskId:string|null;replayed?:true}
-  |{ok:false;reason:"invalid_request"|"unauthorized"|"unavailable"|"stale_revision"|"event_ended"|
+  |{ok:false;reason:"invalid_request"|"unauthorized"|"unavailable"|"stale_revision"|"event_changed"|
       "task_changed"|"idempotency_conflict"|"session_revoked"|"resync_required"|"write_failed"};
-const FIELDS={accept:"action,allDay,commandId,endMs,eventKey,expectedRevision,restoreGeneration,startMs,title",
+const FIELDS={accept:"action,allDay,commandId,day,endMs,eventKey,expectedRevision,restoreGeneration,startMs,title",
   dismiss:"action,allDay,commandId,endMs,eventKey,expectedRevision,restoreGeneration,scope,startMs",
   undo:"action,commandId,eventKey,expectedRevision,restoreGeneration"} as const;
 
@@ -57,7 +58,7 @@ export function validCalendarTaskCommand(value:unknown):value is CalendarTaskCom
   if(x.action==="undo")return true;
   return typeof x.allDay==="boolean"&&Number.isSafeInteger(x.startMs)&&Number.isSafeInteger(x.endMs)&&
     (x.action==="dismiss"?x.scope==="event"||x.scope==="series"
-      :typeof x.title==="string"&&x.title!==""&&x.title===calendarTaskTitle(x.title));
+      :typeof x.day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x.day)&&typeof x.title==="string"&&x.title!==""&&x.title===calendarTaskTitle(x.title));
 }
 const bad=(reason:Extract<CalendarTaskResult,{ok:false}>["reason"]):CalendarTaskResult=>({ok:false,reason});
 
@@ -68,10 +69,10 @@ const liveTask=(db:DatabaseSync,actor:string,taskId:string):LiveTask|undefined=>
       p.revision AS plan_revision,p.when_on FROM tasks t
       LEFT JOIN personal_task_plans p ON p.task_id=t.id AND p.user_id=?
       WHERE t.id=?`).get(actor,taskId) as LiveTask|undefined;
-/** Whether the event still has its task. A task deleted later counts as "not a task": the owner has
- * already decided about the event, so it is not suggested again. */
-const taskIsLive=(db:DatabaseSync,actor:string,row:CalendarTaskRow):boolean=>
-  row.taskId!==null&&canEditIsolatedTargetTaskTitle(db,actor,row.taskId,false);
+/** Whether the event still has its task, even one the owner can no longer open. A task deleted later
+ * counts as "not a task": the owner has already decided, so the event is not suggested again. */
+const taskExists=(db:DatabaseSync,row:CalendarTaskRow):boolean=>
+  row.taskId!==null&&db.prepare("SELECT 1 FROM tasks WHERE id=?").get(row.taskId)!==undefined;
 
 /** The actor's decisions, inside the caller's snapshot. Null fails closed. */
 export function readCalendarTaskDecisions(db:DatabaseSync,actor:string):
@@ -79,9 +80,10 @@ export function readCalendarTaskDecisions(db:DatabaseSync,actor:string):
   const zone=readTargetAttentionProfileZone(db,actor),rows=readCalendarTaskRows(db);
   if(!zone||!rows)return null;
   return {timeZone:zone.timeZone,decisions:rows.filter(row=>row.actor===actor).map(row=>{
-    const live=taskIsLive(db,actor,row);
-    return {eventKey:row.eventKey,revision:row.revision,taskId:live?row.taskId:null,
-      state:row.state==="task"&&!live?"not_task" as const:row.state};
+    const exists=taskExists(db,row);
+    return {eventKey:row.eventKey,revision:row.revision,commandId:row.commandId,
+      taskId:exists&&canEditIsolatedTargetTaskTitle(db,actor,row.taskId as string,false)?row.taskId:null,
+      state:row.state==="task"&&!exists?"not_task" as const:row.state};
   })};
 }
 
@@ -148,7 +150,8 @@ function applyLocked(db:DatabaseSync,actor:string,command:CalendarTaskCommand,no
   const today=localDay(now,zone.timeZone);
   if(command.action==="undo"){
     if(!row||row.state==="undone")return fail("stale_revision");
-    if(row.state==="task"){
+    // A task deleted meanwhile leaves only the decision to take back.
+    if(taskExists(db,row)){
       const taskId=row.taskId as string;
       if(!canEditIsolatedTargetTaskTitle(db,actor,taskId,true)||
          !unchanged(liveTask(db,actor,taskId),row.after as NonNullable<CalendarTaskRow["after"]>))
@@ -166,14 +169,16 @@ function applyLocked(db:DatabaseSync,actor:string,command:CalendarTaskCommand,no
     next={scope:row.scope,state:"undone",taskId:null,endsOn:row.endsOn,after:null};
   }else{
     // An event which already has its task cannot get a second one, nor be dismissed under it.
-    if(row&&taskIsLive(db,actor,row))return fail("stale_revision");
+    if(row&&taskExists(db,row))return fail("stale_revision");
     const days=eventDays(command,zone.timeZone);
     if(!days)return fail("invalid_request");
-    if(eventEnded(command,zone.timeZone,now))return fail("event_ended");
+    if(eventEnded(command,zone.timeZone,now))return fail("event_changed");
     if(command.action==="dismiss")next={scope:command.scope,state:"not_task",taskId:null,
       endsOn:command.scope==="series"?null:days.last,after:null};
     else{
-      const created=insertTask(db,actor,command.title,days.first<today?today:days.first,now);
+      // The profile time zone or the date changed since the owner saw the suggestion.
+      if(command.day!==taskDay(command,zone.timeZone,now))return fail("event_changed");
+      const created=insertTask(db,actor,command.title,command.day,now);
       if(!created)return fail("write_failed");
       kind="task_create";
       next={scope:"event",state:"task",endsOn:days.last,...created};

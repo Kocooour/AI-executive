@@ -76,7 +76,8 @@ const page=async(query="",cookie)=>{const r=await get(query,cookie);assert.equal
   assert.equal(r.headers.get("cache-control"),"no-store");return r.json();};
 const command=(f,item,action,extra={})=>({action,commandId:randomUUID(),restoreGeneration:f.stage.restoreGeneration,
   eventKey:item.eventKey,expectedRevision:item.revision,
-  ...(action==="undo"?{}:{displayDigest:item.displayDigest}),...(action==="dismiss"?{scope:"event"}:{}),...extra});
+  ...(action==="undo"?{}:{displayDigest:item.displayDigest}),...(action==="dismiss"?{scope:"event"}:{}),
+  ...(action==="accept"?{day:item.day}:{}),...extra});
 const send=async(body,cookie)=>{const r=await post(body,cookie);return {status:r.status,...await r.json()};};
 const tasks=f=>f.db.prepare("SELECT * FROM tasks").all();
 const rows=f=>f.db.prepare("SELECT key,value FROM metadata WHERE key LIKE ?").all(CALENDAR_TASK_PREFIX+"%");
@@ -134,6 +135,7 @@ test("a whole series can be dismissed; one repeat can still become a task by han
   const range="?from="+new Date(tomorrow-DAY).toISOString()+"&to="+new Date(tomorrow+5*DAY).toISOString();
   const listed=(await page(range)).events;
   assert.deepEqual(listed.map(e=>[e.state,e.canCreate,e.decisionKey]),[["not_task",true,item.seriesKey],["not_task",true,item.seriesKey]]);
+  assert.equal(listed[1].day,second.start.slice(0,10));assert.equal(listed[1].title,"Zaplatit nájem");
   const own=listed.find(e=>e.eventId===second.id);
   const made=await send(command(f,own,"accept"));assert.equal(made.status,200);
   const after=(await page(range)).events.find(e=>e.eventId===second.id);
@@ -177,6 +179,32 @@ test("Undo never deletes a task which was edited, completed or replanned; a dele
     restoreGeneration:f.stage.restoreGeneration});
   assert.equal(removed.ok,true,JSON.stringify(removed));
   assert.equal((await page()).suggestions.length,0);healthy(f);
+  // only the decision is left to take back
+  assert.equal((await send(command(f,{eventKey:item.eventKey,revision:1},"undo"))).status,200);
+  assert.equal((await page()).suggestions.length,1);healthy(f);
+});
+test("a retry after a lost response reports the first result even when the event has changed since",async()=>{
+  const f=fixture();put("Zaplatit fakturu",{uid:"bill"});put("Zaplatit nájem",{uid:"rent",recurring:true});
+  const list=(await page()).suggestions,of=title=>list.find(item=>item.title===title);
+  const accept=command(f,of("Zaplatit fakturu"),"accept"),series=command(f,of("Zaplatit nájem"),"dismiss",{scope:"series"});
+  const done=await send(accept),dismissed=await send(series);
+  cache.exec("DELETE FROM calendar_events");put("Zaplatit fakturu jinak",{uid:"bill"});
+  assert.deepEqual(await send(accept),{...done,replayed:true});
+  assert.deepEqual(await send(series),{...dismissed,replayed:true});
+  assert.equal((await send({...accept,commandId:randomUUID()})).error,"event_changed");
+  assert.equal(tasks(f).length,1);
+});
+test("a task the owner can no longer open still blocks a second one",async()=>{
+  const f=fixture();put("Zaplatit kroužek");
+  const [item]=(await page()).suggestions,done=await send(command(f,item,"accept"));
+  f.db.exec(`INSERT INTO workspaces(id,kind,owner_user_id) VALUES('w','shared','bob');
+    INSERT INTO areas(id,title,kind,workspace_id,owner_user_id) VALUES('w-area','W','shared','w','bob');
+    INSERT INTO area_members(area_id,user_id,role) VALUES('w-area','bob','admin'),('w-area','alice','viewer')`);
+  f.db.prepare("UPDATE tasks SET area_id='w-area' WHERE id=?").run(done.taskId);
+  const range="?from="+new Date(tomorrow-DAY).toISOString()+"&to="+new Date(tomorrow+DAY).toISOString();
+  const [event]=(await page(range)).events;
+  assert.equal(event.state,"task");assert.equal(event.taskId,null);assert.equal(event.canCreate,false);
+  assert.equal((await send(command(f,{...item,revision:1},"accept"))).status,409);assert.equal(tasks(f).length,1);
 });
 test("one event in two calendars is one suggestion; stale calendars suggest nothing and say so",async()=>{
   const f=fixture();source("second","Práce");put("Vyzvednout balík",{uid:"box"});put("Vyzvednout balík",{uid:"box",sourceId:"second"});
@@ -196,6 +224,10 @@ test("the day follows the owner's time zone",async()=>{
   const {suggestions:[item]}=await page();
   const day=eventDays({startMs:Date.parse(event.start),endMs:Date.parse(event.end),allDay:false},"Pacific/Kiritimati").first;
   assert.notEqual(day,event.start.slice(0,10));assert.equal(item.day,day);
+  // the zone changed after the suggestion was shown: the other day is not written silently
+  f.db.prepare("UPDATE personal_notification_settings SET time_zone='UTC' WHERE user_id='alice'").run();
+  assert.equal((await send(command(f,item,"accept"))).error,"event_changed");assert.equal(tasks(f).length,0);
+  f.db.prepare("UPDATE personal_notification_settings SET time_zone='Pacific/Kiritimati' WHERE user_id='alice'").run();
   assert.equal((await send(command(f,item,"accept"))).status,200);
   assert.equal(f.db.prepare("SELECT when_on FROM personal_task_plans").get().when_on,day);
 });
@@ -210,7 +242,7 @@ test("access: default off, owner only, same origin, strict input, current restor
   }
   assert.equal((await page("",alice.cookie)).suggestions.length,1);
   assert.equal((await post(command(f,item,"accept"),owner(),{origin:"https://evil.example"})).status,403);
-  for(const extra of [{title:"Jiný název"},{day:"2030-01-01"},{scope:"series"},{displayDigest:"x"},{expectedRevision:-1},{commandId:"x"}])
+  for(const extra of [{title:"Jiný název"},{day:"tomorrow"},{scope:"series"},{displayDigest:"x"},{expectedRevision:-1},{commandId:"x"}])
     assert.equal((await send(command(f,item,"accept",extra))).status,400,JSON.stringify(extra));
   assert.equal((await get("?from=2026-01-01T00:00:00Z&to=2026-12-01T00:00:00Z")).status,400);
   assert.equal((await get("?other=1")).status,400);
@@ -218,7 +250,7 @@ test("access: default off, owner only, same origin, strict input, current restor
   assert.equal(tasks(f).length,0);
 });
 const direct=(f,extra={})=>({action:"accept",commandId:randomUUID(),restoreGeneration:f.stage.restoreGeneration,
-  eventKey:"a".repeat(64),expectedRevision:0,title:"Zaplatit",startMs:tomorrow,endMs:tomorrow+HOUR,allDay:false,...extra});
+  eventKey:"a".repeat(64),expectedRevision:0,title:"Zaplatit",day:new Date(tomorrow).toISOString().slice(0,10),startMs:tomorrow,endMs:tomorrow+HOUR,allDay:false,...extra});
 test("writer: revoked session, failure inside the transaction and concurrent devices",async()=>{
   const f=fixture(),token=f.authority.issueWritable("alice").sessionToken;
   const session=login(f,"alice");

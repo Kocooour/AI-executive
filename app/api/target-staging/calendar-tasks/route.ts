@@ -19,7 +19,7 @@ import {targetProtocolRefusal,legacySnapshotRefusal,resyncRequiredResponse}
 import {
   calendarTasksHttpEnabled,calendarTasksHttpConfig,calendarTasksHttpUnchanged,calendarTasksAnswer,
   calendarTasksNotOwner,calendarTaskRange,calendarTaskPage,calendarTaskRangePage,
-  calendarTaskRequest,resolveCalendarTaskCommand,
+  calendarTaskRequest,resolveCalendarTaskCommand,recordedCalendarTaskCommand,
 } from "../../../../lib/target-staging-calendar-tasks-http";
 import {readCalendarTaskDecisionsInChild,writeCalendarTaskInChild}
   from "../../../../lib/target-staging-calendar-tasks-http-process";
@@ -85,10 +85,20 @@ export async function POST(request:Request):Promise<Response>{
     const input=calendarTaskRequest(body);
     if(!input)return refuse(400,"Invalid request");
     const command=resolveCalendarTaskCommand(input,Date.now());
-    if(command==="changed")return refuse(409,"event_changed");
     const before=verifyStagingIdentityBeforeRelease(request,identity,base);
     if(before!=="ok")return stagingIdentityRefusal(before);
     if(!calendarTasksHttpUnchanged(base))return refuse(503,"Staging unavailable");
+    if(command==="changed"){
+      const known=input.restoreGeneration===base.expectedRestoreGeneration.toLowerCase()
+        ?await readCalendarTaskDecisionsInChild({...base,...stagingChildSessionConfig(identity)}):null;
+      const released=verifyStagingIdentityBeforeRelease(request,identity,base);
+      if(released!=="ok")return stagingIdentityRefusal(released);
+      if(input.restoreGeneration!==base.expectedRestoreGeneration.toLowerCase())return resyncRequiredResponse();
+      if(!known||!calendarTasksHttpUnchanged(base))return refuse(503,"Staging unavailable");
+      const recorded=recordedCalendarTaskCommand(input,known);
+      return recorded?Response.json({ok:true,eventKey:recorded.eventKey,revision:recorded.revision,
+        taskId:recorded.taskId,replayed:true},{headers}):refuse(409,"event_changed");
+    }
     const result=await writeCalendarTaskInChild({...base,...stagingChildSessionConfig(identity)},command);
     if(result?.ok===false&&result.reason==="session_revoked")
       return stagingUnauthorizedRefusal(request,identity,base);
@@ -98,7 +108,7 @@ export async function POST(request:Request):Promise<Response>{
     if(result.ok===true)return Response.json({ok:true,eventKey:command.eventKey,revision:result.revision,
       taskId:result.taskId,...(result.replayed?{replayed:true}:{})},{headers});
     if(result.reason==="resync_required")return resyncRequiredResponse();
-    if(result.reason==="event_ended")return refuse(409,"event_changed");
+    if(result.reason==="event_changed")return refuse(409,"event_changed");
     if(result.reason==="task_changed")return refuse(409,"task_changed");
     if(result.reason==="stale_revision"||result.reason==="idempotency_conflict")
       return refuse(409,"Revision conflict");

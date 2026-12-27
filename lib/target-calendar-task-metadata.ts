@@ -9,9 +9,11 @@ import type {DatabaseSync} from "node:sqlite";
 import type {CalendarTaskState} from "./calendar-task-suggestions";
 
 export const CALENDAR_TASK_PREFIX="r3:calendar-task:v1:";
-/** Rows about single events are removed 30 days after the event; series decisions stay. */
-export const CALENDAR_TASK_MAX_ROWS=4096;
-export const CALENDAR_TASK_KEEP_DAYS=30;
+/** Bounded so that the largest reply of the read child stays well under its 1 MiB limit. */
+export const CALENDAR_TASK_MAX_ROWS=3072;
+/** Rows about single events are removed this long after the event; series decisions stay. Longer than
+ * the 90 days the calendar cache reaches ahead, so a postponed event normally keeps its decision. */
+export const CALENDAR_TASK_KEEP_DAYS=120;
 const MAX_BYTES=1024;
 const HEX=/^[a-f0-9]{64}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

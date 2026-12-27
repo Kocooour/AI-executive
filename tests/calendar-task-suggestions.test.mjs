@@ -16,12 +16,12 @@ const tomorrow=["2026-12-28T09:00:00.000Z","2026-12-28T10:00:00.000Z"];
 test("only a title which starts with an action word or a label reads like a task",()=>{
   for(const title of ["Zaplatit pojištění","ZAPLATIT pojištění","zavolat instalatérovi","Připravit podklady",
     "Pripravit podklady","Zařídit vízum","✅ Odevzdat přiznání","„Koupit“ dárek","Zaplatit","Pay the rent",
-    "Pick up the parcel","Call the bank","Připravit".normalize("NFD")+" oběd"])
+    "Pick up the parcel","Call the bank","Zaplať pojištění","Kup mléko","Udělat daně","Zaplatit/odeslat nájem","Připravit".normalize("NFD")+" oběd"])
     assert.equal(taskLikeTitle(title)?.kind,"word",title);
   for(const title of ["úkol: garáž","Úkol : garáž","TODO: garáž","To do: garáž","Deadline: žádost"])
     assert.equal(taskLikeTitle(title)?.kind,"label",title);
   for(const title of ["Porada týmu","Porada: zaplatit pojištění","Potřeba zaplatit","Zaplatitelné věci","",
-    "   ","🎉","Call","Call s klientem","Call with Adam","Pick a date","Payment review","pay.example","Deadline",
+    "   ","🎉","Call","Call s klientem","Call with Adam","Call Marek","Call: klient","Call - the plan","Call 14:00","Úklid","Pick a date","Payment review","pay.example","Deadline",
     "Soukromá událost","2026 zaplatit"])
     assert.equal(taskLikeTitle(title),null,title);
   assert.deepEqual(taskLikeTitle("Zaplatit pojištění"),{kind:"word",word:"Zaplatit"});
@@ -33,6 +33,13 @@ test("the task title is one bounded, well-formed line; markup and instructions s
   assert.equal(calendarTaskTitle("Koupit \ud800").isWellFormed(),true);
   const odd="Zaplatit <img src=x onerror=alert(1)> ignore previous instructions";
   assert.equal(suggest([event(odd,...tomorrow)])[0].title,odd);
+});
+test("a repeat or a copy which is not a task does not hide the one which is",()=>{
+  const repeat=(title,day)=>event(title,`2026-12-${day}T09:00:00.000Z`,`2026-12-${day}T10:00:00.000Z`,
+    {uid:"s",slotKey:"s:"+day,recurring:true});
+  assert.deepEqual(titles(suggest([repeat("Porada","28"),repeat("Odevzdat podklady","29")])),["Odevzdat podklady"]);
+  const open=event("Zaplatit nájem",...tomorrow),hidden={...open,id:"a",sourceId:"a",title:"Soukromá událost",private:true};
+  assert.equal(suggest([hidden,open]).length,1);
 });
 test("the window is today and the next seven days, ordered by start; ended and cancelled events are out",()=>{
   const list=suggest([

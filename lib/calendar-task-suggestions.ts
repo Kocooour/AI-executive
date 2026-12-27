@@ -15,10 +15,11 @@ export const MAX_TASK_TITLE_LENGTH=200;
 
 export interface CalendarTaskEvent{
   id:string;sourceId:string;uid:string;occurrenceKey:string;slotKey?:string;
-  title:string;start:string;end:string;allDay:boolean;status:string;recurring?:boolean;
+  title:string;start:string;end:string;allDay:boolean;status:string;recurring?:boolean;private?:boolean;
 }
 export type CalendarTaskState="task"|"not_task"|"undone";
-export interface CalendarTaskDecision{eventKey:string;state:CalendarTaskState;revision:number;taskId:string|null}
+/** `taskId` is null for a "task" which exists but which the owner can no longer open. */
+export interface CalendarTaskDecision{eventKey:string;state:CalendarTaskState;revision:number;taskId:string|null;commandId:string}
 export type SuggestionReason={kind:"word"|"label";word:string};
 export interface CalendarTaskSuggestion{
   eventKey:string;seriesKey:string|null;revision:number;seriesRevision:number;
@@ -70,6 +71,11 @@ export function eventEnded(span:EventSpan,timeZone:string,now:number):boolean{
   if(!days)return true;
   return span.allDay?days.last<localDay(now,timeZone):Math.max(span.startMs,span.endMs)<=now;
 }
+/** The day a task from this event gets: the event's first day, or today for one already under way. */
+export function taskDay(span:EventSpan,timeZone:string,now:number):string|null{
+  const days=eventDays(span,timeZone),today=localDay(now,timeZone);
+  return days&&(days.first<today?today:days.first);
+}
 export const addDays=(day:string,days:number):string=>
   new Date(Date.parse(day+"T00:00:00Z")+days*DAY_MS).toISOString().slice(0,10);
 export const eventSpan=(event:Pick<CalendarTaskEvent,"start"|"end"|"allDay">):EventSpan=>
@@ -81,12 +87,16 @@ const WORDS=new Set((
   "odeslat zaslat pripravit zaridit vyridit prodlouzit obnovit podat dokoncit napsat sepsat odpovedet "+
   "zkontrolovat overit zrusit vypovedet rezervovat zarezervovat vratit doplnit vyplnit opravit uklidit "+
   "podepsat vytisknout zabalit domluvit nahlasit prihlasit odhlasit aktualizovat vymenit predat dorucit "+
-  "zalohovat vybrat najit "+
+  "zalohovat vybrat najit udelat vyresit zjistit doplatit potvrdit naplanovat "+
+  // The same as an order to oneself; forms which are also nouns ("úklid", "vrat") are left out.
+  "zaplat zavolej objednej kup nakup vyzvedni odevzdej posli odesli priprav zarid vyrid prodluz obnov podej "+
+  "dokonci napis odpovez zkontroluj zrus rezervuj zarezervuj vypln oprav podepis vytiskni zabal domluv vymen "+
+  "udelej vyres zjisti doplat potvrd naplanuj "+
   // English: only verbs that rarely open the name of a meeting (not "check", "book", "order", "return").
   "pay buy submit send prepare renew finish cancel reply").split(" "));
 const LABELS=new Set(["ukol","todo","to do","to-do","task","deadline"]);
-/** "Call with …" and "Call s …" are meetings, "Call the bank" is a task. */
-const CALL_IS_MEETING=new Set(["with","w","s","se","k","ke","o","ohledne","about","re"]);
+/** "Call Marek" or "Call: Q3" in a calendar is nearly always a meeting, "Call the bank" is a task. */
+const CALL_TASK=new Set(["the","my","back"]);
 const plain=(value:string)=>value.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 
 /** Why a title reads like a task, or null. Only its first word (or an explicit label) counts. */
@@ -97,10 +107,10 @@ export function taskLikeTitle(title:string):SuggestionReason|null{
   const words=text.match(/[\p{L}\p{N}]+/gu)??[];
   if(!words.length||!text.startsWith(words[0]))return null;
   // "Zaplatit-li" or "pay.example" is not the bare word.
-  if(/^[-_.@/'’][\p{L}\p{N}]/u.test(text.slice(words[0].length)))return null;
+  if(/^[-_.@'’][\p{L}\p{N}]/u.test(text.slice(words[0].length)))return null;
   const first=plain(words[0]),second=plain(words[1]??"");
   if(WORDS.has(first)||(first==="pick"&&second==="up")||
-     (first==="call"&&second!==""&&!CALL_IS_MEETING.has(second)))
+     (first==="call"&&CALL_TASK.has(second)&&/^\s+\p{L}/u.test(text.slice(words[0].length))))
     return {kind:"word",word:words[0]};
   return null;
 }
@@ -127,21 +137,22 @@ export function suggestCalendarTasks(input:{
       (a.sourceId<b.sourceId?-1:a.sourceId>b.sourceId?1:0)||(a.id<b.id?-1:1));
   const seen=new Set<string>(),result:CalendarTaskSuggestion[]=[];
   for(const event of upcoming){
+    // First, so that "Porada", or a copy hidden as private, does not stand in for a repeat which is a task.
+    const title=calendarTaskTitle(event.title),reason=event.private?null:taskLikeTitle(event.title);
+    if(!title||!reason)continue;
     const eventKey=calendarEventKey(event),seriesKey=calendarSeriesKey(event);
     // One item per event, and only the nearest repeat of a series: a decision about that one does not
     // immediately bring up the next.
     if(seen.has(eventKey)||(seriesKey&&seen.has(seriesKey)))continue;
     seen.add(eventKey);
     if(seriesKey)seen.add(seriesKey);
-    const days=eventDays(eventSpan(event),timeZone);
-    if(!days||days.first>lastDay||decisionInForce(decisions,eventKey,seriesKey))continue;
-    const title=calendarTaskTitle(event.title),reason=taskLikeTitle(event.title);
-    if(!title||!reason)continue;
+    const day=taskDay(eventSpan(event),timeZone,now);
+    if(!day||day>lastDay||decisionInForce(decisions,eventKey,seriesKey))continue;
     result.push({eventKey,seriesKey,
       revision:decisions.get(eventKey)?.revision??0,
       seriesRevision:(seriesKey?decisions.get(seriesKey)?.revision:0)??0,
       displayDigest:calendarEventDigest(event),title,start:event.start,end:event.end,allDay:event.allDay,
-      day:days.first<today?today:days.first,
+      day,
       sourceLabel:input.sourceLabels.get(event.sourceId)??"",reason});
   }
   return result;

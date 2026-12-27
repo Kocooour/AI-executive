@@ -8,7 +8,7 @@ import type {CalendarTaskCommand,CalendarTaskResult} from "./target-calendar-tas
 
 const HEX=/^[a-f0-9]{64}$/;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const REASONS=new Set(["invalid_request","unauthorized","unavailable","stale_revision","event_ended",
+const REASONS=new Set(["invalid_request","unauthorized","unavailable","stale_revision","event_changed",
   "task_changed","idempotency_conflict","session_revoked","resync_required","write_failed"]);
 const object=(v:unknown):v is Record<string,unknown>=>Boolean(v)&&typeof v==="object"&&!Array.isArray(v);
 const keys=(v:Record<string,unknown>)=>Object.keys(v).sort().join(",");
@@ -21,11 +21,13 @@ export function parseCalendarTaskDecisions(value:unknown):CalendarTaskDecisions|
      !value.timeZone||value.timeZone.length>128||!Array.isArray(value.decisions))return null;
   const decisions=new Map<string,CalendarTaskDecision>();
   for(const item of value.decisions){
-    if(!object(item)||keys(item)!=="eventKey,revision,state,taskId"||typeof item.eventKey!=="string"||
+    if(!object(item)||keys(item)!=="commandId,eventKey,revision,state,taskId"||typeof item.eventKey!=="string"||
        !HEX.test(item.eventKey)||!revision(item.revision)||!task(item.taskId)||
+       typeof item.commandId!=="string"||!UUID.test(item.commandId)||
        (item.state!=="task"&&item.state!=="not_task"&&item.state!=="undone")||
-       (item.state==="task")!==(item.taskId!==null)||decisions.has(item.eventKey))return null;
-    decisions.set(item.eventKey,{eventKey:item.eventKey,revision:item.revision,state:item.state,taskId:item.taskId});
+       (item.state!=="task"&&item.taskId!==null)||decisions.has(item.eventKey))return null;
+    decisions.set(item.eventKey,{eventKey:item.eventKey,revision:item.revision,state:item.state,taskId:item.taskId,
+      commandId:item.commandId});
   }
   return {timeZone:value.timeZone,decisions};
 }
