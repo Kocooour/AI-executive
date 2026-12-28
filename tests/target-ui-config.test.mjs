@@ -191,9 +191,9 @@ test("v28 planning gates: ✦ read needs When write; project circle needs scopes
   const scopesEnv={AI_EXECUTIVE_TARGET_UI_SCOPES_ENABLED:T,AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_PROJECTS_ENABLED:T,
     AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_NOTES_ENABLED:T};
   const planning=targetPlanningUiConfig;
-  assert.deepEqual(planning({}),{deferLoad:false,projectComplete:false});
+  assert.deepEqual(planning({}),{deferLoad:false,projectComplete:false,calendarTasks:false});
   const on={...base,...whenWrite,AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED:T};
-  assert.deepEqual(planning(on),{deferLoad:true,projectComplete:false});
+  assert.deepEqual(planning(on),{deferLoad:true,projectComplete:false,calendarTasks:false});
   const {AI_EXECUTIVE_TARGET_STAGING_MY_PLAN_WHEN_UI_ENABLED:_w,...noWhen}=on;void _w;
   assert.equal(planning(noWhen).deferLoad,false,"the read is useless without the When write UI");
   const proj={...base,...scopesEnv,AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED:T,
@@ -204,4 +204,9 @@ test("v28 planning gates: ✦ read needs When write; project circle needs scopes
     const e={...proj};delete e[name];
     assert.equal(planning(e).projectComplete,false,name);
   }
+  const events={...base,AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED:T,
+    AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED:T};
+  assert.equal(planning(events).calendarTasks,true);
+  for(const name of Object.keys(events))
+    assert.equal(planning({...events,[name]:"false"}).calendarTasks,false,name);
 });

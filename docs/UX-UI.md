@@ -262,3 +262,11 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 - Okno Kdy listuje po měsících podle aktualizovaného D2 výše; potvrzení po termínu, zápisy, Undo, návrat fokusu a mobilní sheet zůstávají beze změny.
 - Navigační ikony v sidebaru, mobilní liště a Více mají jednotnou neutrální barvu `--muted`; aktivní položka používá akcent (Noc `--accent`, Světlý kontrastní `--on-accent-soft` na tónovaném pozadí). Funkční ikony mají v obou motivech kontrast ≥ 3 : 1. Sémantické barvy zůstávají u akcí, počtů/stavů, varování a Oblastí/rozsahu. Navigační struktura a FAB se nemění.
 - Přepínač Vše / Osobní / Sdílené má ve vynucených barvách plnou tečku a rámeček vybrané volby; není závislý na barvě rozsahu.
+
+## #573: návrhy úkolů z kalendáře (2026-12-28)
+
+- **Můj plán:** pod dnešními úkoly je blok **Návrhy z kalendáře**, nejvýše tři najednou a „Zobrazit další“. Karta má přerušovaný fialový okraj, ✦ a text **Návrh Lumi**, název, den, cíl „Nezařazeno · soukromé“, rozbalovací **Proč?** a tlačítka **Přidat úkol** a **Není úkol**. Bez návrhů se nezobrazí nic; v rozsahu Sdílené a u jiného dne než dnes také ne. U opakované události se „Není úkol“ zeptá „Jen tuto“ / „Všechna opakování“.
+- **Kalendář:** detail události nabízí **Vytvořit úkol** s větou, co a na který den vznikne; po převodu **Otevřít úkol**. Událost v kalendáři zůstává. Soukromou událost bez názvu převést nelze.
+- **Výsledek** se ohlásí na místě se **Zpět**. Úkol mezitím změněný se nesmaže. Změněná událost se nezapíše a ukáže se její aktuální podoba. Nejistý výsledek nabídne „Ověřit znovu“ se stejným příkazem, do té doby jsou ostatní tlačítka vypnutá.
+- Návrhy vycházejí jen z kalendáře načteného v poslední hodině. Že je kalendář zastaralý, říká pohled Kalendář; Můj plán v tom případě nové návrhy jen nenabízí.
+- V `personal-v1` tím přestává platit otázka „Je to úkol?“ u každé události ([PRODUCT](PRODUCT.md)).

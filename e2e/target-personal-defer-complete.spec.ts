@@ -280,6 +280,8 @@ for(const width of [390,1280]){
     await toastLayout(page,page.getByTestId("target-when-toast"),"Vrátit osobní plán (Undo)",width);
     await page.getByTestId("target-when-toast").getByRole("button",{name:"Vrátit osobní plán (Undo)"}).click();
     await expect.poll(()=>someday(id)).toBe(true);
+    // The committed Undo re-reads the plan and then Someday: let both finish before the next test seeds SQLite.
+    await expect(page.getByTestId("target-someday-group").locator("li").filter({hasText:title})).toBeVisible();
   });
 
   test(`D2 a day after the deadline needs a confirmation step and never changes the deadline at ${width}px`,async({page})=>{
