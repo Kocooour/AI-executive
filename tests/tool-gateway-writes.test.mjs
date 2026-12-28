@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  directory, token, tokenFile, configFile, request, readTool, modelNames, fixture, configure, read,
+  resetUsage, captureErrors, mockModel, chat, call, loadToolGateway,
+} from "./support/tool-gateway.mjs";
+import { completeLocalOnlyWithTools } from "../lib/server-ai-provider.ts";
+
+const writeToken = "synthetic-write-canary-456";
+const SEPARATELY = "Na údaje se mě prosím zeptej zvlášť.";
+const NOTHING = "Nic jsem teď neprovedla ani nezměnila.";
+
+/** One read connector and one write connector, both offered for the same word. */
+async function writeFixture(t, options = {}) {
+  resetUsage();
+  const reader = await fixture(t);
+  const writer = await fixture(t, {
+    offered: ["switch"], accepts: value => value === "Bearer " + writeToken,
+    result: ({ arguments: { count } }) => ({ content: [{ type: "text", text: `Přepnuto: ${count}.` }] }), ...options,
+  });
+  const writeTokenFile = join(directory, "write-token");
+  writeFileSync(writeTokenFile, writeToken, { mode: 0o600 });
+  configure(reader.url);
+  const write = { id: "act", url: writer.url, tokenFile: writeTokenFile, enabled: true, dailyLimit: 20,
+    offerWhen: ["přepni*"], tools: [{ ...readTool("act.switch"), permission: "write" }], ...options.connector };
+  const { connectors } = JSON.parse(readFileSync(configFile, "utf8"));
+  writeFileSync(configFile, JSON.stringify({ connectors: [...connectors, write] }));
+  process.env.AI_EXECUTIVE_TOOL_WRITES = options.writes ?? "1";
+  t.after(() => { delete process.env.AI_EXECUTIVE_TOOL_WRITES; });
+  const gateway = loadToolGateway();
+  return { gateway, reader, writer, async ask(...questions) {
+    const signal = AbortSignal.timeout(5_000);
+    const session = await gateway.openRequest(request(), { signal, expired: () => signal.aborted }, [], questions);
+    t.after(() => session.close());
+    return session;
+  } };
+}
+
+const flip = (session, count = 1) => session.call("act__switch", { count }, 11);
+
+test("write tools need the second switch, their own connector and an explicit request", async t => {
+  const { writer, ask } = await writeFixture(t);
+  assert.deepEqual(modelNames(await ask("Přepni to.")), ["act__switch", "demo__read_items"]);
+  for (const questions of [["Co je nového?"], ["Přepni to.", "A co je nového?"], []]) {
+    const session = await ask(...questions);
+    assert.deepEqual(modelNames(session), ["demo__read_items"]);
+    assert.equal(session.writeTopic, false);
+    assert.equal((await flip(session)).content, "tool_unavailable");
+  }
+  const late = await ask("Přepni to.");
+  delete process.env.AI_EXECUTIVE_TOOL_WRITES;
+  assert.equal((await flip(late)).content, "tool_unavailable");
+  assert.equal(writer.calls.length, 0);
+
+  const off = await writeFixture(t, { writes: "" });
+  assert.deepEqual(modelNames(await off.ask("Přepni to.")), ["demo__read_items"]);
+  assert.equal(off.writer.requests(), 0);
+
+  captureErrors(t);
+  const write = { ...readTool("act.switch"), permission: "write" };
+  for (const connector of [{ offerWhen: undefined }, { tools: [write, readTool("act.look")] }, { tools: [{ ...write, permission: "admin" }] },
+    { tools: [{ ...write, argumentsSchema: { ...write.argumentsSchema, additionalProperties: true } }] }]) {
+    assert.equal((await writeFixture(t, { connector })).gateway, null);
+  }
+});
+
+test("a write is refused after external data, runs once and always has a receipt", async t => {
+  const { writer, ask } = await writeFixture(t);
+  const session = await ask("Přepni to.");
+  assert.deepEqual(await flip(session), { content: "Přepnuto: 1.", receipt: "Přepnuto: 1." });
+  assert.deepEqual(await flip(session), { content: "already_done" });
+  assert.equal((await flip(session, 9)).receipt, "Povel se neprovedl.");
+  assert.equal((await read(session)).content.startsWith("<external_tool_data"), true);
+  assert.deepEqual(modelNames(session), []);
+  assert.equal(writer.calls.length, 1);
+
+  const tainted = await ask("Přepni to.");
+  await read(tainted);
+  assert.deepEqual(modelNames(tainted), ["demo__read_items"]);
+  assert.deepEqual(await flip(tainted, 2), { content: "tool_unavailable", receipt: "Povel se neprovedl." });
+  assert.equal(writer.calls.length, 1);
+
+  for (const result of [
+    () => { throw new Error("lost"); }, () => ({ isError: true, content: [{ type: "text", text: "x" }] }),
+    () => ({ content: [] }), () => ({ content: [{ type: "text", text: "a".repeat(501) }] }),
+    () => ({ content: [{ type: "text", text: writeToken }] }),
+  ]) {
+    const broken = await writeFixture(t, { result });
+    assert.deepEqual(await flip(await broken.ask("Přepni to.")),
+      { content: "connector_failed", receipt: "Nevím, jestli se povel provedl, radši to zkontroluj." });
+  }
+});
+
+test("the answer about an action comes from its receipt, never from the model", async t => {
+  const { writer } = await writeFixture(t);
+  // The provider uses the gateway created at first use, with the configuration of this test.
+  const ask = async (scope, question, ...replies) => {
+    const errors = captureErrors(scope);
+    const requests = mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
+    const result = await completeLocalOnlyWithTools(
+      [{ role: "system", content: "Zadání." }, { role: "user", content: question }], request());
+    return { ...result, requests, errors };
+  };
+  const say = content => () => chat("stop", { content });
+  let id = 0;
+  const use = (...counts) => () => chat("tool_calls", { tool_calls:
+    counts.map(count => call(count ? "act__switch" : "demo__read_items", `c${++id}`, `{"count":${count || 1}}`)) });
+  const cases = [
+    ["one action", [use(1), say("Přepnula jsem všechno na světě.")], "Přepnuto: 1."],
+    ["two actions", [use(1, 2), say("Hotovo.")], "Přepnuto: 1.\nPřepnuto: 2."],
+    ["corrected arguments", [use(9), use(3), say("Hotovo.")], "Přepnuto: 3."],
+    ["one of two refused", [use(1, 9), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl."],
+    ["action and data", [use(1), use(0), say("Jsou tam tři položky.")], "Přepnuto: 1.\n" + SEPARATELY],
+    ["model fails after the action", [use(1), () => new Response(null, { status: 500 })], "Přepnuto: 1."],
+    ["claimed without a call", [say("Přepnula jsem to.")], NOTHING],
+    ["claimed after reading", [use(0), say("Přepnula jsem to.")], NOTHING + " " + SEPARATELY],
+    ["model fails before the action", [say("Přepnuto."), () => new Response(null, { status: 500 })], NOTHING],
+    ["refused and claimed", [say("Neumím to přepnout, ale už jsem to udělala.")], NOTHING],
+    ["refused", [say("Neumím přepnout projekt.")], "Neumím přepnout projekt."],
+  ];
+  for (const [name, replies, expected] of cases) {
+    await t.test(name, async scope => {
+      const result = await ask(scope, "Přepni to.", ...replies);
+      assert.equal(result.ok, true);
+      assert.equal(result.message, expected);
+      assert.match(result.requests[0].messages[0].content, /^Zadání\.\nVýjimka ze zákazu změn/);
+    });
+  }
+  await t.test("other questions keep the read-only prompt", async scope => {
+    const result = await ask(scope, "Co je nového?", say("Nic."));
+    assert.equal(result.message, "Nic.");
+    assert.equal(result.requests[0].messages[0].content, "Zadání.");
+  });
+  assert.ok(writer.calls.length > 0);
+});

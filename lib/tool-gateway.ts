@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordSecurityEvent } from "./security-audit";
 import { getDatabase } from "./server-store";
 import {
-  loadConnectorConfig, offersConnector, registerTool, toolGatewayEnabled,
+  loadConnectorConfig, offersConnector, registerTool, toolGatewayEnabled, toolWritesEnabled,
   type Connector, type ProposalTool, type RegisteredTool,
 } from "./tool-gateway-config";
 import { ConnectorCredentialError, createConnectorCredentials } from "./tool-gateway-credentials";
@@ -15,10 +15,16 @@ export const MAX_TOOL_CALLS = 4;
 export const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
 
 type McpConnection = ReturnType<typeof createMcpConnection>;
-type CallResult = { content: string; proposal?: ToolProposal };
+/** `receipt` is what a write did, for the user and word for word. Every attempted write has one. */
+type CallResult = { content: string; proposal?: ToolProposal; receipt?: string };
+export const NOT_WRITTEN = "Povel se neprovedl.";
+export const WRITE_UNCERTAIN = "Nevím, jestli se povel provedl, radši to zkontroluj.";
+const MAX_RECEIPT_CHARACTERS = 500;
 export interface ToolGatewayRequest {
   /** The last question names the topic of a connector with offerWhen: at least one offers its tools, or none does. */
   readonly topic: "available" | "unavailable" | null;
+  /** The last question asks for an action of a configured write connector, whether or not it answers. */
+  readonly writeTopic: boolean;
   modelTools(): ReturnType<typeof toolDescription>[];
   call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult>;
   close(): Promise<void>;
@@ -94,6 +100,14 @@ function externalData(result: unknown, tool: RegisteredTool, tokens: string[], l
   return { content, truncated, bytes: Buffer.byteLength(data) };
 }
 
+/** Plain text of a write connector: fixed sentences written by the operator, shown without the model. */
+function receiptText(result: CallToolResult, tokens: string[]): string | null {
+  const [item] = result.content;
+  if (result.content.length !== 1 || item.type !== "text") return null;
+  const text = item.text.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
+  return text && text.length <= MAX_RECEIPT_CHARACTERS && !tokens.some(token => text.includes(token)) ? text : null;
+}
+
 function toolDescription(tool: RegisteredTool) {
   return {
     type: "function" as const,
@@ -124,7 +138,7 @@ export function loadToolGateway() {
       const withinBudget = () => !budget.signal.aborted && !budget.expired();
       if (!toolGatewayEnabled() || !withinBudget()) return null;
 
-      const reads = new Map<string, { tool: Connector["tools"][number]; connector: Connector; connection: McpConnection }>();
+      const tools = new Map<string, { tool: Connector["tools"][number]; connector: Connector; connection: McpConnection }>();
       const proposals = new Map<string, RegisteredTool>();
       const registeredNames = new Set(connectors.flatMap(connector => connector.tools.map(tool => tool.modelName)));
       for (const proposal of proposalTools) {
@@ -145,7 +159,7 @@ export function loadToolGateway() {
           const available = await connection.list();
           if (!withinBudget() || !toolGatewayEnabled()) return;
           for (const tool of connector.tools) {
-            if (available.has(tool.mcpName)) reads.set(tool.modelName, { tool, connector, connection });
+            if (available.has(tool.mcpName)) tools.set(tool.modelName, { tool, connector, connection });
           }
         } catch (error) {
           const code = !withinBudget() ? "deadline"
@@ -156,37 +170,44 @@ export function loadToolGateway() {
 
       let attempts = 0;
       let receivedExternalData = false;
+      const written = new Set<string>();
       let busy = false;
       let closed = false;
       const active = () => !closed && toolGatewayEnabled() && withinBudget();
 
       const onTopic = connectors.filter(connector => connector.offerWhen && connector.tools.length && offersConnector(connector, questions.slice(-1)));
-      const available = new Set(Array.from(reads.values(), ({ connector }) => connector));
+      const available = new Set(Array.from(tools.values(), ({ connector }) => connector));
       return {
         topic: !onTopic.length ? null : onTopic.some(connector => available.has(connector)) ? "available" : "unavailable",
+        writeTopic: onTopic.some(connector => connector.writes),
         modelTools() {
           if (!active() || attempts >= MAX_TOOL_CALLS) return [];
-          const allowed = Array.from(reads.values(), read => read.tool);
-          const tools = receivedExternalData ? allowed : [...allowed, ...proposals.values()];
-          return tools.map(toolDescription).sort((a, b) => a.function.name.localeCompare(b.function.name));
+          const allowed = Array.from(tools.values())
+            .filter(({ connector }) => !connector.writes || (!receivedExternalData && toolWritesEnabled()))
+            .map(({ tool }) => tool);
+          const offered = receivedExternalData ? allowed : [...allowed, ...proposals.values()];
+          return offered.map(toolDescription).sort((a, b) => a.function.name.localeCompare(b.function.name));
         },
         async call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult> {
           const startedAt = performance.now();
-          const read = reads.get(name);
+          const external = tools.get(name);
           const proposal = proposals.get(name);
-          const tool = read?.tool ?? proposal;
-          const connectorId = read?.connector.id ?? (proposal ? "local" : "unknown");
+          const tool = external?.tool ?? proposal;
+          const writes = external?.connector.writes === true;
+          const connectorId = external?.connector.id ?? (proposal ? "local" : "unknown");
           const report = (code: AuditCode, bytes = 0) =>
             audit(request, connectorId, tool?.name ?? "unknown", code, startedAt, bytes);
-          const reject = (code: AuditCode) => {
+          const failed = (code: AuditCode, receipt: string): CallResult =>
+            writes ? { content: code, receipt } : { content: code };
+          const reject = (code: AuditCode, receipt = NOT_WRITTEN) => {
             report(code);
-            return { content: code };
+            return failed(code, receipt);
           };
-          if (!toolGatewayEnabled() || closed) return { content: "tool_unavailable" };
+          if (!toolGatewayEnabled() || closed) return failed("tool_unavailable", NOT_WRITTEN);
           if (!withinBudget()) return reject("deadline");
           if (attempts >= MAX_TOOL_CALLS) return reject("tool_limit");
           attempts++;
-          if (busy || !tool || (proposal && receivedExternalData)) return reject("tool_unavailable");
+          if (busy || !tool || ((proposal || writes) && receivedExternalData) || (writes && !toolWritesEnabled())) return reject("tool_unavailable");
           if (argumentBytes > MAX_TOOL_ARGUMENT_BYTES || !tool.validate(args)) return reject("invalid_arguments");
 
           if (proposal) {
@@ -196,28 +217,39 @@ export function loadToolGateway() {
               proposal: { name: proposal.name as ToolProposal["name"], arguments: args },
             };
           }
-          if (!read) return reject("tool_unavailable");
+          if (!external) return reject("tool_unavailable");
+          // The model sometimes repeats a call it has already made. An action runs once per request.
+          const action = JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a < b ? -1 : 1)]);
+          if (writes && written.has(action)) return { content: "already_done" };
           try {
-            if (!reserveDailyCall(read.connector)) return reject("daily_limit");
+            if (!reserveDailyCall(external.connector)) return reject("daily_limit");
           } catch {
             return reject("usage_unavailable");
           }
           if (!active()) return reject("deadline");
           busy = true;
+          if (writes) written.add(action);
           try {
-            const result = await read.connection.call(read.tool.mcpName, args);
+            const result = await external.connection.call(external.tool.mcpName, args);
+            if (writes) {
+              // The action may have happened, so its receipt is reported even past the deadline.
+              const receipt = result.isError ? null : receiptText(result, secrets());
+              if (!receipt) return reject("connector_failed", WRITE_UNCERTAIN);
+              report("ok", Buffer.byteLength(receipt));
+              return { content: receipt, receipt };
+            }
             if (!active()) return reject(withinBudget() ? "tool_unavailable" : "deadline");
             if (result.isError) return reject("connector_failed");
             const formatted = externalData(
-              read.tool.resultFields ? projectResult(result, read.tool.resultFields)
+              external.tool.resultFields ? projectResult(result, external.tool.resultFields)
                 : { content: result.content, structuredContent: result.structuredContent },
-              read.tool, secrets(), read.tool.maxResultBytes,
+              external.tool, secrets(), external.tool.maxResultBytes,
             );
             receivedExternalData = true;
             report(formatted.truncated ? "truncated" : "ok", formatted.bytes);
             return { content: formatted.content };
           } catch {
-            return reject(withinBudget() ? "connector_failed" : "deadline");
+            return reject(withinBudget() ? "connector_failed" : "deadline", WRITE_UNCERTAIN);
           } finally {
             busy = false;
           }

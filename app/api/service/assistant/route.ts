@@ -208,12 +208,13 @@ export async function POST(request:Request):Promise<Response>{
       await completeLocalOnly([system,...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
         [{role:"user",content:question},{role:"assistant",content:answer}]),question],signal);
     const after=release();
-    if(after){audit("rejected","context_stale");return after;}
+    // The receipt of a finished action is never withheld: a 409 would make the caller ask, and so act, again.
+    if(after&&!(result.ok&&result.acted)){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     // A question answered from a connector is not something the owner says about themselves.
     const found=result.toolCalls?.length?null:await findStatement(message,signal);
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
-    if(scopeNow()!==scope){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
+    if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
     const reply=withTools?withoutMarkdown(result.message):result.message;
     const offer=signal.aborted||Buffer.byteLength(reply)>MAX_REPLY_WITH_OFFER?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});

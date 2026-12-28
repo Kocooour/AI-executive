@@ -14,9 +14,9 @@ export interface ToolProposal {
   arguments: Record<string, unknown>;
 }
 
-interface ReadToolConfig {
+interface ToolConfig {
   name: string;
-  permission: "read";
+  permission: "read" | "write";
   argumentsSchema: AnySchemaObject;
   maxResultBytes: number;
   description?: string;
@@ -31,7 +31,7 @@ interface ConnectorConfig {
   enabled: boolean;
   dailyLimit: number;
   offerWhen?: string[];
-  tools: ReadToolConfig[];
+  tools: ToolConfig[];
 }
 
 export interface RegisteredTool {
@@ -43,7 +43,7 @@ export interface RegisteredTool {
   validate: ValidateFunction;
 }
 
-export interface ReadTool extends RegisteredTool {
+export interface ConnectorTool extends RegisteredTool {
   mcpName: string;
   connectorId: string;
   maxResultBytes: number;
@@ -60,7 +60,9 @@ export interface Connector {
   dailyLimit: number;
   /** Offered only when a question matches. Without it the connector is always offered. */
   offerWhen?: RegExp;
-  tools: ReadTool[];
+  /** Its tools change something. Such a connector has no read tools, so it has a token of its own. */
+  writes: boolean;
+  tools: ConnectorTool[];
 }
 
 const ajv = new Ajv({ ownProperties: true });
@@ -99,7 +101,7 @@ const validateConfig = ajv.compile({
               required: ["name", "permission", "argumentsSchema", "maxResultBytes"],
               properties: {
                 name: { type: "string", maxLength: 63 },
-                permission: { const: "read" },
+                permission: { enum: ["read", "write"] },
                 argumentsSchema: { type: "object" },
                 maxResultBytes: { type: "integer", minimum: 1, maximum: 65_536 },
                 description: { type: "string", pattern: "^[^\\p{Cc}\\p{Cf}]{1,500}$" },
@@ -161,7 +163,9 @@ function wordPattern(terms: readonly string[]): RegExp {
 
 export function offersConnector(connector: Connector, questions: readonly string[]): boolean {
   const { offerWhen } = connector;
-  return !offerWhen || questions.some(question => offerWhen.test(plainText(question)));
+  // An action needs its own request: an earlier question never makes it available again.
+  const relevant = connector.writes ? questions.slice(-1) : questions;
+  return !offerWhen || relevant.some(question => offerWhen.test(plainText(question)));
 }
 
 export function registerTool(name: string, argumentsSchema: AnySchemaObject): RegisteredTool {
@@ -194,6 +198,10 @@ export function loadConnectorConfig(file: string): Connector[] {
     if (ids.has(id) || endpoints.has(url.href)) invalidConfiguration();
     ids.add(id);
     endpoints.add(url.href);
+    const writes = connector.tools.some(tool => tool.permission === "write");
+    // Writes need a token of their own, words that name the topic and exactly the declared arguments.
+    if (writes && (!connector.offerWhen || connector.tools.some(tool =>
+      tool.permission !== "write" || tool.argumentsSchema.additionalProperties !== false))) invalidConfiguration();
     const tools = connector.tools.map(tool => {
       if (!tool.name.startsWith(id + ".") || tool.name.endsWith(".propose")) invalidConfiguration();
       const registered = registerTool(tool.name, tool.argumentsSchema);
@@ -208,12 +216,12 @@ export function loadConnectorConfig(file: string): Connector[] {
         resultFields: tool.resultFields && new Set(tool.resultFields),
       };
     });
-    if (!connector.enabled) continue;
+    if (!connector.enabled || (writes && !toolWritesEnabled())) continue;
     const token = readBoundedFile(connector.tokenFile, 4096).trim();
     if (!CONNECTOR_TOKEN.test(token) || tokens.has(token)) invalidConfiguration();
     tokens.add(token);
     enabled.push({
-      id, url, token, oauthRefresh, dailyLimit, tools,
+      id, url, token, oauthRefresh, dailyLimit, writes, tools,
       offerWhen: connector.offerWhen && wordPattern(connector.offerWhen),
     });
   }
@@ -226,4 +234,9 @@ export function localToolProvider(): boolean {
 
 export function toolGatewayEnabled(): boolean {
   return localToolProvider() && process.env.AI_EXECUTIVE_TOOL_GATEWAY === "1";
+}
+
+/** A second switch: without it connectors with write tools are ignored even when their configuration enables them. */
+export function toolWritesEnabled(): boolean {
+  return toolGatewayEnabled() && process.env.AI_EXECUTIVE_TOOL_WRITES === "1";
 }

@@ -583,7 +583,9 @@ test("preflight membership reconciliation stays linear in membership churn", () 
     if (i < 4000) remove.run(user);
   }
   db.exec("COMMIT");
-  const started = performance.now();
+  // CPU time, not wall time: a busy runner tripled the wall time of unchanged code.
+  const started = process.cpuUsage();
   assert.deepEqual(issues(stage), []);
-  assert.ok(performance.now() - started < 1500, "membership reconciliation must not scale quadratically");
+  const used = process.cpuUsage(started);
+  assert.ok((used.user + used.system) / 1000 < 1500, "membership reconciliation must not scale quadratically");
 });

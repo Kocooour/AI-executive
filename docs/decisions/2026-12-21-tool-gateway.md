@@ -8,9 +8,9 @@ brána výhradně k syntetické akceptaci.
 | Pravidlo | Závazek Lumi |
 | --- | --- |
 | R1 | Každý konektor je samostatný MCP server s vlastním bearer tokenem. Lumi používá Streamable HTTP pouze na `127.0.0.1` nebo `::1` bez přesměrování. |
-| R2 | Výchozí režim je čtení. Brána nikdy nenabízí modelu nástroj s přímým zápisovým účinkem. Provozovatel musí samostatnému tokenu a konektoru přidělit pouze čtecí oprávnění. |
+| R2 | Výchozí režim je čtení. Nástroj s přímým zápisovým účinkem brána nabídne jen podle části „Přímé povely“ níže. Provozovatel musí tokenu čtecího konektoru přidělit pouze čtecí oprávnění. |
 | R3 | Lumi vynucuje allowlist, vlastní JSON Schema argumentů, limity a audit. Z MCP přebírá jen informaci o dostupnosti deklarovaného názvu. |
-| R4 | Budoucí zápisy mohou vznikat pouze jako návrhy `*.propose` k potvrzení člověkem. Krok 0 definuje typ a místní rozhraní pro návrh, bez implementace nebo konfigurace zápisového konektoru. |
+| R4 | Ostatní zápisy mohou vznikat pouze jako návrhy `*.propose` k potvrzení člověkem. Krok 0 definuje typ a místní rozhraní pro návrh, bez implementace nebo konfigurace zápisového konektoru. |
 | R5 | Jakmile je výsledek externího nástroje přijat do konverzace, v témže požadavku lze nabídnout a přijmout pouze čtení. Platí i uvnitř jedné dávky volání. |
 | R6 | Nástroje i data z konektorů jsou dostupné výhradně s `AI_PROVIDER=local`. Smyčka s nástroji nepoužívá cloudový fallback. |
 | R7 | Nejvýše čtyři návrhy volání na požadavek a společný deadline pro objevování, model i konektor. Denní limit se počítá po konektorech v UTC a přetrvá restart. |
@@ -78,6 +78,32 @@ je v samostatné tabulce legacy aplikační SQLite mimo cílové úložiště
 Audit ukládá pouze identifikátory známých nástrojů
 a konektorů, pevný kód, dobu a velikost vedle obvyklých auditních metadat
 požadavku.
+
+## Přímé povely
+
+Rozhodnutí vlastníka 2026-12-25: pro málo rizikové akce, které schválí
+provozovatel, se nevyžaduje potvrzení každého povelu. Meze akce, limity
+a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
+
+- Nástroj má `permission` s hodnotou `write`. Konektor s ním nesmí mít žádný
+  čtecí nástroj, má tedy vlastní token, a musí mít `offerWhen`. Schéma argumentů
+  musí mít `additionalProperties: false`. Jinak je konfigurace neplatná.
+- Slova v `offerWhen` mají být rozkazy a infinitivy akce. Na otázku, která jim
+  odpovídá, a přitom o akci nežádá, Lumi odpoví jen tím, že nic nezměnila.
+- Druhý vypínač `AI_EXECUTIVE_TOOL_WRITES=1`. Bez něj se takový konektor
+  přeskočí, i když je v konfiguraci povolený.
+- Nabídne se jen podle poslední otázky, nikdy podle předchozí.
+- Po přijetí dat z čtecího nástroje (R5) povel v témže požadavku neprojde.
+  Výsledek povelu je pevný text provozovatele a další povel neblokuje.
+- Stejný povel proběhne v jednom požadavku nejvýše jednou.
+- Co se stalo, říká jen konektor: jediný text do 500 znaků, který se uživateli
+  zobrazí doslova. Tvrzení modelu se nepoužije. Bez provedeného povelu Lumi
+  řekne, že nic nezměnila. Platí to i po čtení dat, na ta se uživatel zeptá
+  zvlášť. Když se výsledek ztratí, Lumi řekne, že ho nezná.
+- Výsledek povelu se vydá i tehdy, když se mezitím změnil kontext. Odpověď 409
+  by volajícího vedla k opakování, tedy k druhému provedení.
+
+Starší Lumi hodnotu `write` nezná a kvůli ní vypne celou bránu.
 
 ## Akceptace v PR Checks
 

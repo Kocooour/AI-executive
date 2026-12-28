@@ -235,7 +235,8 @@ export async function POST(request:Request):Promise<Response>{
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
       await findStatement(messages[messages.length-1].content,request.signal):null;
     const after=release();
-    if(after){audit("rejected","context_stale");return after;}
+    // The receipt of a finished action is never withheld: a 409 would make the caller ask, and so act, again.
+    if(after&&!(result.ok&&result.acted)){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     const offer=request.signal.aborted?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});

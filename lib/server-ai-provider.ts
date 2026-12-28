@@ -163,7 +163,8 @@ function localFailureCode(error: unknown): string {
 }
 
 export type LocalOnlyResult =
-  | {ok: true; message: string; toolCalls?: readonly ToolUse[]}
+  /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context. */
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -394,14 +395,14 @@ export async function completeServerAIWithTools(
   };
 }
 
-/** completeLocalOnly for the target chat with the read tools of an enabled gateway. No proposals. */
+/** completeLocalOnly for the target chat with the tools of an enabled gateway. No proposals. */
 export async function completeLocalOnlyWithTools(
   messages: readonly LocalToolMessage[], request: Request,
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request);
-  if (!result || request.signal.aborted) return {ok: false, code: "model_unavailable"};
-  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls};
+  if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
+  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted};
 }
 
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
@@ -411,18 +412,30 @@ const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}
 const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nemám)\s+(?:\p{L}{1,30}\s+){0,3}(?:k\s+dispozici|dostupn\p{L}{1,2}|v\s+(?:poskytnutých|dostupných)\s+datech)(?!\p{L})/iu;
 
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
+/** Shown instead of, or before, an answer to a request for an action when no action ran. The model may claim one. */
+const NOTHING_DONE = "Nic jsem teď neprovedla ani nezměnila.";
+const ASK_SEPARATELY = "Na údaje se mě prosím zeptej zvlášť.";
+const WRITE_ALLOWED = "Výjimka ze zákazu změn: když poslední dotaz přímo žádá o akci, kterou umí nabídnutý nástroj, " +
+  "rovnou ho zavolej, pro každou žádanou akci jednou. Jiné změny neumíš.";
+
 /** Returns null after any failure; only a fixed diagnostic code is logged. */
 async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[] } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
   let gateway: ToolGatewayRequest | null | undefined;
   let expired = () => false;
   let firstAnswer: string | null = null;
+  const toolCalls: ToolUse[] = [];
+  // What the write tools did. Once there is one, no failure may hide it from the user.
+  const receipts: string[] = [];
+  // A write with wrong arguments. The model may still correct it, so it counts only when no other follows.
+  let refused: string | null = null;
+  const done = () => [...receipts, ...(refused ? [refused] : [])];
   try {
     const startedAt = performance.now();
     const maxToolCalls = 4;
@@ -446,7 +459,11 @@ async function runLocalToolLoop(
     // Earlier answers may be out of date, so only the data and the last question count as a source.
     const question = initialMessages.at(-1)?.content ?? "";
     const current = [...initialMessages.filter(({ role }) => role === "system"), ...initialMessages.slice(-1)];
-    const toolCalls: ToolUse[] = [];
+    const writeTopic = gateway?.writeTopic === true;
+    if (writeTopic && messages[0]?.role === "system") {
+      messages[0] = { role: "system", content: `${messages[0].content}\n${WRITE_ALLOWED}` };
+    }
+    let reads = 0;
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
     for (let round = 0; round <= maxToolCalls; round++) {
@@ -499,10 +516,18 @@ async function runLocalToolLoop(
         if (round === 0 && firstAnswer === null && tools.length && !unreachable &&
             (unread || CLAIMS_MISSING.test(message) || WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
               inventsAmount(message, current))) {
-          firstAnswer = invented || unread ? UNVERIFIED : message;
+          firstAnswer = writeTopic ? NOTHING_DONE : invented || unread ? UNVERIFIED : message;
           messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
           round--;
           continue;
+        }
+        // Only the receipts say what was done. The model's own words are dropped even when it read some data:
+        // it adds actions that never happened, and those cannot be told from the data.
+        const rest = reads ? [ASK_SEPARATELY] : [];
+        if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
+        // "Neumím to, ale už jsem …" is not just a refusal.
+        if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
+          return { message: [NOTHING_DONE, ...rest].join(" "), proposals, toolCalls };
         }
         return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
       }
@@ -519,12 +544,20 @@ async function runLocalToolLoop(
         const result = await gateway?.call(toolCall.function.name, args, argumentBytes);
         if (result?.proposal) proposals.push(result.proposal);
         // Only calls that brought data: a refused or failed one is no source for an answer.
-        if (result?.proposal || result?.content.startsWith("<external_tool_data")) toolCalls.push({ ...toolCall.function });
+        const data = result?.content.startsWith("<external_tool_data") === true;
+        if (data) reads++;
+        if (result?.receipt) {
+          const correctable = result.content === "invalid_arguments";
+          refused = correctable ? result.receipt : null;
+          if (!correctable) receipts.push(result.receipt);
+        }
+        if (result?.proposal || result?.receipt || data) toolCalls.push({ ...toolCall.function });
         messages.push({ role: "tool", tool_call_id: toolCall.id, content: result?.content ?? "tool_unavailable" });
       }
     }
   } catch {
     console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
+    if (receipts.length) return { message: done().join("\n"), proposals: [], toolCalls, acted: true };
     return firstAnswer !== null && local() && !expired() ? { message: firstAnswer, proposals: [], toolCalls: [] } : null;
   } finally {
     await gateway?.close();
