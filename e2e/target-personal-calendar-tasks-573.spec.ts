@@ -48,6 +48,8 @@ function connect() {
     VALUES(?,'personal','ics','Osobní','synthetic','ready',?,?,2,1,?,?)`).run(SOURCE, now, now, now, now));
 }
 const block = (page: Page) => page.getByTestId("calendar-suggestions");
+// After a write the plan is read again through the one-at-a-time read queue; the message returns with it.
+const SETTLED = { timeout: 15_000 };
 const outcome = (page: Page) => page.getByTestId("calendar-task-outcome");
 const card = (page: Page, title: string) => block(page).getByRole("article").filter({ hasText: title });
 async function plan(page: Page) {
@@ -87,18 +89,18 @@ for (const width of [390, 1280]) {
 
     // Accept: exactly one private task, planned for the event's day and without a deadline.
     await card(page, pay).getByRole("button", { name: "Přidat úkol: " + pay }).click();
-    await expect(outcome(page)).toContainText("je naplánovaný na zítra");
+    await expect(outcome(page)).toContainText("je naplánovaný na zítra", SETTLED);
     expect(tasks(pay)).toEqual([{ id: expect.any(String), due: null, status: "open", kind: "private", whenOn: localDay(1) }]);
     await expect(page.getByTestId("target-my-plan").locator("li").filter({ hasText: pay })).toHaveCount(1);
     await expect(card(page, pay)).toHaveCount(0);
 
     // Undo removes the task and the suggestion is back; "Not a task" survives a reload.
     await outcome(page).getByRole("button", { name: "Zpět" }).click();
-    await expect(outcome(page)).toContainText("Vráceno");
+    await expect(outcome(page)).toContainText("Vráceno", SETTLED);
     expect(tasks(pay)).toEqual([]);
     await expect(card(page, pay)).toBeVisible();
     await card(page, pay).getByRole("button", { name: "Není úkol: " + pay }).click();
-    await expect(outcome(page)).toContainText("už nebudu navrhovat");
+    await expect(outcome(page)).toContainText("už nebudu navrhovat", SETTLED);
     await plan(page);
     await expect(block(page)).toHaveCount(0);
 
@@ -113,11 +115,11 @@ for (const width of [390, 1280]) {
     await expect(notTask).toBeFocused();
     await notTask.click();
     await card(page, rent).getByRole("button", { name: "Všechna opakování" }).click();
-    await expect(outcome(page)).toContainText("ani další opakování");
+    await expect(outcome(page)).toContainText("ani další opakování", SETTLED);
     await expect(card(page, rent)).toHaveCount(0);
     await outcome(page).getByRole("button", { name: "Zpět" }).click();
     await expect(card(page, rent)).toHaveCount(1);
-    await expect(outcome(page)).toContainText("Vráceno");
+    await expect(outcome(page)).toContainText("Vráceno", SETTLED);
     await outcome(page).getByRole("button", { name: "Zavřít" }).click();
     await expect(card(page, rent).getByRole("button", { name: /^Přidat úkol/ })).toBeFocused();
 
@@ -144,7 +146,7 @@ for (const width of [390, 1280]) {
 
     legacy((db) => db.prepare("UPDATE calendar_events SET payload=? WHERE id=?").run(JSON.stringify({ ...row, title: after }), row.id));
     await card(page, before).getByRole("button", { name: "Přidat úkol: " + before }).click();
-    await expect(outcome(page)).toContainText("Událost se mezitím změnila");
+    await expect(outcome(page)).toContainText("Událost se mezitím změnila", SETTLED);
     await expect(card(page, after)).toBeVisible();
     expect([...tasks(before), ...tasks(after)]).toEqual([]);
 
@@ -164,12 +166,12 @@ for (const width of [390, 1280]) {
       await route.abort("connectionreset");
     });
     await card(page, after).getByRole("button", { name: "Přidat úkol: " + after }).click();
-    await expect(outcome(page)).toContainText("Nevím jistě");
+    await expect(outcome(page)).toContainText("Nevím jistě", SETTLED);
     await outcome(page).getByRole("button", { name: "Ověřit znovu" }).click();
     await expect.poll(() => commands.length).toBe(2);
-    await expect(outcome(page)).toContainText("Nevím jistě");
+    await expect(outcome(page)).toContainText("Nevím jistě", SETTLED);
     await outcome(page).getByRole("button", { name: "Ověřit znovu" }).click();
-    await expect(outcome(page)).toContainText("je naplánovaný na zítra");
+    await expect(outcome(page)).toContainText("je naplánovaný na zítra", SETTLED);
     expect(commands).toHaveLength(3);
     expect(new Set(commands).size).toBe(1);
     expect(tasks(after)).toHaveLength(1);
@@ -190,7 +192,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByText(`Vznikne soukromý úkol „${meeting}“ v Nezařazeno na zítra.`)).toBeVisible();
     await page.screenshot({ path: info.outputPath("calendar.png") });
     await page.getByRole("button", { name: "Vytvořit úkol: " + meeting }).click();
-    await expect(outcome(page)).toContainText("je naplánovaný na zítra");
+    await expect(outcome(page)).toContainText("je naplánovaný na zítra", SETTLED);
     expect(tasks(meeting)).toEqual([{ id: expect.any(String), due: null, status: "open", kind: "private", whenOn: localDay(1) }]);
 
     // The event now leads to its task, and stays in the calendar.

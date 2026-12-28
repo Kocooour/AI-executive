@@ -31,7 +31,7 @@ const targetCalls=(page:Page)=>{
   calls.peakReads=0;
   calls.postReads=0;
   calls.unavailableReads=0;
-  let reads=0;
+  let reads=0,newDocument=false;
   const outstanding=new Set<object>();
   // A read is exactly what the client queue treats as one (lib/target-edit-fetch.ts): every GET and the POST-shaped
   // reads (create-preview, create-status, create-recovery, receipt and status checks), each of which can spawn a staging
@@ -57,10 +57,18 @@ const targetCalls=(page:Page)=>{
   };
   page.on("response",response=>{
     const request=response.request();
+    if(request.isNavigationRequest()&&request.frame()===page.mainFrame())newDocument=true;
     if(outstanding.has(request)&&response.status()===503)calls.unavailableReads!++;
     done(request);
   });
   page.on("requestfailed",done);
+  // A new document (not a history change) replaces the page: what is still open belongs to the page being left.
+  // Chromium reports no end at all for a read sent within a few milliseconds of leaving (#573: the calendar
+  // suggestions are the last read of My Plan); without this it would count as running for the rest of the test.
+  page.on("framenavigated",frame=>{
+    if(!newDocument||frame!==page.mainFrame())return;
+    newDocument=false;outstanding.clear();reads=0;
+  });
   return calls;
 };
 const count=(calls:Calls,method:string,pathname:RegExp)=>
