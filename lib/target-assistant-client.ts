@@ -7,7 +7,7 @@ type Snapshot={messages:readonly TargetChatMessage[];text:string;busy:boolean;ch
 export const EMPTY_TARGET_CHAT:Snapshot=Object.freeze({messages:[],text:"",busy:false,checking:false,error:null,suspended:false});
 const maxText=2000;
 const endpoint="/api/target-staging/assistant";
-const generationHeader="x-lumi-assistant-generation",contextHeader="x-lumi-assistant-context";
+const generationHeader="x-lumi-assistant-generation",contextHeader="x-lumi-assistant-context",restartHeader="x-lumi-assistant-restart";
 const witnessShape=/^[A-Za-z0-9_-]{43}$/;
 function clipped(text:string):string{
   const result=text.slice(0,maxText);
@@ -32,6 +32,8 @@ export function createTargetChat(options:{
   let state=EMPTY_TARGET_CHAT;
   let disposed=false;
   let witness:string|null=null;
+  /** Earlier messages stay on screen but are not sent back (after a memory command). */
+  let sendFrom=0;
   let controller:AbortController|null=null;
   let probe:AbortController|null=null;
   let timer:ReturnType<typeof setTimeout>|null=null;
@@ -51,7 +53,7 @@ export function createTargetChat(options:{
     controller=null;active?.abort();
   };
   const clear=(suspended=false,error:TargetChatError|null=null)=>{
-    stop();stopProbe();witness=null;emit({...EMPTY_TARGET_CHAT,suspended,error});
+    stop();stopProbe();witness=null;sendFrom=0;emit({...EMPTY_TARGET_CHAT,suspended,error});
   };
   async function refusal(response:Response,live:()=>boolean){
     const body=await response.json().catch(()=>null);
@@ -109,7 +111,7 @@ export function createTargetChat(options:{
     try{
       const response=await request({method:"POST",
         headers:{"content-type":"application/json",...authHeaders(witness)},signal:own.signal,
-        body:boundedHistory(witness?messages:messages.slice(-1)),
+        body:boundedHistory(witness?messages.slice(sendFrom):messages.slice(-1)),
       });
       if(!live())return;
       if(response.status===401||response.status===409||response.status===403||response.status===404){
@@ -137,6 +139,7 @@ export function createTargetChat(options:{
       const verified=await request({method:"GET",headers:authHeaders(token),signal:own.signal});
       if(!live())return;
       if(verified.status!==204){await refusal(verified,live);return;}
+      if(response.headers.get(restartHeader)==="1")sendFrom=messages.length+1;
       witness=token;finish(null,body.message);
     }catch(error){
       if(live())clear(false,error instanceof TypeError?"offline":"request_failed");

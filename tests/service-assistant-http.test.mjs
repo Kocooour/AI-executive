@@ -400,3 +400,33 @@ test("service route keeps conversations apart and remembers nothing without one"
         assert.ok(!text.includes(secret),where);
   }finally{globalThis.fetch=originalFetch;Object.assign(console,original);}
 });
+
+test("service route handles memory commands without the model and gives statements only to the local one",async()=>{
+  fixture();local();const sent=[];let onModel=()=>{};
+  globalThis.fetch=async(_target,init)=>{sent.push(JSON.parse(init.body).messages);onModel();
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer"}}]});};
+  const ask=async message=>(await request({message,conversation:"m1"})).json();
+  try{
+    delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;
+    await ask("Zapamatuj si, že ráno piju čaj");
+    assert.equal(sent.length,1);assert.doesNotMatch(sent[0][0].content,/MEMORY|Zapamatuj/);
+    process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
+    const {message}=await ask("Zapamatuj si, že ráno piju čaj");
+    const number=/^Pamatuji si \((\d+)\): „ráno piju čaj“/.exec(message)[1];
+    assert.equal(sent.length,1);
+    await ask("Co k snídani?");
+    assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n\[\{"said":"[\d-]+","text":"ráno piju čaj"\}\]\nEND MEMORY JSON/);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
+    // Forgetting during an answer withholds it, and ends the remembered conversation.
+    const {forgetStatement}=await import("../lib/owner-memory.ts");
+    onModel=()=>forgetStatement(Number(number));
+    assert.equal((await request({message:"Co piju?",conversation:"m1"})).status,409);
+    onModel=()=>{};await ask("A teď?");
+    assert.deepEqual(sent.at(-1).slice(1),[{role:"user",content:"A teď?"}]);
+    assert.doesNotMatch(sent.at(-1)[0].content,/ráno piju/);
+    // A command needs the same authentication and local model as any other message.
+    assert.equal((await request({message:"Zapamatuj si, že X"},{},null)).status,401);
+    process.env.AI_PROVIDER="openai";
+    assert.equal((await request({message:"Zapamatuj si, že X"})).status,503);
+  }finally{globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;}
+});

@@ -15,6 +15,8 @@ import {
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
+import {listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
+import {handleMemoryCommand} from "../../../../lib/owner-memory-commands";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import {targetAuthGeneration} from "../../../../lib/target-staging-session-generation";
 
@@ -57,6 +59,8 @@ type Store={stagingDirectory:string;expectedRestoreGeneration:string};
 const witnessShape=/^[A-Za-z0-9_-]{43}$/;
 const generationHeader="x-lumi-assistant-generation";
 const contextHeader="x-lumi-assistant-context";
+/** The transcript up to this reply must not be sent back: it may hold a forgotten statement. */
+const restartHeader="x-lumi-assistant-restart";
 const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
   timeZone:"Europe/Prague",year:"numeric",month:"2-digit",day:"2-digit",
 }).format(now);
@@ -80,7 +84,8 @@ function contextWitness(request:Request,store:Store,live:Live,date:string):strin
     .update(JSON.stringify(["lumi:assistant-context:v1",request.headers.get(generationHeader),
       store.expectedRestoreGeneration,date,live.actorUserId,live.authEpoch,
       assistantAreaKey(live.myPlanAreas),assistantAreaKey(live.globalAreas),
-      live.privateEpoch,live.attentionEpoch,live.notificationEpoch])).digest("base64url");
+      live.privateEpoch,live.attentionEpoch,live.notificationEpoch,
+      ...(ownerMemoryEnabled()?[ownerMemoryEpoch()]:[])])).digest("base64url");
 }
 
 // Content-free verification for a retained transcript, after a runtime ACL
@@ -161,6 +166,16 @@ export async function POST(request:Request):Promise<Response>{
       audit("rejected","private_model_unavailable");
       return answer(503,"private_model_unavailable");
     }
+    // The memory belongs to the instance owner. No other member may read or change it.
+    const withMemory=ownerMemoryEnabled()&&live.actorUserId===ownerUserId;
+    if(withMemory&&unchanged()){
+      const command=handleMemoryCommand(messages[messages.length-1].content);
+      if(command){
+        recordSecurityEvent(request,"target.assistant.memory","allowed",{code:command.code});
+        return Response.json({message:command.message},{headers:{...headers,[restartHeader]:"1",
+          [contextHeader]:contextWitness(request,store,live,today)}});
+      }
+    }
     const config={...store,ownerUserId,...stagingChildSessionConfig(identity)};
     // The shared read runner has only two slots. Admit one assistant read
     // at a time so interactive views can take the other slot and existing
@@ -205,7 +220,7 @@ export async function POST(request:Request):Promise<Response>{
     const withTools=process.env.AI_EXECUTIVE_TOOL_GATEWAY==="1"&&live.actorUserId===ownerUserId;
     // Only the validated final user question resolves dates, never context data or replayed history.
     const system:LocalAIMessage={role:"system",
-      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)};
+      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)+(withMemory?memoryPrompt(listMemory()):"")};
     if(request.signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
