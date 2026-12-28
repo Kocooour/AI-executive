@@ -102,6 +102,10 @@ a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
   zvlášť. Když se výsledek ztratí, Lumi řekne, že ho nezná.
 - Výsledek povelu se vydá i tehdy, když se mezitím změnil kontext. Odpověď 409
   by volajícího vedla k opakování, tedy k druhému provedení.
+- Povel z přepisu hlasu (`transcript: true`) se neprovede hned. Lumi ukáže
+  argumenty, se kterými by se provedl, a čeká na „ano“ ve stejné konverzaci,
+  nejvýše 10 minut. Potom provede přesně to, co ukázala, už bez modelu. Jiná
+  zpráva povel zruší. Čeká jen v paměti procesu, restart ho také zruší.
 
 Starší Lumi hodnotu `write` nezná a kvůli ní vypne celou bránu.
 

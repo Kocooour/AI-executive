@@ -16,7 +16,8 @@ export const MAX_TOOL_ARGUMENT_BYTES = 16 * 1024;
 
 type McpConnection = ReturnType<typeof createMcpConnection>;
 /** `receipt` is what a write did, for the user and word for word. Every attempted write has one. */
-type CallResult = { content: string; proposal?: ToolProposal; receipt?: string };
+/** `pending` describes a write that was not made, because the user has to confirm it first. */
+type CallResult = { content: string; proposal?: ToolProposal; receipt?: string; pending?: string };
 export const NOT_WRITTEN = "Povel se neprovedl.";
 export const WRITE_UNCERTAIN = "Nevím, jestli se povel provedl, radši to zkontroluj.";
 const MAX_RECEIPT_CHARACTERS = 500;
@@ -134,6 +135,8 @@ export function loadToolGateway() {
       budget: { signal: AbortSignal; expired: () => boolean },
       proposalTools: readonly ProposalTool[] = [],
       questions: readonly string[] = [],
+      /** Check the writes the model asks for, but do not make them. */
+      confirmWrites = false,
     ): Promise<ToolGatewayRequest | null> {
       const withinBudget = () => !budget.signal.aborted && !budget.expired();
       if (!toolGatewayEnabled() || !withinBudget()) return null;
@@ -221,6 +224,19 @@ export function loadToolGateway() {
           // The model sometimes repeats a call it has already made. An action runs once per request.
           const action = JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a < b ? -1 : 1)]);
           if (writes && written.has(action)) return { content: "already_done" };
+          if (writes && confirmWrites) {
+            const shown = Object.entries(args).map(([key, value]) =>
+              `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ");
+            // The arguments alone say what would happen, unless another write tool takes the same ones.
+            const ambiguous = Array.from(tools.values()).some(other =>
+              other.connector.writes && other.tool !== external?.tool && other.tool.validate(args));
+            const pending = !shown ? tool.name : ambiguous ? `${tool.name} (${shown})` : shown;
+            // The user confirms only what can be shown whole.
+            if (pending.length > MAX_RECEIPT_CHARACTERS || /[\p{Cc}\p{Cf}]/u.test(pending)) return reject("invalid_arguments");
+            written.add(action);
+            report("proposed");
+            return { content: "waiting_for_confirmation", pending };
+          }
           try {
             if (!reserveDailyCall(external.connector)) return reject("daily_limit");
           } catch {
