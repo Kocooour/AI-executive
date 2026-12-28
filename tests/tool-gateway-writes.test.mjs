@@ -99,6 +99,8 @@ test("a write runs only when the message names its arguments", async t => {
   const tool = (namedBy, values = ["Shed", "Attic"], more = {}) =>
     ({ tools: [{ ...readTool("act.switch"), permission: "write", argumentsSchema: schema(values), namedBy, ...more }] });
   const named = { place: { Shed: ["kůln*", "bouda"], Attic: ["půd*"] } };
+  const optional = tool(named);
+  optional.tools[0].argumentsSchema.required = [];
   const { writer, ask } = await writeFixture(t, { connector: tool(named),
     result: ({ arguments: { place } }) => ({ content: [{ type: "text", text: `Přepnuto: ${place}.` }] }) });
   const go = async (question, place) => (await (await ask(question)).call("act__switch", { place }, 20)).receipt;
@@ -112,7 +114,7 @@ test("a write runs only when the message names its arguments", async t => {
   assert.match((await session.call("act__switch", { place: "Shed" }, 20)).receipt, /nepoznám/);
 
   captureErrors(t);
-  for (const connector of [tool({ place: { Shed: ["bouda"] } }), tool({ other: named.place }), tool(named, null), tool({}),
+  for (const connector of [optional, tool({ place: { Shed: ["bouda"] } }), tool({ other: named.place }), tool(named, null), tool({}),
     tool({ place: { ...named.place, Cave: ["jeskyně"] } }), tool({ place: { ...named.place, Attic: ["*"] } }), tool({ place: { ...named.place, Attic: [] } })]) {
     assert.equal((await writeFixture(t, { connector })).gateway, null);
   }

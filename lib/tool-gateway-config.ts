@@ -180,17 +180,17 @@ export function offersConnector(connector: Connector, questions: readonly string
 export function namesArguments(tool: ConnectorTool, args: Record<string, unknown>, question: string): boolean {
   const text = plainText(question);
   return Array.from(tool.namedBy ?? []).every(([argument, values]) =>
-    !Object.hasOwn(args, argument) || values.get(String(args[argument]))?.test(text) === true);
+    values.get(String(args[argument]))?.test(text) === true);
 }
 
-/** Every value of a listed argument needs its words, so that a new value cannot slip through unchecked. */
+/** A listed argument must be required and every value needs its words, so that nothing slips through unchecked. */
 function namedByPatterns({ namedBy, permission, argumentsSchema }: ToolConfig): ConnectorTool["namedBy"] {
   if (!namedBy) return undefined;
   if (permission !== "write") invalidConfiguration();
   return new Map(Object.entries(namedBy).map(([argument, values]) => {
     const allowed: unknown = argumentsSchema.properties?.[argument]?.enum;
     const named = Object.keys(values);
-    if (!Array.isArray(allowed) || allowed.length !== named.length || !allowed.every(value => named.includes(value))) invalidConfiguration();
+    if (!argumentsSchema.required?.includes(argument) || !Array.isArray(allowed) || allowed.length !== named.length || !allowed.every(value => named.includes(value))) invalidConfiguration();
     return [argument, new Map(Object.entries(values).map(([value, terms]) => [value, wordPattern(terms)]))];
   }));
 }

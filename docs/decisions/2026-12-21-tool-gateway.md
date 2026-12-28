@@ -104,7 +104,7 @@ a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
   by volajícího vedla k opakování, tedy k druhému provedení.
 - `namedBy` u nástroje přiřadí hodnotám argumentu slova. Povel projde, jen když
   poslední zpráva jedno z nich obsahuje. Model totiž neznámé jméno nahradí
-  podobným ze seznamu. Slova musí mít všechny hodnoty z `enum`, porovnávají se
+  podobným ze seznamu. Argument musí být povinný a slova musí mít všechny (textové) hodnoty z `enum`, porovnávají se
   jako `offerWhen`. Odmítnutý povel smí model v témže požadavku opravit.
 - Povel z přepisu hlasu (`transcript: true`) se neprovede hned. Lumi ukáže
   argumenty, se kterými by se provedl, a čeká na „ano“ ve stejné konverzaci,
