@@ -294,6 +294,24 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.equal(acted.status,200);
     assert.deepEqual(await acted.json(),{message:"CONNECTOR-DATA-CANARY"});
     assert.deepEqual(calls,["write_item"]);
+    // A spoken action waits for a yes in its conversation; any other message drops it. Typed ones run at once.
+    race=()=>{};
+    const say=async(message,more={})=>(await(await request({message,conversation:"v1",...more},NEXT_DIRECT)).json()).message;
+    const spoken={transcript:true},asks=/^Mám provést tohle\? .*Napiš „ano“, platí to 10 minut\.$/;
+    calls.length=0;
+    assert.match(await say("Zapiš to.",spoken),asks);assert.deepEqual(calls,[]);
+    await say("ano",{conversation:"v2"});assert.deepEqual(calls,[]);
+    assert.equal(await say("Ano."),"CONNECTOR-DATA-CANARY");assert.deepEqual(calls,["write_item"]);
+    assert.match(await say("Zapiš to.",spoken),asks);await say("Počkej.");await say("ano");
+    assert.deepEqual(calls,["write_item"]);
+    assert.match(await say("Zapiš to.",spoken),asks);
+    const clock=Date.now;Date.now=()=>clock()+11*60000;
+    try{assert.match(await say("ano"),/^Na potvrzení už je pozdě/);}finally{Date.now=clock;}
+    assert.deepEqual(calls,["write_item"]);
+    const alone=await(await request({message:"Zapiš to.",transcript:true},NEXT_DIRECT)).json();
+    assert.equal(alone.message,"Z hlasové zprávy tohle neudělám. Napiš mi to prosím.");
+    assert.deepEqual(calls,["write_item"]);
+    assert.equal(await say("Zapiš to."),"CONNECTOR-DATA-CANARY");assert.equal(calls.length,2);
     // Not even when a statement is forgotten meanwhile, which withholds every other answer.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");

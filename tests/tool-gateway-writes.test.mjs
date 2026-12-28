@@ -6,7 +6,7 @@ import {
   directory, token, tokenFile, configFile, request, readTool, modelNames, fixture, configure, read,
   resetUsage, captureErrors, mockModel, chat, call, loadToolGateway,
 } from "./support/tool-gateway.mjs";
-import { completeLocalOnlyWithTools } from "../lib/server-ai-provider.ts";
+import { completeLocalOnlyWithTools, runConfirmedWrites } from "../lib/server-ai-provider.ts";
 
 const writeToken = "synthetic-write-canary-456";
 const SEPARATELY = "Na údaje se mě prosím zeptej zvlášť.";
@@ -128,6 +128,26 @@ test("the answer about an action comes from its receipt, never from the model", 
       assert.match(result.requests[0].messages[0].content, /^Zadání\.\nVýjimka ze zákazu změn/);
     });
   }
+  await t.test("a spoken action waits for a yes and then runs as shown", async scope => {
+    const spoken = async (inner, ...replies) => {
+      mockModel(inner, (_body, round) => replies[Math.min(round, replies.length) - 1]());
+      return completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: "Přepni to." }],
+        request(), { confirmWrites: true });
+    };
+    const before = writer.calls.length;
+    const result = await spoken(scope, use(9), use(1, 2, 1), say("Přepnula jsem to."));
+    assert.equal(result.message, "Mám provést tohle? count: 1; count: 2. Napiš „ano“, platí to 10 minut.");
+    assert.deepEqual(result.pending.map(item => item.arguments), ['{"count":1}', '{"count":2}']);
+    assert.ok(!result.acted);
+    assert.equal(writer.calls.length, before);
+    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request()), "Přepnuto: 1.\nPřepnuto: 2.");
+    assert.equal(writer.calls.length, before + 2);
+    // The second switch still decides when the yes comes.
+    delete process.env.AI_EXECUTIVE_TOOL_WRITES;
+    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request()), "Povel se neprovedl.\nPovel se neprovedl.");
+    process.env.AI_EXECUTIVE_TOOL_WRITES = "1";
+    assert.equal(writer.calls.length, before + 2);
+  });
   await t.test("other questions keep the read-only prompt", async scope => {
     const result = await ask(scope, "Co je nového?", say("Nic."));
     assert.equal(result.message, "Nic.");
