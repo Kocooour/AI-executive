@@ -2,9 +2,11 @@
  *
  * Statements live in the existing `context_claims` table under one predicate. They are always
  * `confidential`, so no agent, integration, plan or cloud provider reads them: the only reader for a
- * model is the owner's chat on the verified local model. The text is never copied to the change
- * history, command results, logs or audit, so forgetting a statement removes it from the database.
+ * model is the owner's chat on the verified local model. The general claim commands refuse these rows,
+ * so the text is never copied to the change history, command results, logs or audit and forgetting a
+ * statement removes it from the live database. Older backups keep it until they expire.
  * Callers must have verified that the actor is the instance owner. */
+import { ownerMemoryIdPrefix } from "./context-commands";
 import { ensureDailyBackup, getDatabase } from "./server-store";
 
 export interface MemoryStatement { number: number; text: string; recordedAt: number }
@@ -12,7 +14,7 @@ export interface MemoryStatement { number: number; text: string; recordedAt: num
 const WORKSPACE = "personal";
 const SUBJECT = "canonical:workspace:personal";
 const PREDICATE = "memory.statement";
-const ID_PREFIX = "memory:";
+const ID_PREFIX = ownerMemoryIdPrefix;
 const NEXT_KEY = "ownerMemoryNextNumber";
 const EPOCH_KEY = "ownerMemoryEpoch";
 export const MAX_STATEMENT_LENGTH = 300;
@@ -92,28 +94,28 @@ export function rememberStatement(text: string, now = Date.now()): RememberResul
   });
 }
 
-/** Deletes the statement and everything the general claim commands may have recorded about it. */
+/** Deletes the statement and overwrites its bytes in the database file. */
 export function forgetStatement(number: number): MemoryStatement | null {
   ensureDailyBackup();
-  return transaction(() => {
+  getDatabase().exec("PRAGMA secure_delete = ON");
+  const forgotten = transaction(() => {
     const statement = listMemory().find(item => item.number === number);
     if (!statement) return null;
     const database = getDatabase(), id = ID_PREFIX + number;
-    database.prepare(`DELETE FROM context_commands WHERE workspace_id = ? AND idempotency_key IN
-      (SELECT command_id FROM context_change_events WHERE workspace_id = ? AND (object_id = ? OR claim_id = ?))`)
-      .run(WORKSPACE, WORKSPACE, id, id);
-    database.prepare("DELETE FROM context_change_events WHERE workspace_id = ? AND (object_id = ? OR claim_id = ?)").run(WORKSPACE, id, id);
-    database.prepare("DELETE FROM context_review_events WHERE workspace_id = ? AND claim_id = ?").run(WORKSPACE, id);
-    database.prepare("DELETE FROM context_evidence WHERE claim_id = ?").run(id);
     database.prepare("DELETE FROM context_claims WHERE id = ? AND predicate = ?").run(id, PREDICATE);
     writeCounter(EPOCH_KEY, readCounter(EPOCH_KEY) + 1);
     return statement;
   });
+  // The write-ahead log still holds the old page. Best effort: a concurrent reader may postpone it.
+  if (forgotten) try { getDatabase().exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* the next checkpoint */ }
+  return forgotten;
 }
 
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" });
 const memoryJson = (statements: readonly MemoryStatement[]) =>
-  JSON.stringify(statements.map(({ text, recordedAt }) => ({ said: day.format(recordedAt), text })));
+  JSON.stringify(statements.map(({ text, recordedAt }) => ({ said: day.format(recordedAt), text })))
+    // The text cannot imitate the end of its block; the escape is the same JSON value.
+    .replace(/MEMORY JSON/gi, match => match.replace(" ", "\\u0020"));
 
 /** Added to the system prompt of the owner's local chat while the memory is on. */
 export function memoryPrompt(statements: readonly MemoryStatement[]): string {

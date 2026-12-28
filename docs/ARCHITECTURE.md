@@ -1092,9 +1092,9 @@ Browser akceptace #549 používá `bash e2e/run-target-personal-assistant.sh loc
 Default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED`. Platí pro chat vlastníka i pro lokální službu níže; ostatní členové paměť nečtou ani nemění.
 
 - **Zápis bez modelu:** `lib/owner-memory-commands.ts` pozná příkaz jen na začátku zprávy vlastníka („Zapamatuj si, že …“, „Zapomeň 12“, „Co si pamatuješ?“). Ukládá jeho doslovný text (nejvýš 300 znaků), odpověď sestaví server. Odkaz na jiný text („zapamatuj si to“), rozpoznatelné tajné údaje a slova pro blízké osoby odmítne. Jméno osoby spolehlivě nepozná.
-- **Úložiště:** `context_claims` s predikátem `memory.statement`, vždy `confidential`, bez zápisu do historie příkazů. `isEligibleClaim` je proto nepustí k agentům, plánování ani integracím. Id `memory:<číslo>` se nepoužije znovu.
+- **Úložiště:** `context_claims` s predikátem `memory.statement`, vždy `confidential`, bez zápisu do historie. Obecné příkazy Context Graph tyto záznamy odmítají. `isEligibleClaim` je proto nepustí k agentům, plánování ani integracím. Id `memory:<číslo>` se nepoužije znovu.
 - **Čtení:** všechny záznamy (celkem nejvýš 8 KiB) jako ohraničená data v systémové zprávě, výhradně pro ověřený lokální model.
-- **Výmaz:** odstraní záznam i případnou historii, evidenci a výsledky příkazů a zvýší epochu paměti. Tím skončí krátkodobé konverzace, přepisy v jiných oknech se přestanou přijímat a rozpracovaná odpověď se nevydá. Starší zálohy text obsahují, dokud nevyprší.
+- **Výmaz:** odstraní záznam z tabulek i ze souboru živé databáze a zvýší epochu paměti. Tím skončí krátkodobé konverzace, přepisy v jiných oknech se přestanou přijímat a rozpracovaná odpověď se nevydá. Starší zálohy text obsahují, dokud nevyprší.
 - Audit `target.assistant.memory` nese jen kód výsledku.
 
 ## Chat pro důvěryhodnou lokální službu

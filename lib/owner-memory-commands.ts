@@ -6,22 +6,22 @@ import {
 
 export type MemoryReply = { message: string; code: string };
 
-const START = /^(?:(?:ahoj|hej)[\s,]+)?(?:lumi[\s,:!]+)?(?:prosim[\s,]+)?/;
+const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak)[\s,]+)?(?:lumi[\s,:!]+)?(?:prosim[\s,]+)?/;
 const REMEMBER = /^(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])/u;
 const FORGET = /^zapomen(?:\s+si)?(?![\p{L}\p{N}])/u;
-const LIST = /^(?:(?:co\s+(?:vsechno\s+)?si(?:\s+(?:o\s+mne|vsechno))?\s+pamatujes)|(?:ukaz|vypis)\s+(?:mi\s+)?pamet|co\s+mas\s+v\s+pameti)(?:\s+pred\s+(\d{1,9}))?\s*[?.!]*$/;
+const LIST = /^(?:(?:(?:ukaz|vypis)\s+(?:mi[\s,]+)?)?co\s+(?:vsechno\s+)?si(?:\s+(?:o\s+mne|vsechno))?\s+pamatujes(?:\s+o\s+mne)?|(?:ukaz|vypis)\s+(?:mi\s+)?pamet|co\s+(?:vsechno\s+)?mas\s+v\s+pameti)(?:[\s,]+lumi)?(?:\s+pred\s+(\d{1,9}))?\s*[?.!]*$/;
 const NUMBER = /^(?:cislo\s+|c\.\s*|#)?(\d{1,9})\s*[.!]*$/;
 /** "Zapamatuj si to": the text would have to come from the model or from what it read. */
 const POINTS_ELSEWHERE = /^(?:(?:to|tohle|toto|tohleto|tuhle|tuto|vsechno|vse|prosim|vetu|zpravu|informaci|mail|email|posledni|predchozi|i|a)(?![\p{L}\p{N}])[\s,.!:]*)*$/u;
 
-const SECRET_WORD = /(?<![\p{L}\p{N}])(?:hes(?:lo|la|lu|lem|el)|pin(?:u|em|y)?|puk|cvv|cvc|password|passcode|token|rodn\p{L}{1,3}\s+cisl\p{L}{1,2})(?![\p{L}\p{N}])/u;
+const SECRET_WORD = /(?<![\p{L}\p{N}])(?:hes(?:el|l\p{L}{1,3})|pin(?:u|em|y)?|cvv|cvc|password|passcode|token|rodn\p{L}{1,3}\s+cisl\p{L}{1,2})(?![\p{L}\p{N}])/u;
 const RELATIVE = new RegExp("(?<![\\p{L}\\p{N}])(?:" + [
   "manzel(?:k?a|k?y|k?u|ce|kou|em|ovi|e)?", "partner(?:k?a|k?y|k?u|ce|kou|em|ovi)?", "pritelkyn(?:e|i|i)", "snoubene(?:c|k)\\p{L}{0,3}",
   "syn(?:a|ovi|em|ove|u|y|ek|ka|kovi|kem)?", "dce(?:ra|ru|ry|rou|ri|rka|rku|rky|rce|rkou|r)", "det(?:i|mi|em|ech)", "dite(?:te|ti|tem)?",
-  "mam(?:a|u|y|ou|inka|inku|inky|ince|inkou)", "mat(?:ka|ku|ky|ce|kou)", "tat(?:a|u|y|ovi|ou|inek|inka|inkovi|inkem)", "ot(?:ec|ce|ci|cem|covi)",
+  "mam(?:a|u|ou|k\\p{L}{1,3}|inka|inku|inky|ince|inkou)", "mat(?:ka|ku|ky|ce|kou)", "tat(?:k\\p{L}{1,3}|a|u|y|ovi|ou|inek|inka|inkovi|inkem)", "ot(?:ec|ce|ci|cem|covi)",
   "rodic(?:e|u|um|i|ich)", "brat(?:r|ra|rovi|rem|ri|ry|ru)", "sest(?:ra|ru|ry|re|rou|er)", "babic(?:ka|ku|ky|ce|kou)", "ded(?:a|u|y|ovi|ou|ecek|ecka|eckovi|eckem)",
   "vnu(?:k|ka|kovi|kem|cka|cku|cky|cce|ckou|ci|ku)", "tchan\\p{L}{0,3}", "tchyn\\p{L}{0,2}", "svagr\\p{L}{0,5}", "stryc\\p{L}{0,3}", "tet(?:a|u|y|e|ou)",
-  "zen(?:a|u|y|e|ou)", "muj\\s+muz", "pritel(?:e|i|em)?", "kamarad\\p{L}{0,5}", "bratran(?:ec|ce|ci|cem|covi)", "sestrenic(?:e|i)",
+  "zen(?:a|u|y|e|ou)", "muj\\s+muz", "pritel(?:e|i|em)?", "kamarad\\p{L}{0,5}", "rodin(?:a|y|e|u|ou)", "sourozen\\p{L}{1,4}", "pribuzn\\p{L}{1,3}", "prarodic\\p{L}{0,3}", "synov(?:ec|c\\p{L}{1,3})", "neter\\p{L}{0,3}", "detick\\p{L}{1,3}", "bratric\\p{L}{1,4}", "sestric\\p{L}{1,3}", "bratran(?:ec|ce|ci|cem|covi)", "sestrenic(?:e|i)",
 ].join("|") + ")(?![\\p{L}\\p{N}])", "u");
 
 function luhn(digits: string): boolean {
@@ -37,17 +37,24 @@ function luhn(digits: string): boolean {
 export function looksSecret(text: string): boolean {
   const folded = foldText(text);
   if (SECRET_WORD.test(folded) || /(?<!\d)\d{6}\s?\/\s?\d{3,4}(?!\d)/.test(folded)) return true;
+  // "kód od alarmu je 4521"
+  if (/(?<!\p{L})kod(?:u|em|y)?(?!\p{L})/u.test(folded) && /\d{3,}/.test(folded)) return true;
+  // A birth number without the slash: divisible by 11, with a possible month and day.
+  if (Array.from(folded.match(/(?<!\d)\d{10}(?!\d)/g) ?? []).some((digits: string) => Number(digits) % 11 === 0 &&
+    [1, 21, 51, 71].some(first => Number(digits.slice(2, 4)) >= first && Number(digits.slice(2, 4)) < first + 12) &&
+    Number(digits.slice(4, 6)) >= 1 && Number(digits.slice(4, 6)) <= 31)) return true;
   if (Array.from(folded.match(/(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g) ?? []).some((match: string) => luhn(match.replace(/\D/g, "")))) return true;
   return (text.match(/[A-Za-z0-9+/=_-]{20,}/g) ?? []).some(word => /\d/.test(word) && /[A-Za-z]/.test(word));
 }
-export const mentionsRelative = (text: string): boolean => RELATIVE.test(foldText(text));
+export const mentionsRelative = (text: string): boolean => RELATIVE.test(foldText(text)) ||
+  /(?<!\p{L})mámy(?!\p{L})/iu.test(text); // without the accent it is "máme" in dialect, not "mother"
 
 const HOW = "Napiš celou větu, například: Zapamatuj si, že ráno piju čaj.";
 const line = ({ number, text }: MemoryStatement) => `${number}. ${text}`;
 const MAX_LIST_BYTES = 3000;
 
 /** Newest first, as many as fit one text message. */
-function listing(statements: readonly MemoryStatement[], heading: string): string {
+function listing(statements: readonly MemoryStatement[], heading: string, more?: string): string {
   const lines: string[] = [];
   let bytes = 0;
   const newest = [...statements].sort((a, b) => b.number - a.number);
@@ -57,7 +64,7 @@ function listing(statements: readonly MemoryStatement[], heading: string): strin
     lines.push(line(statement));
   }
   const rest = newest.length - lines.length;
-  return [heading, ...lines, ...(rest ? [`Starších je ještě ${rest}. Vypíšu je po zprávě „Co si pamatuješ před ${newest[lines.length - 1].number}“.`] : [])].join("\n");
+  return [heading, ...lines, ...(rest ? [more ?? `Starších je ještě ${rest}. Vypíšu je po zprávě „Co si pamatuješ před ${newest[lines.length - 1].number}“.`] : [])].join("\n");
 }
 
 const words = (text: string): string[] => foldText(text).match(/[\p{L}\p{N}]{3,}/gu) ?? [];
@@ -74,7 +81,7 @@ function remember(rest: string): MemoryReply {
     return { code: "incomplete", message: "Ukládám jen to, co mi sám napíšeš. " + HOW };
   if (/\p{Cc}|\p{Cf}/u.test(text) || !/\p{L}/u.test(text)) return { code: "invalid", message: "Tohle uložit neumím. " + HOW };
   if (text.length > MAX_STATEMENT_LENGTH)
-    return { code: "too_long", message: `To je moc dlouhé, vejde se ${MAX_STATEMENT_LENGTH} znaků. Zkus to rozdělit na kratší věty.` };
+    return { code: "too_long", message: `To je moc dlouhé, vejde se jen ${MAX_STATEMENT_LENGTH} znaků. Zkus to rozdělit na kratší věty.` };
   if (looksSecret(text))
     return { code: "secret", message: "Tohle vypadá jako heslo nebo jiný tajný údaj, neukládám to. Patří do správce hesel." };
   if (mentionsRelative(text))
@@ -88,7 +95,7 @@ function remember(rest: string): MemoryReply {
 }
 
 function forget(rest: string): MemoryReply {
-  const number = NUMBER.exec(foldText(rest));
+  const number = NUMBER.exec(foldText(rest).replace(/^(?:(?:na|prosim)[\s,]+)+/, "").replace(/[\s,]+prosim[\s.!]*$/, ""));
   if (number) {
     const statement = forgetStatement(Number(number[1]));
     return statement ? { code: "forgotten", message: `Zapomněla jsem (${statement.number}): „${statement.text}“` }
@@ -97,7 +104,7 @@ function forget(rest: string): MemoryReply {
   const statements = listMemory();
   if (!statements.length) return { code: "empty", message: "V paměti nic nemám." };
   const found = matching(statements, rest.replace(/^(?:že|ze|na)\s+/iu, ""));
-  return { code: "choose", message: found.length ? listing(found, "Napiš „Zapomeň“ a číslo:")
+  return { code: "choose", message: found.length ? listing(found, "Napiš „Zapomeň“ a číslo:", "Další vypíšu, když větu upřesníš.")
     : "Nic jsem nesmazala. Napiš „Zapomeň“ a číslo, čísla najdeš po zprávě „Co si pamatuješ?“." };
 }
 
@@ -117,5 +124,5 @@ export function handleMemoryCommand(message: string): MemoryReply | null {
   const verb = REMEMBER.exec(command) ?? FORGET.exec(command);
   if (!verb) return null;
   const rest = text.slice(start + verb[0].length).replace(/^[\s,:.!–-]+/u, "");
-  return FORGET.test(command) ? forget(rest) : remember(rest.replace(/^(?:že|ze)(?:\s+|$)/iu, ""));
+  return FORGET.test(command) ? forget(rest) : remember(rest.replace(/^pros[ií]m(?:[\s,:]+|$)/iu, "").replace(/^(?:že|ze)(?:[\s,:]+|$)/iu, ""));
 }
