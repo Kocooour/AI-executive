@@ -1087,7 +1087,7 @@ Se zapnutou [bránou nástrojů](decisions/2026-12-21-tool-gateway.md#krok-1-lum
 
 Browser akceptace #549 používá `bash e2e/run-target-personal-assistant.sh local test-results/assistant /tmp/lumi-assistant.log` (analogicky `nonlocal`). Každá šířka/téma má vlastní Playwright invocation, syntetickou identitu, SQLite a server; globální teardown ve `finally` a vnější EXIT trap odstraňují celé dočasné úložiště i při selhání. Identitu ani Area nemažeme SQL cestou, protože by to porušilo monotónní epochy a tombstone guardy. Artefakty a exit status všech osmi variant zůstávají zachovány.
 
-## Paměť vlastníka (#582, části A a B)
+## Paměť vlastníka (#582)
 
 Default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED`. Platí pro chat vlastníka i pro lokální službu níže; ostatní členové paměť nečtou ani nemění.
 
@@ -1097,7 +1097,9 @@ Default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED`. Platí 
 - **Výmaz:** odstraní záznam z tabulek i ze souboru živé databáze a zvýší epochu paměti. Tím skončí krátkodobé konverzace, přepisy v jiných oknech se přestanou přijímat a rozpracovaná odpověď se nevydá. Starší zálohy text obsahují, dokud nevyprší.
 - **Návrhy k potvrzení:** další default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED` (platí jen spolu s pamětí). Po hotové odpovědi bez použitých nástrojů dostane lokální model samostatně jen poslední zprávu vlastníka, a to jen když projde pevným předvýběrem v `lib/owner-memory-proposals.ts` (krátká zpráva se slovesem v první osobě; ne otázka, žádost, jednorázová událost, zdraví, blízká osoba ani tajný údaj, vše podle běžných slov). Smí z ní pouze doslova citovat; server citát doplní na celou větu, aby výřez neobrátil smysl, a cizí řeč nebo popřenou větu zahodí. Jiný výstup, chyba nebo limit 6 s znamenají žádný návrh. Větu pod odpověď sestaví server; model ji v další zprávě nedostane (v prohlížeči samostatné pole `notice`).
 - Návrh má `review_status='proposed'`, není v hledání ani ve výpisu Kontextu, nikde se nepoužije a potvrdí ho jen „Zapamatuj <číslo>“. Nejvýš 3 denně, po 7 dnech se maže. Odmítnutý („Zapomeň <číslo>“) se znovu nenabídne; zůstává jen klíčovaný otisk (posledních 200, klíč ze session tajemství, po jeho rotaci přestane platit). Slova pro zdraví a blízké osoby pokrývají jen běžné tvary, proto vždy rozhoduje potvrzení přesného textu.
-- Audit `target.assistant.memory` nese jen kód výsledku.
+- **Správa v Nastavení:** `GET/POST /api/target-staging/memory` (jen vlastník) vrací záznamy a čekající návrhy a umí opravit, zapomenout, potvrdit, odmítnout, zapomenout všechno a vypnout návrhy. Příkaz nad záznamem nese číslo i `recordedAt`, které vlastník viděl. Když mezitím nastala změna nebo obnova zálohy, vrátí 409 s aktuálním stavem a nic nezapíše. Oprava prochází stejnými pravidly jako nový záznam, maže staré znění jako „Zapomeň“ a zvyšuje epochu.
+- **Složka pro samostatný prohlížeč:** `lib/owner-memory-export.ts`, další default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_EXPORT_ENABLED` a absolutní cesta `AI_EXECUTIVE_OWNER_MEMORY_EXPORT_DIR`. Jednosměrný opis potvrzených záznamů do Markdownu: `pamet/README.md`, `temata/`, `zaznamy/<číslo>.md` a `metadata.json` pro graf. Témata určují pevná slova, ne model. Text záznamu se zapisuje jako neaktivní (bez HTML, odkazů a značek). Složka se staví vždy celá znovu po každé změně, po startu a každou minutu při neshodě; `ready` nese otisk hotové složky a během výměny chybí. Selhání se ohlásí v odpovědi i v Nastavení. Po vypnutí příznaku se existující složka vyprázdní. Složka patří do dočasného úložiště v paměti mimo zálohy.
+- Audit `target.assistant.memory` nese jen kód výsledku. Žádný z příznaků není v profilu `personal-v1`.
 
 ## Chat pro důvěryhodnou lokální službu
 

@@ -1,0 +1,25 @@
+/* #582; fits both 390px and 1280px without horizontal scrolling. */
+.targetMemory{display:flex;flex-direction:column;gap:.75rem;max-width:46rem;min-width:0;overflow-wrap:anywhere}
+.targetMemory h2,.targetMemory h3,.targetMemory p{margin:0}
+.targetMemory h3{font-size:1rem}
+.targetMemoryGroup{display:flex;flex-direction:column;gap:.5rem;min-width:0}
+.targetMemory ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.targetMemory li{padding:.75rem 0;border-top:1px solid var(--border,rgba(120,120,120,.25));min-width:0}
+.settingsPanel .targetMemory li>p{color:var(--text)}
+.targetMemory li small{color:var(--muted)}
+.targetMemory form{display:flex;flex-direction:column;gap:.5rem}
+.targetMemory textarea{width:100%;box-sizing:border-box;padding:.65rem .75rem;border:1px solid var(--control-border);
+  border-radius:12px;background:transparent;color:var(--text);font:inherit;font-size:1rem;resize:vertical}
+.targetMemoryActions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}
+.targetMemory button{min-height:44px;padding:0 16px;border:1px solid var(--control-border);border-radius:12px;
+  background:transparent;color:var(--text);font:inherit;font-weight:600;cursor:pointer}
+.targetMemory>button{align-self:flex-start}
+.targetMemory button:disabled{cursor:progress;color:var(--muted)}
+.targetMemory .targetMemoryDanger{color:var(--danger)}
+.settingsPanel .targetMemoryToggle{display:flex;align-items:center;gap:.65rem;min-height:44px;line-height:1.45}
+.settingsPanel .targetMemoryToggle input{flex:none;width:1.15rem;height:1.15rem;margin:0}
+.settingsPanel .targetMemoryProblem{color:var(--danger)}
+/* The result of an action far down a long list is seen without scrolling; above the phone navigation and + button. */
+.settingsPanel .targetMemoryNotice{position:sticky;bottom:1rem;z-index:2;padding:.75rem 1rem;
+  border:1px solid var(--control-border);border-radius:12px;background:var(--surface-raised,var(--surface));color:var(--text)}
+@media(max-width:760px){.settingsPanel .targetMemoryNotice{bottom:calc(150px + env(safe-area-inset-bottom))}}

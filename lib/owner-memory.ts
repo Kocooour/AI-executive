@@ -20,6 +20,7 @@ const NEXT_KEY = "ownerMemoryNextNumber";
 const EPOCH_KEY = "ownerMemoryEpoch";
 const DAY_KEY = "ownerMemoryProposalDay";
 const REJECTED_KEY = "ownerMemoryRejected";
+const PROPOSALS_OFF_KEY = "ownerMemoryProposalsOff";
 export const MAX_STATEMENT_LENGTH = 300;
 /** Everything remembered goes to the model, so the total is bounded instead of selecting by similarity. */
 export const MAX_MEMORY_BYTES = 8 * 1024;
@@ -148,6 +149,40 @@ export function forgetStatement(number: number): MemoryStatement | null {
   });
 }
 
+/** Everything at once, waiting proposals included. Numbers are still never used again. */
+export function forgetEverything(): number {
+  let count = 0;
+  erasing(() => {
+    count = listMemory().length;
+    getDatabase().prepare("DELETE FROM context_claims WHERE workspace_id = ? AND predicate = ?").run(WORKSPACE, PREDICATE);
+    writeCounter(EPOCH_KEY, readCounter(EPOCH_KEY) + 1);
+    return true;
+  });
+  return count;
+}
+
+export type EditResult = { outcome: "changed"; statement: MemoryStatement } | { outcome: "stale" | "duplicate" | "full" };
+/** `recordedAt` is what the owner was looking at: a statement changed meanwhile is not overwritten.
+ * The old text is erased like a forgotten one, also from conversations that saw it. */
+export function editStatement(number: number, recordedAt: number, text: string, now = Date.now()): EditResult {
+  let result: EditResult = { outcome: "stale" };
+  erasing(() => {
+    const statements = listMemory(), others = statements.filter(item => item.number !== number);
+    const current = statements.find(item => item.number === number);
+    if (!current || current.recordedAt !== recordedAt) return false;
+    if (others.some(item => comparable(item.text) === comparable(text))) { result = { outcome: "duplicate" }; return false; }
+    if (!fits(others, text, now)) { result = { outcome: "full" }; return false; }
+    // Two edits within one millisecond must still differ.
+    const at = Math.max(now, recordedAt + 1);
+    getDatabase().prepare("UPDATE context_claims SET literal_value = ?, recorded_at = ?, updated_at = ? WHERE id = ? AND predicate = ?")
+      .run(JSON.stringify(text), at, at, ID_PREFIX + number, PREDICATE);
+    writeCounter(EPOCH_KEY, readCounter(EPOCH_KEY) + 1);
+    result = { outcome: "changed", statement: { number, text, recordedAt: at } };
+    return true;
+  });
+  return result;
+}
+
 const readList = (key: string): unknown[] => {
   const row = getDatabase().prepare("SELECT value FROM metadata WHERE key = ?").get(key) as { value: string } | undefined;
   try {
@@ -165,8 +200,11 @@ const proposedToday = (now: number): number => {
   return date === day.format(now) && Number.isSafeInteger(count) ? Number(count) : 0;
 };
 
-export const ownerMemoryProposalsEnabled = () => ownerMemoryEnabled() &&
+/** Whether this instance offers proposals at all. The owner's own switch is separate. */
+export const ownerMemoryProposalsAllowed = () => ownerMemoryEnabled() &&
   process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED === "true";
+export const ownerMemoryProposalsEnabled = () => ownerMemoryProposalsAllowed() && readCounter(PROPOSALS_OFF_KEY) === 0;
+export const switchProposals = (on: boolean): void => { ensureDailyBackup(); writeCounter(PROPOSALS_OFF_KEY, on ? 0 : 1); };
 export const mayPropose = (now = Date.now()): boolean => proposedToday(now) < MAX_PROPOSALS_PER_DAY && fits(listMemory(), "", now);
 /** A rejected text is recognised also inside a longer one: the model may quote more of the same sentence. */
 function rejectedBefore(text: string): boolean {
@@ -200,6 +238,9 @@ export function confirmProposal(number: number, now = Date.now()): ConfirmResult
     if (known) return { outcome: "known", statement: known };
     const proposal = listProposals(now).find(statement => statement.number === number);
     if (!proposal) return { outcome: "not_found" };
+    // The same words were stored meanwhile, for example by a correction.
+    const same = statements.find(statement => comparable(statement.text) === comparable(proposal.text));
+    if (same) { deleteRow(number); return { outcome: "known", statement: same }; }
     if (!fits(statements, proposal.text, now)) return { outcome: "full" };
     return { outcome: "added", statement: confirm(proposal, now) };
   });
@@ -222,6 +263,7 @@ export function dropExpiredProposals(now = Date.now()): void {
 }
 
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Prague", year: "numeric", month: "2-digit", day: "2-digit" });
+export const statementDay = (at: number): string => day.format(at);
 const memoryJson = (statements: readonly MemoryStatement[]) =>
   JSON.stringify(statements.map(({ text, recordedAt }) => ({ said: day.format(recordedAt), text })))
     // The text cannot imitate the end of its block; the escape is the same JSON value.

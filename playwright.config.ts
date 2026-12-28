@@ -155,7 +155,7 @@ export default defineConfig({
     // The webServer env below is run-wide: real-store opt-in must only run
     // these five isolated acceptance specs, never other tests.
     { name: "desktop", use: { ...devices["Desktop Chrome"], storageState: sessionFile }, dependencies: ["setup"],
-      ...(pushTest?{testMatch:/target-push-delivery\.spec\.ts/}:attentionTest||attentionOffTest?{testMatch:process.env.LUMI_TARGET_ATTENTION_NATIVE_E2E==="true"?/target-personal-native-bfcache\.spec\.ts/:/target-home-attention\.spec\.ts/}:personalAcceptanceTest || inboxAcceptanceTest ? { testMatch: /(?:target-personal-(?:acceptance|my-plan|search-open|create|capture-undo|bfcache|native-bfcache|defer-complete|quick-actions-532|lists-534|scope-menu-574|calendar-tasks-573|assistant)|target-inbox-(?:acceptance|c3b-acceptance)|v2-noc-shell)\.spec\.ts/ } : {}) },
+      ...(pushTest?{testMatch:/target-push-delivery\.spec\.ts/}:attentionTest||attentionOffTest?{testMatch:process.env.LUMI_TARGET_ATTENTION_NATIVE_E2E==="true"?/target-personal-native-bfcache\.spec\.ts/:/target-home-attention\.spec\.ts/}:personalAcceptanceTest || inboxAcceptanceTest ? { testMatch: /(?:target-personal-(?:acceptance|my-plan|search-open|create|capture-undo|bfcache|native-bfcache|defer-complete|quick-actions-532|lists-534|scope-menu-574|calendar-tasks-573|assistant|memory-582)|target-inbox-(?:acceptance|c3b-acceptance)|v2-noc-shell)\.spec\.ts/ } : {}) },
   ],
   webServer: {
     command: `${process.env.E2E_SKIP_BUILD ? "" : "pnpm build && "}pnpm start --port ${port} --hostname 127.0.0.1`,
@@ -363,6 +363,13 @@ export default defineConfig({
       // iCloud calendar requests of the test instance go to the local mock server instead of iCloud. The server honours the
       // address only with both settings and only for an http:// loopback address (lib/caldav.ts, calDavTestOverride).
       ...(personalAcceptanceTest?{NEXT_PUBLIC_LUMI_E2E_QUEUE_WITNESS:"1"}:{}),
+      // #582 stays outside the personal profile; only its own opt-in scenario switches it on.
+      ...(personalAcceptanceTest&&process.env.LUMI_TARGET_MEMORY_E2E==="true"?{
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED:"true",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED:"true",
+        AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_EXPORT_ENABLED:"true",
+        AI_EXECUTIVE_OWNER_MEMORY_EXPORT_DIR:path.join(runDir,"memory-export"),
+      }:{}),
       AI_EXECUTIVE_E2E: "true",
       AI_EXECUTIVE_E2E_CALDAV_URL: `http://127.0.0.1:${process.env.LUMI_E2E_CALDAV_PORT}/`,
       AI_EXECUTIVE_E2E_GMAIL_URL: `http://127.0.0.1:${process.env.LUMI_E2E_GMAIL_PORT}/`,

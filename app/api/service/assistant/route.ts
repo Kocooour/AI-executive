@@ -28,7 +28,8 @@ import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything} from "../../../../lib/service-assistant-history";
 import {followUpHint,targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
 import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
-import {handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
@@ -149,7 +150,8 @@ export async function POST(request:Request):Promise<Response>{
         }
         if(remembersAnything())forgetStale(scopeNow(),new Date());
         recordSecurityEvent(request,"target.assistant.memory","allowed",{code:command.code});
-        return Response.json({message:command.message},{headers});
+        const shown=refreshMemoryExport()||!changesMemory(command.code);
+        return Response.json({message:shown?command.message:command.message+"\n"+EXPORT_DELAYED},{headers});
       }
     }
     const now=new Date(),today=localDate(now);

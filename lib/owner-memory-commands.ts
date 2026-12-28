@@ -6,6 +6,7 @@ import {
 } from "./owner-memory";
 
 export type MemoryReply = { message: string; code: string };
+export const changesMemory = (code: string): boolean => code === "added" || code === "forgotten";
 /** `ask` = the message is a transcript of speech: say what would be done instead of doing it. */
 export type MemoryCommandOptions = { ask?: boolean };
 
@@ -87,7 +88,7 @@ const asked = (what: string): MemoryReply => ({ code: "confirm", message: `${wha
 
 /** What must not be stored, whoever suggests it. */
 export function refusal(text: string): MemoryReply | null {
-  if (/\p{Cc}|\p{Cf}/u.test(text) || !/\p{L}/u.test(text)) return { code: "invalid", message: "Tohle uložit neumím. " + HOW };
+  if (/\p{Cc}|\p{Cf}|\p{Cs}/u.test(text) || !/\p{L}/u.test(text)) return { code: "invalid", message: "Tohle uložit neumím. " + HOW };
   if (text.length > MAX_STATEMENT_LENGTH)
     return { code: "too_long", message: `To je moc dlouhé, vejde se jen ${MAX_STATEMENT_LENGTH} znaků. Zkus to rozdělit na kratší věty.` };
   if (looksSecret(text))
