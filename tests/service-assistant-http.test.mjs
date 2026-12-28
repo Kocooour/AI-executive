@@ -434,10 +434,10 @@ test("service route handles memory commands without the model and gives statemen
 test("service route offers a quote of the owner's message, hides it from the model and confirms transcripts",async t=>{
   // The next hour: the tests above have used up most of the hourly limit.
   t.mock.timers.enable({apis:["Date"],now:Date.now()+3700000});
-  fixture();local();const sent=[];let said="NIC",fail=false,signal=null;
+  const f0=fixture();local();const sent=[];let said="NIC",fail=false,signal=null,during=null;
   globalThis.fetch=async(_target,init)=>{const messages=JSON.parse(init.body).messages;sent.push(messages);
     const proposing=!/BEGIN DATA JSON/.test(messages[0].content);
-    if(proposing&&fail)throw Error("timeout");if(proposing)signal=init.signal;
+    if(proposing&&fail)throw Error("timeout");if(proposing){signal=init.signal;during?.();}
     return Response.json({choices:[{finish_reason:"stop",message:{content:proposing?said:"Answer"}}]});};
   const ask=async(message,extra={})=>{const res=await request({message,conversation:"p1",...extra});assert.equal(res.status,200);return (await res.json()).message;};
   const statement="Od ledna chodím v úterý plavat";
@@ -457,6 +457,12 @@ test("service route offers a quote of the owner's message, hides it from the mod
     assert.doesNotMatch(JSON.stringify(sent.at(-1)),/Mám si zapamatovat|BEGIN MEMORY/);
     assert.match(await ask("Zapamatuj "+number),/^Pamatuji si/);
     await ask("Co mám dnes?");assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n.*plavat/);
+    // A change of tasks during the second call does not cost the answer; a forgotten statement does.
+    const f=await import("../lib/owner-memory.ts");said="NIC";
+    during=()=>f0.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
+    assert.equal(await ask("Ráno piju čaj"),"Answer");
+    during=()=>f.forgetStatement(f.rememberStatement("mám rád hory").statement.number);
+    assert.equal((await request({message:"Ráno piju čaj",conversation:"p1"})).status,409);during=null;
     // Voice: nothing changes before yes; typed text is unchanged.
     const calls=sent.length,{listMemory}=await import("../lib/owner-memory.ts");
     assert.match(await ask("Zapomeň "+number,{transcript:true}),/^Mám zapomenout/);assert.equal(listMemory().length,1);

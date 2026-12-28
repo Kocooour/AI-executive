@@ -30,7 +30,7 @@ import {followUpHint,targetAssistantSystemPrompt} from "../../../../lib/target-a
 import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
 import {handleMemoryCommand} from "../../../../lib/owner-memory-commands";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
-import {awaitYes,takeConfirmed} from "../../../../lib/owner-memory-voice";
+import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import type {TargetStagingReadStore} from "../../../../lib/target-task-staging-reader";
 
@@ -137,6 +137,7 @@ export async function POST(request:Request):Promise<Response>{
       audit("rejected","private_model_unavailable");
       return answer(503,"private_model_unavailable");
     }
+    if(!ownerMemoryEnabled())dropWaiting();
     if(ownerMemoryEnabled()&&unchanged()){
       dropExpiredProposals();
       const spoken=conversation===undefined?null:takeConfirmed(historyScope(store,first),conversation,message);
@@ -204,11 +205,13 @@ export async function POST(request:Request):Promise<Response>{
     const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request):
       await completeLocalOnly([system,...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
         [{role:"user",content:question},{role:"assistant",content:answer}]),question],signal);
-    // A question answered from a connector is not something the owner says about themselves.
-    const found=result.ok&&!result.toolCalls?.length?await findStatement(message,signal):null;
     const after=release();
     if(after){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
+    // A question answered from a connector is not something the owner says about themselves.
+    const found=result.toolCalls?.length?null:await findStatement(message,signal);
+    // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
+    if(scopeNow()!==scope){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
     const reply=withTools?withoutMarkdown(result.message):result.message;
     const offer=signal.aborted||Buffer.byteLength(reply)>MAX_REPLY_WITH_OFFER?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});

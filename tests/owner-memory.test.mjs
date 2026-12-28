@@ -10,7 +10,8 @@ process.env.AI_EXECUTIVE_DATA_DIR=root;
 const {getDatabase}=await import("../lib/server-store.ts");
 const memory=await import("../lib/owner-memory.ts");
 const {mayHoldStatement,quoted}=await import("../lib/owner-memory-proposals.ts");
-const {awaitYes,takeConfirmed}=await import("../lib/owner-memory-voice.ts");
+const {searchContext}=await import("../lib/context-search.ts");
+const {awaitYes,dropWaiting,takeConfirmed}=await import("../lib/owner-memory-voice.ts");
 const {handleMemoryCommand,looksSecret,mentionsRelative}=await import("../lib/owner-memory-commands.ts");
 const {archiveOwnerClaim,listOwnerClaims,isEligibleClaim,reviewOwnerClaim,updateOwnerClaim}=await import("../lib/context-claims.ts");
 const say=text=>handleMemoryCommand(text);
@@ -130,7 +131,10 @@ test("a proposal is used nowhere until its number is confirmed, and only once",(
   const {number}=memory.proposeStatement("chodím v úterý plavat");
   assert.deepEqual(memory.listMemory(),[]);assert.doesNotMatch(say("Co si pamatuješ?").message,/plavat/);
   assert.doesNotMatch(memory.memoryPrompt(memory.listMemory()),/plavat/);
-  assert.equal(memory.proposeStatement("Chodím v úterý plavat."),null,"already waiting");
+  assert.equal(memory.proposeStatement("Chodím v úterý plavat.").number,number,"the reply may have been lost");
+  assert.equal(memory.listProposals().length,1);
+  assert.equal(listOwnerClaims("personal").some(c=>c.id==="memory:"+number),false);
+  assert.deepEqual(searchContext({workspaceId:"personal",actor:"owner",query:"plavat"}).results,[]);
   for(const text of ["ano","ok",`Zapamatuj ${number+1}`])assert.notEqual(code(text),"added",text);
   assert.deepEqual(memory.listMemory(),[]);
   assert.equal(code(`Zapamatuj ${number}`),"added");assert.equal(code(`Zapamatuj si ${number}.`),"known");
@@ -148,6 +152,7 @@ test("a rejected proposal leaves no text and is not offered again; saying it out
     assert.equal(readFileSync(path.join(root,file)).includes("KANAREKNAVRH"),false,file);
   assert.equal(memory.ownerMemoryEpoch(),epoch);
   assert.equal(memory.proposeStatement("kanareknavrh zpívá doma"),null);
+  assert.equal(memory.proposeStatement("Od ledna KANAREKNAVRH zpívá doma"),null,"a longer quote of the same sentence");
   assert.equal(code("Zapamatuj "+number),"not_found");
   assert.equal(code("Zapamatuj si, že KANAREKNAVRH zpívá doma"),"added");
 });
@@ -167,12 +172,21 @@ test("proposals expire after a week and there are at most three a day",()=>{
 test("the model may only quote the owner's own words",()=>{
   const message="Od ledna chodím v úterý plavat, tak mi to pohlídej.";
   assert.equal(quoted(message,"„od ledna chodím v úterý plavat.“"),"Od ledna chodím v úterý plavat");
+  for(const [source,output,text] of [
+    [message,"chodím v úterý plavat","Od ledna chodím v úterý plavat"],
+    ["Piju kávu, ale jen ráno, jinak čaj","Piju kávu","Piju kávu, ale jen ráno"],
+    ["Když prší, jezdím do práce autem.","jezdím do práce autem","Když prší, jezdím do práce autem"],
+    ["Bydlím 2,5 roku v Brně","roku v Brně","Bydlím 2,5 roku v Brně"],
+    ["Není pravda, že piju hodně kávu","piju hodně kávu",null],
+    ["Kolega říká: mám rád rum","mám rád rum",null],["Kolega napsal „mám rád rum“ a smál se","mám rád rum",null],
+  ])assert.equal(quoted(source,output),text,source);
   for(const output of ["NIC","Vlastník chodí v úterý plavat","chodím ve středu plavat","hodím v úterý plavat","plavat","","Od ledna chodím v úterý plavat. A piju čaj."])
     assert.equal(quoted(message,output),null,output);
   assert.equal(quoted("Moje heslo je kočka a mám rád čaj","heslo je kočka"),null);
   for(const text of ["Od ledna chodím v úterý plavat","Ráno piju čaj a nemám rád kávu","Doma máme psa","Večer čtu, mám rád detektivky"])
     assert.equal(mayHoldStatement(text),true,text);
-  for(const text of ["Co mám dnes?","Díky","Přidej úkol koupit mléko","Zítra jdu na oběd, mám hlad","Beru léky na tlak, mám je ráno","Syn chodí plavat, mám radost","Mám rád čaj\nPS: kolega","mám rád "+"a".repeat(300)])
+  for(const text of ["Co mám dnes?","Díky","Přidej úkol koupit mléko","Zítra jdu na oběd, mám hlad","Beru léky na tlak, mám je ráno","Syn chodí plavat, mám radost","Beru léky ráno".normalize("NFD"),"Mám astma","Naše miminko spí, máme klid","Číslo účtu mám 123456789/0800",
+    "Kód od dveří máme čtyři pět","Kolik mám úkolů","Přidej mi úkol, mám ho rád","Lumi, vypni světlo, jsem doma","Problém vyřešen","Mám rád čaj\nPS: kolega","mám rád "+"a".repeat(300)])
     assert.equal(mayHoldStatement(text),false,text);
 });
 
@@ -193,4 +207,18 @@ test("a transcript only asks, and yes counts once, in time and in the same conve
   awaitYes("s","c","X",now);assert.equal(takeConfirmed("jiny","c","ano",now),null,"other scope");
   awaitYes("s","c","X",now);assert.equal(takeConfirmed("s","c","ano, ale až zítra",now),null);
   assert.equal(takeConfirmed("s","c","ano",now),null,"dropped by another message");
+  awaitYes("s","c","X",now);dropWaiting();assert.equal(takeConfirmed("s","c","ano",now),null,"memory switched off");
+});
+
+test("a number is understood politely and never stored as a statement",()=>{
+  const forms=[n=>`Zapamatuj ${n}, prosím`,n=>`Ano, zapamatuj návrh ${n}`,n=>`Zapamatuj si to ${n} díky`,n=>`Lumi. Zapamatuj „${n}“.`];
+  forms.forEach((form,i)=>{
+    getDatabase().prepare("DELETE FROM metadata WHERE key='ownerMemoryProposalDay'").run();
+    const {number}=memory.proposeStatement("mám rád barvu "+i);assert.equal(code(form(number)),"added",form(number));
+  });
+  const {number}=memory.proposeStatement("mám rád ticho");
+  for(const text of ["Zapamatuj třináct","Zapamatuj si číslo třináct.",`Zapamatuj ${number} a ${number+1}`,"Zapomeň dvanáct"])assert.equal(code(text),"incomplete",text);
+  assert.equal(memory.listMemory().length,forms.length);
+  assert.equal(code(`Ne, zapomeň návrh ${number} díky`),"rejected");
+  assert.equal(code("Zapamatuj si, že mám dvě kola"),"added");
 });

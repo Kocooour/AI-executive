@@ -7,7 +7,7 @@ import { foldText } from "./owner-memory";
 
 const WAIT_MS = 10 * 60_000;
 const MAX_WAITING = 20;
-const YES = /^ano(?:[\s,]+(?:prosim|lumi))*[\s.!]*$/;
+const YES = /^ano(?:[\s,.]+(?:prosim|lumi|diky|dekuj[iu]))*[\s.!]*$/;
 
 const waiting = new Map<string, { command: string; scope: string; at: number }>();
 const keyOf = (conversation: string) => createHash("sha256").update(conversation).digest("hex");
@@ -21,6 +21,9 @@ export function awaitYes(scope: string, conversation: string, command: string, n
     waiting.delete(oldest);
   }
 }
+
+/** The memory has been switched off. */
+export const dropWaiting = (): void => waiting.clear();
 
 /** The command that this message confirms. Whatever the message is, nothing waits afterwards. */
 export function takeConfirmed(scope: string, conversation: string, message: string, now = Date.now()): string | null {

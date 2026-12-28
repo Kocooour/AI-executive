@@ -1442,6 +1442,9 @@ article {
 .assistantTurn {
   margin: 8px 0;
 }
+.assistantTurn .msg + .msg {
+  margin-top: 8px;
+}
 .msg {
   padding: 10px 12px;
   border-radius: 12px;

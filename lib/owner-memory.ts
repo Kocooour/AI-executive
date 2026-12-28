@@ -167,15 +167,25 @@ const proposedToday = (now: number): number => {
 
 export const ownerMemoryProposalsEnabled = () => ownerMemoryEnabled() &&
   process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED === "true";
-export const mayPropose = (now = Date.now()): boolean => proposedToday(now) < MAX_PROPOSALS_PER_DAY;
+export const mayPropose = (now = Date.now()): boolean => proposedToday(now) < MAX_PROPOSALS_PER_DAY && fits(listMemory(), "", now);
+/** A rejected text is recognised also inside a longer one: the model may quote more of the same sentence. */
+function rejectedBefore(text: string): boolean {
+  const rejected = new Set(readList(REJECTED_KEY));
+  if (!rejected.size) return false;
+  const all = comparable(text).split(" ");
+  return all.some((_, from) => all.slice(from).some((_word, more) => rejected.has(rejectionMark(all.slice(from, from + more + 1).join(" ")))));
+}
 
-/** null when there is nothing to ask: already known, waiting, rejected before, no room, or enough for today. */
+/** null when there is nothing to ask: already known, rejected before, no room, or enough for today.
+ * One that is still waiting is offered again, because the reply with its number may have been lost. */
 export function proposeStatement(text: string, now = Date.now()): MemoryStatement | null {
   ensureDailyBackup();
   return transaction(() => {
     const statements = listMemory();
-    if (!mayPropose(now) || !fits(statements, text, now) || readList(REJECTED_KEY).includes(rejectionMark(text)) ||
-      [...statements, ...rowsWith("proposed")].some(statement => comparable(statement.text) === comparable(text))) return null;
+    const same = (statement: MemoryStatement) => comparable(statement.text) === comparable(text);
+    const waiting = listProposals(now).find(same);
+    if (waiting) return waiting;
+    if (!mayPropose(now) || !fits(statements, text, now) || statements.some(same) || rejectedBefore(text)) return null;
     writeList(DAY_KEY, [day.format(now), proposedToday(now) + 1]);
     return insert(text, "proposed", now);
   });
