@@ -15,7 +15,7 @@ import {
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
-import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
+import {dropExpiredProposals,listMemory,MEMORY_RULE,ownerMemoryEnabled,ownerMemoryEpoch,withMemory as addMemory} from "../../../../lib/owner-memory";
 import {changesMemory,handleMemoryCommand,withoutStoredClaim} from "../../../../lib/owner-memory-commands";
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
@@ -224,13 +224,14 @@ export async function POST(request:Request):Promise<Response>{
     const withTools=process.env.AI_EXECUTIVE_TOOL_GATEWAY==="1"&&live.actorUserId===ownerUserId;
     // Only the validated final user question resolves dates, never context data or replayed history.
     const system:LocalAIMessage={role:"system",
-      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)+(withMemory?memoryPrompt(listMemory()):"")};
+      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)+(withMemory?MEMORY_RULE:"")};
     if(request.signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
+    const prompt=addMemory<LocalAIMessage>([system,...messages],withMemory?listMemory():[]);
     const result=withTools
-      ?await completeLocalOnlyWithTools([system,...messages],request)
-      :await completeLocalOnly([system,...messages],request.signal);
+      ?await completeLocalOnlyWithTools(prompt,request)
+      :await completeLocalOnly(prompt,request.signal);
     // A question answered from a connector is not something the owner says about themselves.
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
       await findStatement(messages[messages.length-1].content,request.signal):null;

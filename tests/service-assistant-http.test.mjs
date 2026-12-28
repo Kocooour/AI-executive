@@ -446,7 +446,8 @@ test("service route handles memory commands without the model and gives statemen
     content="Zapamatováno.";
     assert.match((await ask("Moje barva je zelená")).message,/^Do paměti jsem nic neuložila/);
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Zapamatováno/);content="Answer";
-    assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n\[\{"said":"[\d-]+","text":"ráno piju čaj"\}\]\nEND MEMORY JSON/);
+    assert.match(sent.at(-1).at(-2).content,/^BEGIN MEMORY .*\n- ráno piju čaj\nEND MEMORY\n/);
+    assert.deepEqual(sent.at(-1).at(-1),{role:"user",content:"Moje barva je zelená"});
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
     // Forgetting during an answer withholds it, and ends the remembered conversation.
     const {forgetStatement}=await import("../lib/owner-memory.ts");
@@ -454,7 +455,7 @@ test("service route handles memory commands without the model and gives statemen
     assert.equal((await request({message:"Co piju?",conversation:"m1"})).status,409);
     onModel=()=>{};await ask("A teď?");
     assert.deepEqual(sent.at(-1).slice(1),[{role:"user",content:"A teď?"}]);
-    assert.doesNotMatch(sent.at(-1)[0].content,/ráno piju/);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)),/ráno piju/);
     // A command needs the same authentication and local model as any other message.
     assert.equal((await request({message:"Zapamatuj si, že X"},{},null)).status,401);
     process.env.AI_PROVIDER="openai";
@@ -487,7 +488,7 @@ test("service route offers a quote of the owner's message, hides it from the mod
     assert.equal(sent.length,count+1,"a question is never examined");
     assert.doesNotMatch(JSON.stringify(sent.at(-1)),/Mám si zapamatovat|BEGIN MEMORY/);
     assert.match(await ask("Zapamatuj "+number),/^Pamatuji si/);
-    await ask("Co mám dnes?");assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n.*plavat/);
+    await ask("Co mám dnes?");assert.match(sent.at(-1).at(-2).content,/BEGIN MEMORY .*\n.*plavat/);
     // A change of tasks during the second call does not cost the answer; a forgotten statement does.
     const f=await import("../lib/owner-memory.ts");said="NIC";
     during=()=>f0.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
