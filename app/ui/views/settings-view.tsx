@@ -9,10 +9,11 @@ import { ICloudCalendarSettings } from "./icloud-calendar-settings";
 import { GmailAccountsSettings } from "./gmail-settings";
 import InboxAIConsentSettings from "../target-inbox-ai-consent-settings";
 import TargetPushSettings from "../target-push-settings";
+import TargetMemorySettings from "../target-memory-settings";
 
 const settingsTabLabels: Record<string, string> = {
   general: "settingsGeneral", workspace: "settingsWorkspace", access: "access", notifications: "settingsNotifications",
-  calendar: "settingsCalendar", mail: "settingsMail", data: "settingsData", context: "settingsContext",
+  calendar: "settingsCalendar", mail: "settingsMail", data: "settingsData", context: "settingsContext", memory: "settingsMemory",
 };
 
 export function SettingsView({ app }: { app: LumiApp }) {
@@ -21,6 +22,8 @@ export function SettingsView({ app }: { app: LumiApp }) {
   // the heading. On errors, planning-only saves remain available.
   const [targetPushActive, setTargetPushActive] = useState<boolean|"unavailable"|null>(null);
   const legacyPush = targetPushActive === false;
+  // The memory section exists only where the server offers it.
+  const [memoryShown, setMemoryShown] = useState(false);
   const targetConfirmed = targetPushActive === true;
   const {
     setSettingsSection,
@@ -124,7 +127,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
     const key = `backupKind_${label.replaceAll("-", "_")}`;
     return tr(["daily", "manual", "before_restore", "json_migration", "pre_sqlite"].includes(label.replaceAll("-", "_")) ? key : "backupKind_other");
   };
-  const settingsSection = requestedSection === "access" && !accessShown ? "general" : requestedSection;
+  const settingsSection = (requestedSection === "access" && !accessShown) || (requestedSection === "memory" && !memoryShown) ? "general" : requestedSection;
   // iCloud calendars are listed and managed in their own block; this list is the ICS feeds.
   const icsSources = calendarSources.filter((source) => source.provider !== "caldav");
   // On narrow screens the row scrolls sideways: keep the current section's button in sight when
@@ -142,7 +145,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
           {view === "Settings" && (
             <div className="settingsPanel">
               <div className="settingsTabs" role="navigation" aria-label={tr("settingsSections")} ref={tabsRef}>
-                {(["general", "workspace", ...(accessShown ? ["access"] : []), "notifications", "calendar", "mail", "data", "context"] as const).map((name) => (
+                {(["general", "workspace", ...(accessShown ? ["access"] : []), "notifications", "calendar", "mail", ...(memoryShown ? ["memory"] : []), "data", "context"] as const).map((name) => (
                   <button key={name} type="button" aria-current={settingsSection === name ? "page" : undefined} onClick={() => setSettingsSection(name)}>
                     {tr(name === "workspace" && app.connectedScope ? "olderSpaces" : settingsTabLabels[name])}
                   </button>
@@ -534,6 +537,9 @@ export function SettingsView({ app }: { app: LumiApp }) {
               </section>
               <section hidden={settingsSection !== "mail"}>
                 {settingsSection === "mail" && <GmailAccountsSettings key={`${app.connectedScope ? "connected" : activeWorkspaceId}:${app.offlineView}`} app={app} />}
+              </section>
+              <section hidden={settingsSection !== "memory"}>
+                <TargetMemorySettings language={language} askConfirm={askConfirm} onActive={setMemoryShown} />
               </section>
               <section hidden={settingsSection !== "data"}>
                 <h2>{tr("dataAi")}</h2>

@@ -74,6 +74,7 @@ export const TARGET_PERSONAL_V1_EXCLUDED:readonly {readonly flag:string;readonly
 
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED",reason:"Owner memory stays off until its page and owner approval (#582)."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED",reason:"Memory proposals stay off until measured on the real local model (#582)."},
+  {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_EXPORT_ENABLED",reason:"The Markdown copy for a separate viewer needs its own directory and owner approval (#582)."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTE_SYNC_ENABLED",reason:"Offline note sync is not part of the server-rendered daily loop."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_RELATIONS_ENABLED",reason:"Relations/backlinks are not used by the listed UI."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_TEMPORAL_DUE_WINDOWS_ENABLED",reason:"Due-window reads are not consumed by the listed UI."},

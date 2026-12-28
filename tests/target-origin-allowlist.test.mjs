@@ -105,7 +105,8 @@ test("all target write routes use the shared target Origin guard (direct or dele
   // #529 adds the project-status command route (same-origin guard, direct).
   // #549 adds the read-only target assistant route (same-origin guard, direct).
   // #573 adds the calendar task command route (same-origin guard, direct).
-  assert.equal(direct,34);
+  // #582 adds the owner memory command route (same-origin guard, direct).
+  assert.equal(direct,35);
   assert.equal(delegated,17);
   assert.match(readFileSync(path.join(libs,"target-inbox-c3b-http.ts"),"utf8"),
     /requireTargetSameOrigin\(request\)/,

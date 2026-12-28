@@ -6,6 +6,7 @@ import {
 } from "./owner-memory";
 
 export type MemoryReply = { message: string; code: string };
+export const changesMemory = (code: string): boolean => code === "added" || code === "forgotten";
 /** `ask` = the message is a transcript of speech: say what would be done instead of doing it. */
 export type MemoryCommandOptions = { ask?: boolean };
 

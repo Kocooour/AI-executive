@@ -7,6 +7,8 @@ export async function register() {
       const { getStartupToolGateway } = await import("./lib/tool-gateway");
       getStartupToolGateway();
     }
+    const { startMemoryExport } = await import("./lib/owner-memory-export");
+    startMemoryExport();
     const { startSchedulers } = await import("./lib/schedulers");
     await startSchedulers();
   }

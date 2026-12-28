@@ -38,6 +38,9 @@ on:
       - "e2e/target-personal-scope-menu-574.spec.ts"
       - "e2e/target-personal-calendar-tasks-573.spec.ts"
       - "app/ui/target-calendar-tasks.css"
+      - "e2e/target-personal-memory-582.spec.ts"
+      - "app/ui/target-memory-settings.css"
+      - "lib/owner-memory*.ts"
       - "app/ui/views/day-timeline.tsx"
       - "lib/calendar-task-*.ts"
       - "e2e/gmail-mock.ts"
@@ -234,6 +237,15 @@ jobs:
         run: |
           set -o pipefail
           bash e2e/run-target-personal-assistant.sh nonlocal test-results/assistant-nonlocal "$RUNNER_TEMP/lumi-personal-browser.log"
+      - name: "#582 owner memory: chat, Settings and the viewer folder (390/1280, Night + Light, isolated SQLite)"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
+        env:
+          # Memory commands need the chat, but never a model: nothing listens on its port.
+          LUMI_TARGET_ASSISTANT_E2E: "local"
+          LUMI_TARGET_MEMORY_E2E: "true"
+        run: |
+          set -o pipefail
+          pnpm exec playwright test e2e/target-personal-memory-582.spec.ts --project=desktop --output=test-results/memory-582 2>&1 | tee -a "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: E-1 Home attention on real isolated SQLite (390/1280, fixed Prague clock)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         env:
