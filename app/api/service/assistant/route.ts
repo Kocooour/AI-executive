@@ -28,7 +28,7 @@ import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything} from "../../../../lib/service-assistant-history";
 import {followUpHint,targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
 import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
-import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {changesMemory,handleMemoryCommand,withoutStoredClaim} from "../../../../lib/owner-memory-commands";
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
@@ -215,7 +215,8 @@ export async function POST(request:Request):Promise<Response>{
     const found=result.toolCalls?.length?null:await findStatement(message,signal);
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
-    const reply=withTools?withoutMarkdown(result.message):result.message;
+    const plain=withTools?withoutMarkdown(result.message):result.message;
+    const reply=ownerMemoryEnabled()&&!result.acted&&!result.toolCalls?.length?withoutStoredClaim(plain):plain;
     const offer=signal.aborted||Buffer.byteLength(reply)>MAX_REPLY_WITH_OFFER?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     if(conversation!==undefined)

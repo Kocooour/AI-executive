@@ -430,9 +430,9 @@ test("service route keeps conversations apart and remembers nothing without one"
 });
 
 test("service route handles memory commands without the model and gives statements only to the local one",async()=>{
-  fixture();local();const sent=[];let onModel=()=>{};
+  fixture();local();const sent=[];let onModel=()=>{},content="Answer";
   globalThis.fetch=async(_target,init)=>{sent.push(JSON.parse(init.body).messages);onModel();
-    return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer"}}]});};
+    return Response.json({choices:[{finish_reason:"stop",message:{content}}]});};
   const ask=async message=>(await request({message,conversation:"m1"})).json();
   try{
     delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;
@@ -443,6 +443,9 @@ test("service route handles memory commands without the model and gives statemen
     const number=/^Pamatuji si \((\d+)\): „ráno piju čaj“/.exec(message)[1];
     assert.equal(sent.length,1);
     await ask("Co k snídani?");
+    content="Zapamatováno.";
+    assert.match((await ask("Moje barva je zelená")).message,/^Do paměti jsem nic neuložila/);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Zapamatováno/);content="Answer";
     assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n\[\{"said":"[\d-]+","text":"ráno piju čaj"\}\]\nEND MEMORY JSON/);
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
     // Forgetting during an answer withholds it, and ends the remembered conversation.

@@ -11,7 +11,8 @@ export const changesMemory = (code: string): boolean => code === "added" || code
 export type MemoryCommandOptions = { ask?: boolean };
 
 const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak|ano|jasne|ne)[\s,.!]+)?(?:lumi[\s,:.!]+)?(?:prosim[\s,]+)?/;
-const REMEMBER = /^(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])/u;
+/** The other verbs need "že": "ulož si přílohu" or "nezapomeň koupit mléko" is not about the memory. */
+const REMEMBER = /^(?:(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])|(?:nezapomen(?:\s+si)?|(?:uloz|zapis|poznamenej|poznac)\s+si)(?:[\s,]+prosim)?(?=[\s,]+ze[\s,]))/u;
 const FORGET = /^zapomen(?:\s+si)?(?![\p{L}\p{N}])/u;
 const LIST = /^(?:(?:(?:ukaz|vypis)\s+(?:mi[\s,]+)?)?co\s+(?:vsechno\s+)?si(?:\s+(?:o\s+mne|vsechno))?\s+pamatujes(?:\s+o\s+mne)?|(?:ukaz|vypis)\s+(?:mi\s+)?pamet|co\s+(?:vsechno\s+)?mas\s+v\s+pameti)(?:[\s,]+lumi)?(?:\s+pred\s+(\d{1,9}))?\s*[?.!]*$/;
 /** "13", "13, prosím", "návrh číslo 13 díky" */
@@ -137,6 +138,24 @@ function forget(rest: string, { ask }: MemoryCommandOptions): MemoryReply {
   const found = matching(statements, rest.replace(/^(?:že|ze|na)\s+/iu, ""));
   return { code: "choose", message: found.length ? listing(found, "Napiš „Zapomeň“ a číslo:", "Další vypíšu, když větu upřesníš.")
     : "Nic jsem nesmazala. Napiš „Zapomeň“ a číslo, čísla najdeš po zprávě „Co si pamatuješ?“." };
+}
+
+/** The model cannot store anything, yet it sometimes answers "Zapamatováno." Folded sentences. */
+const CLAIMS = new RegExp("(?<!\\p{L})(?:" + [
+  "(?:zapamatova|uloze|zapsa|poznamena|zaznamena)no[\\s.!]*$",
+  "(?:zapamatoval|ulozil|zapsal|poznamenal|zaznamenal)a?\\s+jsem\\s+(?:si|to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj)",
+  "jsem\\s+(?:si\\s+)?(?:(?:to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj)\\s+)*(?:zapamatoval|ulozil|zapsal|poznamenal|zaznamenal)a?",
+  "(?:zapamatuj[iu]|ulozim|zapisu|poznamenam|zaznamenam)\\s+si",
+  "si\\s+(?:(?:to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj)\\s+)*(?:zapamatuj[iu]|ulozim|zapisu|poznamenam|zaznamenam)",
+  "budu\\s+(?:(?:si|to|tohle|na)\\s+)*pamatovat",
+].join("|") + ")(?!\\p{L})", "u");
+/** Replaces such a sentence with the truth; the rest of the answer stays. Not for an answer about a
+ * finished action or from a connector, which may quote somebody. */
+export function withoutStoredClaim(answer: string): string {
+  const parts = answer.split(/(?<=[.!?…])(?=\s)|(?=\n)/u);
+  const kept = parts.filter(part => { const folded = foldText(part); return !CLAIMS.test(folded) || folded.includes("zapamatuj si"); });
+  return kept.length === parts.length ? answer :
+    [kept.join("").trim(), "Do paměti jsem nic neuložila. Začni zprávu slovy „Zapamatuj si, že“ a uložím to."].filter(Boolean).join("\n\n");
 }
 
 /** null when the message is not a memory command. */

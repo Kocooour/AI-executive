@@ -16,7 +16,7 @@ import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} f
 import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
 import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
-import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {changesMemory,handleMemoryCommand,withoutStoredClaim} from "../../../../lib/owner-memory-commands";
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
@@ -242,7 +242,7 @@ export async function POST(request:Request):Promise<Response>{
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     audit("allowed","completed");
     // Apart from the message: the browser shows it but never sends it back to the model.
-    return Response.json({message:result.message,...(offer?{notice:offer}:{})},{headers:{...headers,[contextHeader]:witness}});
+    return Response.json({message:withMemory&&!result.acted&&!result.toolCalls?.length?withoutStoredClaim(result.message):result.message,...(offer?{notice:offer}:{})},{headers:{...headers,[contextHeader]:witness}});
   }catch(error){
     const status=error instanceof HttpInputError?error.status:503;
     audit(status<500?"rejected":"failed",status<500?"invalid_request":"internal_error");

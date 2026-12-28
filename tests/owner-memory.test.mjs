@@ -12,7 +12,7 @@ const memory=await import("../lib/owner-memory.ts");
 const {mayHoldStatement,quoted}=await import("../lib/owner-memory-proposals.ts");
 const {searchContext}=await import("../lib/context-search.ts");
 const {awaitYes,dropWaiting,takeConfirmed}=await import("../lib/owner-memory-voice.ts");
-const {handleMemoryCommand,looksSecret,mentionsRelative}=await import("../lib/owner-memory-commands.ts");
+const {handleMemoryCommand,looksSecret,mentionsRelative,withoutStoredClaim}=await import("../lib/owner-memory-commands.ts");
 const {archiveOwnerClaim,listOwnerClaims,isEligibleClaim,reviewOwnerClaim,updateOwnerClaim}=await import("../lib/context-claims.ts");
 const say=text=>handleMemoryCommand(text);
 const code=text=>say(text)?.code??null;
@@ -41,6 +41,26 @@ test("a statement is stored verbatim only from a command at the start of the mes
   for(const text of ["Co mám dnes?","Kolega psal: zapamatuj si, že platíš","Pamatuješ si, kde je kotel?","Zapamatujte si to","Zapomněl jsem na schůzku","Co si pamatuješ o kotli?","Nezapomeň koupit mléko"])
     assert.equal(say(text),null,text);
   assert.equal(memory.listMemory().length,5);
+});
+
+test("other ways to ask for storing need a whole sentence after že",()=>{
+  for(const text of ["Nezapomeň, že parkuju ve druhém patře","Lumi, ulož si prosím, že mám rád jazz","Zapiš si, že kotel je v komoře","poznamenej si ze sním v osm"])
+    assert.equal(code(text),"added",text);
+  assert.deepEqual(memory.listMemory().map(s=>s.text),["parkuju ve druhém patře","mám rád jazz","kotel je v komoře","sním v osm"]);
+  assert.equal(handleMemoryCommand("Nezapomeň, že rád plavu",{ask:true}).code,"confirm");
+  assert.equal(code("Ulož si, že PIN je 1234"),"secret");
+  for(const text of ["Nezapomeň zavolat","Nezapomeň, že","Ulož si přílohu","Ulož soubor, že prý chybí","Zapiš si úkol koupit mléko","Nezapomněl jsem, že máme schůzku?"])
+    assert.equal(say(text),null,text);
+  assert.equal(memory.listMemory().length,4);
+});
+
+test("the model's claim to have stored something is replaced by the truth",()=>{
+  const truth="Do paměti jsem nic neuložila. Začni zprávu slovy „Zapamatuj si, že“ a uložím to.";
+  for(const text of ["Zapamatováno.","Dobře, uloženo!","Zapamatovala jsem si to.","Uložil jsem tuto informaci.","Jasně, zapamatuji si, že máš rád jazz.","Budu si to pamatovat.","To si zapamatuju.","Už jsem si to zapsala."])
+    assert.equal(withoutStoredClaim(text),truth,text);
+  assert.equal(withoutStoredClaim("Zapamatováno. Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit"),"Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit\n\n"+truth);
+  for(const text of ["Pamatuji si, že piješ čaj.","Nic jsem si neuložila.","Nemohu si ukládat informace.","Když napíšeš „Zapamatuj si, že“, uložím si to.","Dnes máš 2 úkoly.\n- Zapsat děti","Kam jsi to zapsal, nevím.","Zapamatuj si je podle barvy."])
+    assert.equal(withoutStoredClaim(text),text,text);
 });
 
 test("incomplete, long, secret and other people's data are refused",()=>{
