@@ -21,6 +21,7 @@ interface ToolConfig {
   maxResultBytes: number;
   description?: string;
   resultFields?: string[];
+  namedBy?: Record<string, Record<string, string[]>>;
 }
 
 interface ConnectorConfig {
@@ -49,6 +50,8 @@ export interface ConnectorTool extends RegisteredTool {
   maxResultBytes: number;
   /** Object keys kept in JSON results at every level. Without it results stay whole. */
   resultFields?: ReadonlySet<string>;
+  /** For an argument and its value, the words of which the user's message must contain one. */
+  namedBy?: ReadonlyMap<string, ReadonlyMap<string, RegExp>>;
 }
 
 export interface Connector {
@@ -65,6 +68,10 @@ export interface Connector {
   tools: ConnectorTool[];
 }
 
+const words = {
+  type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
+  items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
+};
 const ajv = new Ajv({ ownProperties: true });
 const validateConfig = ajv.compile({
   type: "object",
@@ -90,10 +97,7 @@ const validateConfig = ajv.compile({
           },
           enabled: { type: "boolean" },
           dailyLimit: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-          offerWhen: {
-            type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
-            items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
-          },
+          offerWhen: words,
           tools: {
             type: "array", maxItems: 64,
             items: {
@@ -108,6 +112,10 @@ const validateConfig = ajv.compile({
                 resultFields: {
                   type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
                   items: { type: "string", minLength: 1, maxLength: 64 },
+                },
+                namedBy: {
+                  type: "object", minProperties: 1,
+                  additionalProperties: { type: "object", minProperties: 1, additionalProperties: words },
                 },
               },
             },
@@ -168,6 +176,25 @@ export function offersConnector(connector: Connector, questions: readonly string
   return !offerWhen || relevant.some(question => offerWhen.test(plainText(question)));
 }
 
+/** The model replaces a name it does not know with a similar one from the list. The message itself decides. */
+export function namesArguments(tool: ConnectorTool, args: Record<string, unknown>, question: string): boolean {
+  const text = plainText(question);
+  return Array.from(tool.namedBy ?? []).every(([argument, values]) =>
+    !Object.hasOwn(args, argument) || values.get(String(args[argument]))?.test(text) === true);
+}
+
+/** Every value of a listed argument needs its words, so that a new value cannot slip through unchecked. */
+function namedByPatterns({ namedBy, permission, argumentsSchema }: ToolConfig): ConnectorTool["namedBy"] {
+  if (!namedBy) return undefined;
+  if (permission !== "write") invalidConfiguration();
+  return new Map(Object.entries(namedBy).map(([argument, values]) => {
+    const allowed: unknown = argumentsSchema.properties?.[argument]?.enum;
+    const named = Object.keys(values);
+    if (!Array.isArray(allowed) || allowed.length !== named.length || !allowed.every(value => named.includes(value))) invalidConfiguration();
+    return [argument, new Map(Object.entries(values).map(([value, terms]) => [value, wordPattern(terms)]))];
+  }));
+}
+
 export function registerTool(name: string, argumentsSchema: AnySchemaObject): RegisteredTool {
   const parts = name.split(".");
   const modelName = parts.join("__");
@@ -214,6 +241,7 @@ export function loadConnectorConfig(file: string): Connector[] {
         maxResultBytes: tool.maxResultBytes,
         description: tool.description,
         resultFields: tool.resultFields && new Set(tool.resultFields),
+        namedBy: namedByPatterns(tool),
       };
     });
     if (!connector.enabled || (writes && !toolWritesEnabled())) continue;

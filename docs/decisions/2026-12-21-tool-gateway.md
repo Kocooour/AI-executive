@@ -102,6 +102,10 @@ a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
   zvlášť. Když se výsledek ztratí, Lumi řekne, že ho nezná.
 - Výsledek povelu se vydá i tehdy, když se mezitím změnil kontext. Odpověď 409
   by volajícího vedla k opakování, tedy k druhému provedení.
+- `namedBy` u nástroje přiřadí hodnotám argumentu slova. Povel projde, jen když
+  poslední zpráva jedno z nich obsahuje. Model totiž neznámé jméno nahradí
+  podobným ze seznamu. Slova musí mít všechny hodnoty z `enum`, porovnávají se
+  jako `offerWhen`. Odmítnutý povel smí model v témže požadavku opravit.
 - Povel z přepisu hlasu (`transcript: true`) se neprovede hned. Lumi ukáže
   argumenty, se kterými by se provedl, a čeká na „ano“ ve stejné konverzaci,
   nejvýše 10 minut. Potom provede přesně to, co ukázala, už bez modelu. Jiná

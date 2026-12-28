@@ -93,6 +93,31 @@ test("a write is refused after external data, runs once and always has a receipt
   }
 });
 
+test("a write runs only when the message names its arguments", async t => {
+  const schema = values => ({ type: "object", additionalProperties: false, required: ["place"],
+    properties: { place: { type: "string", ...(values && { enum: values }) } } });
+  const tool = (namedBy, values = ["Shed", "Attic"], more = {}) =>
+    ({ tools: [{ ...readTool("act.switch"), permission: "write", argumentsSchema: schema(values), namedBy, ...more }] });
+  const named = { place: { Shed: ["kůln*", "bouda"], Attic: ["půd*"] } };
+  const { writer, ask } = await writeFixture(t, { connector: tool(named),
+    result: ({ arguments: { place } }) => ({ content: [{ type: "text", text: `Přepnuto: ${place}.` }] }) });
+  const go = async (question, place) => (await (await ask(question)).call("act__switch", { place }, 20)).receipt;
+  assert.equal(await go("Přepni to v garáži.", "Shed"), "Povel se neprovedl, z tvé zprávy nepoznám, čeho se má týkat.");
+  assert.equal(await go("Přepni to na boudách.", "Shed"), "Povel se neprovedl, z tvé zprávy nepoznám, čeho se má týkat.");
+  assert.equal(writer.calls.length, 0);
+  assert.equal(await go("prepni to v KULNE", "Shed"), "Přepnuto: Shed.");
+  assert.equal(await go("Přepni to na půdě", "Attic"), "Přepnuto: Attic.");
+  // Only the last message counts.
+  const session = await ask("Přepni to v kůlně.", "Přepni to.");
+  assert.match((await session.call("act__switch", { place: "Shed" }, 20)).receipt, /nepoznám/);
+
+  captureErrors(t);
+  for (const connector of [tool({ place: { Shed: ["bouda"] } }), tool({ other: named.place }), tool(named, null), tool({}),
+    tool({ place: { ...named.place, Cave: ["jeskyně"] } }), tool({ place: { ...named.place, Attic: ["*"] } }), tool({ place: { ...named.place, Attic: [] } })]) {
+    assert.equal((await writeFixture(t, { connector })).gateway, null);
+  }
+});
+
 test("the answer about an action comes from its receipt, never from the model", async t => {
   const { writer } = await writeFixture(t);
   // The provider uses the gateway created at first use, with the configuration of this test.
