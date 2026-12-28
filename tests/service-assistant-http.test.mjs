@@ -298,6 +298,34 @@ test("service route offers the gateway's read tools for the owner and returns pl
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");
     const stored=await(await request({message:"Zapamatuj si, že ráno piju čaj"},NEXT_DIRECT)).json();
+    // The memory never meets tools or what a connector returned: it is asked about separately, only without them.
+    const remembered=async(message,...answers)=>{
+      const sent=[],errors=console.error;console.error=()=>{};
+      globalThis.fetch=async(target,init)=>{
+        if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+        sent.push(JSON.parse(init.body));const content=answers.shift();
+        if(content===undefined)return new Response(null,{status:500});
+        return Response.json({choices:[content===null
+          ?{finish_reason:"tool_calls",message:{role:"assistant",content,tool_calls:[{id:"m1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}
+          :{finish_reason:"stop",message:{role:"assistant",content}}]});
+      };
+      try{return [(await (await request({message,conversation:"m9"},NEXT_DIRECT)).json()).message,sent.map(body=>/MEMORY/.test(JSON.stringify(body)))
+        ,sent.map(body=>Boolean(body.tools))];}
+      finally{console.error=errors;}
+    };
+    race=()=>{};
+    assert.deepEqual(await remembered("Kolik bylo měsíc zpět?",null,"Mýdlo."),["Mýdlo.",[false,false],[true,true]]);
+    assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    assert.deepEqual((await remembered("Děkuji ti.","Není zač."))[0],"Není zač.","a failed second answer keeps the first");
+    assert.deepEqual(await remembered("Co ráno piju?","Nevím.","Čaj."),["Čaj.",[false,true],[false,false]]);
+    assert.deepEqual((await remembered("Co mám koupit?","Nevím.","Čaj za 90 Kč."))[0],"Nevím.","an amount needs a source");
+    globalThis.fetch=async(target,init)=>{
+      if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+      if(JSON.parse(init.body).messages.at(-1).role==="tool"){
+        race();return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Drogerie"}}]});}
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
+        tool_calls:[{id:"w1",type:"function",function:{name:"act__write_item",arguments:"{}"}}]}}]});
+    };
     race=()=>assert.ok(forgetStatement(Number(/\((\d+)\)/.exec(stored.message)[1])));
     calls.length=0;
     const kept=await request({message:"Zapiš to."},NEXT_DIRECT);

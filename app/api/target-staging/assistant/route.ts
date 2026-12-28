@@ -224,14 +224,17 @@ export async function POST(request:Request):Promise<Response>{
     const withTools=process.env.AI_EXECUTIVE_TOOL_GATEWAY==="1"&&live.actorUserId===ownerUserId;
     // Only the validated final user question resolves dates, never context data or replayed history.
     const system:LocalAIMessage={role:"system",
-      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)+(withMemory?MEMORY_RULE:"")};
+      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)};
     if(request.signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
-    const prompt=addMemory<LocalAIMessage>([system,...messages],withMemory?listMemory():[]);
+    const known=withMemory?listMemory():[];
+    // The same question without tools, and with the owner's memory while it is on.
+    const plainMessages=():LocalAIMessage[]=>addMemory<LocalAIMessage>([{role:"system",
+      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,false)+(withMemory?MEMORY_RULE:"")},...messages],known);
     const result=withTools
-      ?await completeLocalOnlyWithTools(prompt,request)
-      :await completeLocalOnly(prompt,request.signal);
+      ?await completeLocalOnlyWithTools([system,...messages],request,known.length?plainMessages():undefined)
+      :await completeLocalOnly(plainMessages(),request.signal);
     // A question answered from a connector is not something the owner says about themselves.
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
       await findStatement(messages[messages.length-1].content,request.signal):null;

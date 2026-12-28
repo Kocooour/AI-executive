@@ -395,13 +395,23 @@ export async function completeServerAIWithTools(
   };
 }
 
-/** completeLocalOnly for the target chat with the tools of an enabled gateway. No proposals. */
+/** completeLocalOnly for the target chat with the tools of an enabled gateway. No proposals.
+ * `personal` is the same question with the owner's memory. It is asked without tools, and only when the first answer
+ * used none and no connector covers the topic. So the memory never meets what a connector returned: on the real model
+ * it replaced values from tools, and foreign text next to it could ask for it. */
 export async function completeLocalOnlyWithTools(
-  messages: readonly LocalToolMessage[], request: Request,
+  messages: readonly LocalToolMessage[], request: Request, personal?: readonly LocalAIMessage[],
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request);
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
+  if (personal && result.general && !request.signal.aborted) {
+    const second = await completeLocalOnly(personal, request.signal);
+    const sources = [...personal.filter(({ role }) => role === "system"), ...personal.slice(-1)];
+    // Any failure keeps the first answer. An amount must be in the memory, the data or the question.
+    if (second.ok && !inventsAmount(second.message, sources)) return second;
+    if (request.signal.aborted) return {ok: false, code: "model_unavailable"};
+  }
   return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted};
 }
 
@@ -423,7 +433,7 @@ async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; general?: boolean } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -529,7 +539,9 @@ async function runLocalToolLoop(
         if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
           return { message: [NOTHING_DONE, ...rest].join(" "), proposals, toolCalls };
         }
-        return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
+        const unverified = invented || announced || unreachable;
+        return { message: unverified ? UNVERIFIED : message, proposals, toolCalls,
+          general: !unverified && !toolCalls.length && !gateway?.topic };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {
