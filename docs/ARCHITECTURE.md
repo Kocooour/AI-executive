@@ -1087,7 +1087,17 @@ Se zapnutou [bránou nástrojů](decisions/2026-12-21-tool-gateway.md#krok-1-lum
 
 Browser akceptace #549 používá `bash e2e/run-target-personal-assistant.sh local test-results/assistant /tmp/lumi-assistant.log` (analogicky `nonlocal`). Každá šířka/téma má vlastní Playwright invocation, syntetickou identitu, SQLite a server; globální teardown ve `finally` a vnější EXIT trap odstraňují celé dočasné úložiště i při selhání. Identitu ani Area nemažeme SQL cestou, protože by to porušilo monotónní epochy a tombstone guardy. Artefakty a exit status všech osmi variant zůstávají zachovány.
 
-## Chat pro důvěryhodnou lokální službu (read-only)
+## Paměť vlastníka (#582, část A)
+
+Default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED`. Platí pro chat vlastníka i pro lokální službu níže; ostatní členové paměť nečtou ani nemění.
+
+- **Zápis bez modelu:** `lib/owner-memory-commands.ts` pozná příkaz jen na začátku zprávy vlastníka („Zapamatuj si, že …“, „Zapomeň 12“, „Co si pamatuješ?“). Ukládá jeho doslovný text (nejvýš 300 znaků), odpověď sestaví server. Odkaz na jiný text („zapamatuj si to“), rozpoznatelné tajné údaje a slova pro blízké osoby odmítne. Jméno osoby spolehlivě nepozná.
+- **Úložiště:** `context_claims` s predikátem `memory.statement`, vždy `confidential`, bez zápisu do historie. Obecné příkazy Context Graph tyto záznamy odmítají. `isEligibleClaim` je proto nepustí k agentům, plánování ani integracím. Id `memory:<číslo>` se nepoužije znovu.
+- **Čtení:** všechny záznamy (celkem nejvýš 8 KiB) jako ohraničená data v systémové zprávě, výhradně pro ověřený lokální model.
+- **Výmaz:** odstraní záznam z tabulek i ze souboru živé databáze a zvýší epochu paměti. Tím skončí krátkodobé konverzace, přepisy v jiných oknech se přestanou přijímat a rozpracovaná odpověď se nevydá. Starší zálohy text obsahují, dokud nevyprší.
+- Audit `target.assistant.memory` nese jen kód výsledku.
+
+## Chat pro důvěryhodnou lokální službu
 
 `POST /api/service/assistant` dovoluje jedné důvěryhodné lokální službě (např. most pro zprávy na stejném stroji) položit otázku asistentovi #549 jménem **nakonfigurovaného vlastníka instance**. Je default-off: vyžaduje všechny příznaky #549, navíc `AI_EXECUTIVE_SERVICE_ASSISTANT_ENABLED=true` a nakonfigurovanou serverovou autentizaci (vývojový bypass nikdy). Služba se prokazuje hlavičkou `Authorization: Bearer <token>`; server zná jen `AI_EXECUTIVE_SERVICE_ASSISTANT_TOKEN_SHA256` (malými písmeny hex) a porovnává v konstantním čase. Požadavek s cookie, `Origin`, `Referer`, `Sec-Fetch-*`, `Forwarded`, `X-Real-IP` nebo jakoukoli hlavičkou `Tailscale-*` se odmítne (403). `X-Forwarded-For/Host/Proto` doplňuje sám Next.js ze socketu, proto jsou povolené jen jako přímé loopback spojení přes HTTP (jediná adresa 127.0.0.0/8 nebo ::1, `proto=http`, host shodný s `Host`); reverzní proxy (Tailscale Serve přepisuje `X-Forwarded-For` na adresu v tailnetu) tak route nepoužije. Rozhoduje se podle hlaviček, ne podle socketu: záruka platí jen pro povinnou topologii (listener jen na 127.0.0.1, jediný vstup je proxy, která `X-Forwarded-For` přepisuje), kterou DEPLOY.md ověřuje integračně požadavkem s platným tokenem přes skutečný vstup (musí vrátit 403). Owner cookie token nenahrazuje. Odhlášení všude ani rotace session tajemství servisní token neruší. Odpověď je text modelu; obsah úkolů i výsledky nástrojů můžou ovlivnit jeho znění (bez zápisů), volající ho proto přeposílá jen vlastníkovi.
 
