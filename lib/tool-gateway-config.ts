@@ -199,8 +199,9 @@ export function loadConnectorConfig(file: string): Connector[] {
     ids.add(id);
     endpoints.add(url.href);
     const writes = connector.tools.some(tool => tool.permission === "write");
-    // Writes need a token of their own and words that name the topic. Mixing them with reads is refused.
-    if (writes && (!connector.offerWhen || connector.tools.some(tool => tool.permission !== "write"))) invalidConfiguration();
+    // Writes need a token of their own, words that name the topic and exactly the declared arguments.
+    if (writes && (!connector.offerWhen || connector.tools.some(tool =>
+      tool.permission !== "write" || tool.argumentsSchema.additionalProperties !== false))) invalidConfiguration();
     const tools = connector.tools.map(tool => {
       if (!tool.name.startsWith(id + ".") || tool.name.endsWith(".propose")) invalidConfiguration();
       const registered = registerTool(tool.name, tool.argumentsSchema);

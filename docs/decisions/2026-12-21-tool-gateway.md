@@ -86,8 +86,10 @@ provozovatel, se nevyžaduje potvrzení každého povelu. Meze akce, limity
 a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
 
 - Nástroj má `permission` s hodnotou `write`. Konektor s ním nesmí mít žádný
-  čtecí nástroj, má tedy vlastní token, a musí mít `offerWhen`. Jinak je
-  konfigurace neplatná.
+  čtecí nástroj, má tedy vlastní token, a musí mít `offerWhen`. Schéma argumentů
+  musí mít `additionalProperties: false`. Jinak je konfigurace neplatná.
+- Slova v `offerWhen` mají být rozkazy a infinitivy akce. Na otázku, která jim
+  odpovídá, a přitom o akci nežádá, Lumi odpoví jen tím, že nic nezměnila.
 - Druhý vypínač `AI_EXECUTIVE_TOOL_WRITES=1`. Bez něj se takový konektor
   přeskočí, i když je v konfiguraci povolený.
 - Nabídne se jen podle poslední otázky, nikdy podle předchozí.
@@ -96,7 +98,10 @@ a záznam vynucuje cílový systém za konektorem, ne Lumi ani model.
 - Stejný povel proběhne v jednom požadavku nejvýše jednou.
 - Co se stalo, říká jen konektor: jediný text do 500 znaků, který se uživateli
   zobrazí doslova. Tvrzení modelu se nepoužije. Bez provedeného povelu Lumi
-  řekne, že nic nezměnila. Když se výsledek ztratí, řekne, že ho nezná.
+  řekne, že nic nezměnila. Platí to i po čtení dat, na ta se uživatel zeptá
+  zvlášť. Když se výsledek ztratí, Lumi řekne, že ho nezná.
+- Výsledek povelu se vydá i tehdy, když se mezitím změnil kontext. Odpověď 409
+  by volajícího vedla k opakování, tedy k druhému provedení.
 
 Starší Lumi hodnotu `write` nezná a kvůli ní vypne celou bránu.
 

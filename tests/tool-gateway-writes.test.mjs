@@ -9,6 +9,7 @@ import {
 import { completeLocalOnlyWithTools } from "../lib/server-ai-provider.ts";
 
 const writeToken = "synthetic-write-canary-456";
+const SEPARATELY = "Na údaje se mě prosím zeptej zvlášť.";
 const NOTHING = "Nic jsem teď neprovedla ani nezměnila.";
 
 /** One read connector and one write connector, both offered for the same word. */
@@ -59,7 +60,8 @@ test("write tools need the second switch, their own connector and an explicit re
 
   captureErrors(t);
   const write = { ...readTool("act.switch"), permission: "write" };
-  for (const connector of [{ offerWhen: undefined }, { tools: [write, readTool("act.look")] }, { tools: [{ ...write, permission: "admin" }] }]) {
+  for (const connector of [{ offerWhen: undefined }, { tools: [write, readTool("act.look")] }, { tools: [{ ...write, permission: "admin" }] },
+    { tools: [{ ...write, argumentsSchema: { ...write.argumentsSchema, additionalProperties: true } }] }]) {
     assert.equal((await writeFixture(t, { connector })).gateway, null);
   }
 });
@@ -110,11 +112,12 @@ test("the answer about an action comes from its receipt, never from the model", 
     ["two actions", [use(1, 2), say("Hotovo.")], "Přepnuto: 1.\nPřepnuto: 2."],
     ["corrected arguments", [use(9), use(3), say("Hotovo.")], "Přepnuto: 3."],
     ["one of two refused", [use(1, 9), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl."],
-    ["action and data", [use(1), use(0), say("Jsou tam tři položky.")], "Přepnuto: 1.\nJsou tam tři položky."],
+    ["action and data", [use(1), use(0), say("Jsou tam tři položky.")], "Přepnuto: 1.\n" + SEPARATELY],
     ["model fails after the action", [use(1), () => new Response(null, { status: 500 })], "Přepnuto: 1."],
     ["claimed without a call", [say("Přepnula jsem to.")], NOTHING],
-    ["claimed after reading", [use(0), say("Jsou tam tři položky.")], NOTHING + " Jsou tam tři položky."],
+    ["claimed after reading", [use(0), say("Přepnula jsem to.")], NOTHING + " " + SEPARATELY],
     ["model fails before the action", [say("Přepnuto."), () => new Response(null, { status: 500 })], NOTHING],
+    ["refused and claimed", [say("Neumím to přepnout, ale už jsem to udělala.")], NOTHING],
     ["refused", [say("Neumím přepnout projekt.")], "Neumím přepnout projekt."],
   ];
   for (const [name, replies, expected] of cases) {

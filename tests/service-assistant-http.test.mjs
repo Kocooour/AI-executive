@@ -202,14 +202,18 @@ test("service route offers the gateway's read tools for the owner and returns pl
   await new Promise(resolve=>connector.listen(0,"127.0.0.1",resolve));
   const connectorUrl=`http://127.0.0.1:${connector.address().port}/mcp`;
   const tokenFile=path.join(root,"connector-token"),configFile=path.join(root,"connectors.json");
-  writeFileSync(tokenFile,"synthetic-connector-token");
+  const writeTokenFile=path.join(root,"write-token");
+  writeFileSync(tokenFile,"synthetic-connector-token");writeFileSync(writeTokenFile,"synthetic-write-token");
   writeFileSync(configFile,JSON.stringify({connectors:[{id:"demo",url:connectorUrl,tokenFile,enabled:true,dailyLimit:9,
     offerWhen:["mesic"],tools:[{name:"demo.read_items",permission:"read",maxResultBytes:512,
-      argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
+      argumentsSchema:{type:"object",additionalProperties:false}}]},
+    {id:"act",url:connectorUrl+"/act",tokenFile:writeTokenFile,enabled:true,dailyLimit:9,offerWhen:["zapis"],
+      tools:[{name:"act.write_item",permission:"write",maxResultBytes:512,argumentsSchema:{type:"object",additionalProperties:false}}]}]}));
+  process.env.AI_EXECUTIVE_TOOL_WRITES="1";
   process.env.AI_EXECUTIVE_CONNECTORS_FILE=configFile;process.env.AI_EXECUTIVE_TOOL_GATEWAY="1";
   let bodies=[],race=()=>{};
   globalThis.fetch=async(target,init)=>{
-    if(String(target)===connectorUrl)return originalFetch(target,init);
+    if(String(target).startsWith(connectorUrl))return originalFetch(target,init);
     assert.match(String(target),/^http:\/\/127\.0\.0\.1:8765\/v1\/chat\/completions$/);
     bodies.push(JSON.parse(init.body));
     if(bodies.length===1)return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
@@ -247,7 +251,7 @@ test("service route offers the gateway's read tools for the owner and returns pl
     const ask=async(message,...answers)=>{
       let sent=0;const errors=console.error;console.error=()=>{};
       globalThis.fetch=async(target,init)=>{
-        if(String(target)===connectorUrl)return passthrough(target,init);
+        if(String(target).startsWith(connectorUrl))return passthrough(target,init);
         const content=answers[sent++];
         if(content===undefined)return new Response(null,{status:500});
         return Response.json({choices:[content===null
@@ -277,8 +281,21 @@ test("service route offers the gateway's read tools for the owner and returns pl
     race=()=>f.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
     const raced=await request();
     assert.equal(raced.status,409);assert.doesNotMatch(await raced.text(),/Drogerie/);
+    // After a finished action a 409 would make the caller repeat it. Only the receipt is released.
+    globalThis.fetch=async(target,init)=>{
+      if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+      if(JSON.parse(init.body).messages.at(-1).role==="tool"){
+        race();return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Drogerie"}}]});}
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
+        tool_calls:[{id:"w1",type:"function",function:{name:"act__write_item",arguments:"{}"}}]}}]});
+    };
+    calls.length=0;
+    const acted=await request({message:"Zapiš to."},NEXT_DIRECT);
+    assert.equal(acted.status,200);
+    assert.deepEqual(await acted.json(),{message:"CONNECTOR-DATA-CANARY"});
+    assert.deepEqual(calls,["write_item"]);
   }finally{
-    globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;
+    globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;delete process.env.AI_EXECUTIVE_TOOL_WRITES;
     connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));
   }
 });

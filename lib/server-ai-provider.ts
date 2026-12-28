@@ -163,7 +163,8 @@ function localFailureCode(error: unknown): string {
 }
 
 export type LocalOnlyResult =
-  | {ok: true; message: string; toolCalls?: readonly ToolUse[]}
+  /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context. */
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -400,8 +401,8 @@ export async function completeLocalOnlyWithTools(
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request);
-  if (!result || request.signal.aborted) return {ok: false, code: "model_unavailable"};
-  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls};
+  if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
+  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted};
 }
 
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
@@ -413,6 +414,7 @@ const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nemám)\s+(?:\p{L}{1,30}\s+){0
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
 /** Shown instead of, or before, an answer to a request for an action when no action ran. The model may claim one. */
 const NOTHING_DONE = "Nic jsem teď neprovedla ani nezměnila.";
+const ASK_SEPARATELY = "Na údaje se mě prosím zeptej zvlášť.";
 const WRITE_ALLOWED = "Výjimka ze zákazu změn: když poslední dotaz přímo žádá o akci, kterou umí nabídnutý nástroj, " +
   "rovnou ho zavolej, pro každou žádanou akci jednou. Jiné změny neumíš.";
 
@@ -421,7 +423,7 @@ async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[] } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -519,10 +521,13 @@ async function runLocalToolLoop(
           round--;
           continue;
         }
-        // Only the receipts say what was done. The model's own words are kept just for data it read.
-        if (receipts.length) return { message: [...done(), ...(reads ? [message] : [])].join("\n"), proposals, toolCalls };
-        if (writeTopic && !REFUSAL.test(message)) {
-          return { message: reads ? `${NOTHING_DONE} ${message}` : NOTHING_DONE, proposals, toolCalls };
+        // Only the receipts say what was done. The model's own words are dropped even when it read some data:
+        // it adds actions that never happened, and those cannot be told from the data.
+        const rest = reads ? [ASK_SEPARATELY] : [];
+        if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
+        // "Neumím to, ale už jsem …" is not just a refusal.
+        if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
+          return { message: [NOTHING_DONE, ...rest].join(" "), proposals, toolCalls };
         }
         return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
       }
@@ -552,7 +557,7 @@ async function runLocalToolLoop(
     }
   } catch {
     console.error("Local AI tool request failed", expired() ? "timeout" : diagnostic);
-    if (receipts.length) return { message: done().join("\n"), proposals: [], toolCalls };
+    if (receipts.length) return { message: done().join("\n"), proposals: [], toolCalls, acted: true };
     return firstAnswer !== null && local() && !expired() ? { message: firstAnswer, proposals: [], toolCalls: [] } : null;
   } finally {
     await gateway?.close();

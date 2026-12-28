@@ -213,7 +213,8 @@ export async function POST(request:Request):Promise<Response>{
       ?await completeLocalOnlyWithTools([system,...messages],request)
       :await completeLocalOnly([system,...messages],request.signal);
     const after=release();
-    if(after){audit("rejected","context_stale");return after;}
+    // The receipt of a finished action is never withheld: a 409 would make the caller ask, and so act, again.
+    if(after&&!(result.ok&&result.acted)){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     audit("allowed","completed");
     return Response.json({message:result.message},{headers:{...headers,[contextHeader]:witness}});
