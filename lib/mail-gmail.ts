@@ -235,10 +235,19 @@ export async function finishGmailAuthorization(state: string, code: string, sess
 }
 
 export type MailAccount = { id: string; provider: "gmail"; workspaceId: string; email: string; updatedAt: number };
+function publicAccount(r: Record<string, unknown>): MailAccount {
+  return { id: String(r.id), provider: "gmail", workspaceId: String(r.workspace_id), email: String(r.email), updatedAt: Number(r.updated_at) };
+}
 export function listMailAccounts(workspaceId: string): MailAccount[] {
   requireMailWorkspace(workspaceId);
   return (getDatabase().prepare("SELECT id, provider, workspace_id, email, updated_at FROM mail_accounts WHERE workspace_id=? ORDER BY email").all(workspaceId) as Array<Record<string, unknown>>)
-    .map((r) => ({ id: String(r.id), provider: "gmail", workspaceId: String(r.workspace_id), email: String(r.email), updatedAt: Number(r.updated_at) }));
+    .map(publicAccount);
+}
+/** Every connected account of the instance owner (#574), the newest connection of an address first.
+ * An account whose workspace is gone is left out: no mailbox action would accept it. */
+export function listConnectedMailAccounts(): MailAccount[] {
+  return (getDatabase().prepare("SELECT id, provider, workspace_id, email, updated_at FROM mail_accounts WHERE provider='gmail' ORDER BY email, updated_at DESC, id").all() as Array<Record<string, unknown>>)
+    .map(publicAccount).filter((account) => workspaceExists(account.workspaceId));
 }
 export function disconnectMailAccount(workspaceId: string, accountId: string) {
   requireMailWorkspace(workspaceId);
@@ -569,6 +578,13 @@ function trimMailIndex(accountId: string, retentionDays: number, now: number) {
 
 export function listMailSyncStates(workspaceId: string): MailSyncState[] {
   requireMailWorkspace(workspaceId);
+  return readMailSyncStates(workspaceId);
+}
+/** Sync states of the accounts listConnectedMailAccounts returns. */
+export function listConnectedMailSyncStates(): MailSyncState[] {
+  return readMailSyncStates(null).filter((state) => workspaceExists(state.workspaceId));
+}
+function readMailSyncStates(workspaceId: string | null): MailSyncState[] {
   const db = getDatabase();
   // Read-only status: retention is enforced by the independent 15-minute
   // scheduler, at startup (best effort), and on writes. A status read must not
@@ -579,7 +595,7 @@ export function listMailSyncStates(workspaceId: string): MailSyncState[] {
       (SELECT COUNT(*) FROM mail_sync_messages m WHERE m.account_id=a.id) AS indexed_count,
       (SELECT COUNT(*) FROM mail_sync_messages m WHERE m.account_id=a.id AND m.needs_reconcile=1) AS reconciliation_pending
     FROM mail_accounts a JOIN mail_sync_accounts s ON s.account_id=a.id AND s.workspace_id=a.workspace_id
-    WHERE a.provider='gmail' AND a.workspace_id=? ORDER BY a.email`).all(workspaceId) as Array<{
+    WHERE a.provider='gmail' AND (? IS NULL OR a.workspace_id=?) ORDER BY a.email, a.id`).all(workspaceId, workspaceId) as Array<{
       account_id: string; workspace_id: string; retention_days: number;
       last_synced_at: number | null; indexed_count: number; reconciliation_pending: number;
       pending_event_id: string | null; history_backlog_pending: number;

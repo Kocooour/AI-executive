@@ -297,9 +297,20 @@ for (const width of [390, 1280]) {
         });
       };
       const switcher = page.getByTestId("target-scope-switcher");
+      // The day count above the switcher comes with the next authorized read, and an empty scope drops that
+      // line, which moves the switcher. The pixel layers of one contour must all be taken after that.
+      const afterPlanRead = async (change: () => Promise<void>) => {
+        const read = page.waitForResponse((response) =>
+          new URL(response.url()).pathname === "/api/target-staging/my-plan/slice" && response.ok(), {timeout: 30_000});
+        await change();
+        // The plan is hidden from the start of a read until its rows are rendered.
+        await read;
+        await expect(today).toBeVisible();
+        await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+      };
       for (const scope of ["all", "shared", "personal"] as const) {
         const radio = switcher.locator('[data-scope-option="' + scope + '"]');
-        await radio.click();
+        await afterPlanRead(() => radio.click());
         await expect(radio).toHaveAttribute("aria-checked", "true");
         await measure("selected scope "+scope,radio,3,"border");
         await expect(page.locator('.v2ReadScope[data-read-scope="' + scope + '"]')).toHaveCount(1);
@@ -367,11 +378,10 @@ for (const width of [390, 1280]) {
       await measure("topbar search contour",page.locator(".topbar .searchField:visible"),3,"border");
       await measure("topbar search shortcut",page.locator(".topbar .searchField kbd:visible"),4.5,"text",false);
       await measure("topbar assistant label",page.locator(".topbar .aiButtonLabel:visible"),4.5,"text",false);
-      await measure("mobile workspace label",page.locator(".topbar .mobileWorkspaceName:visible"),4.5,"text",false);
       const selectedScope = switcher.locator('[aria-checked="true"]');
       await selectedScope.focus();
       // Keyboard navigation exercises the actual focus-visible style.
-      await selectedScope.press("ArrowRight");
+      await afterPlanRead(() => selectedScope.press("ArrowRight"));
       await expect(switcher.locator('[aria-checked="true"]')).toBeFocused();
       if (theme === "night") await expect(switcher.locator('[aria-checked="true"]')).toHaveCSS("outline-color", "rgb(155, 231, 255)");
       await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
@@ -413,7 +423,6 @@ for (const width of [390, 1280]) {
         await expect(sidebar).toBeVisible();
         await measure("sidebar brand text",sidebar.locator(".appIdentity strong:visible"),4.5);
         await measure("sidebar tagline",sidebar.locator(".appIdentity small:visible"),4.5);
-        await measure("sidebar workspace label",sidebar.locator(".workspaceButton b:visible"),4.5,"text",false);
         await measure("sidebar current navigation label",sidebar.locator('nav button[aria-current="page"] .navLabel'),4.5);
         await measure("sidebar other navigation labels",sidebar.locator('nav button:not([aria-current="page"]) .navLabel'),4.5);
         await navIcons("sidebar active navigation icon",sidebar.locator("nav button.active .navLabel > span"),true);

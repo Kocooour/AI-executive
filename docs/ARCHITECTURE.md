@@ -676,6 +676,16 @@ collection address. Events are fetched with one calendar-query REPORT per calend
 component and occurrence limits over the whole calendar) and cached in `calendar_events` in the same shape, so planning and
 freshness work exactly as for ICS.
 
+**All connected calendars (#574).** `personal-v1` has no workspace menu, so its calendar surfaces read `GET /api/calendar?scope=connected`:
+every connected source and its events, whatever legacy workspace the source is stored under. The mode is explicit; a missing
+`workspaceId` still means `personal`, and an unknown scope or a scope combined with a workspace is refused with 400. The range (120
+days) and event-count limits apply to the whole answer. An event present in several calendars (same UID, time and title)
+is returned once and a copy that occupies time wins. The busy copy is chosen before the
+event limit, which counts distinct events; when some are left out the answer says `truncated` and free time is not shown as
+verified. `listAllCalendarEvents` in `lib/calendar.ts` is the shared server read, without the merging. New calendars are stored under `personal`; the iCloud selection keeps the workspace a calendar
+already has. The older workspace chosen in Settings now applies only to Agents, Context and the legacy day plan. Calendar sources
+have no user ID yet: before a second identity can sign in, this read must be limited to that person's own calendars.
+
 ### Owner decisions about calendar events
 
 The calendar stays read-only. What the owner decides about an event is stored on the workspace entity (`type: "workspace"`, the

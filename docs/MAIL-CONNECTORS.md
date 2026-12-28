@@ -13,11 +13,17 @@ archive, deletion, labeling, AI ingestion, automatic task creation, background s
 2. Set `AI_EXECUTIVE_GMAIL_CLIENT_ID`, `AI_EXECUTIVE_GMAIL_CLIENT_SECRET`,
    `AI_EXECUTIVE_GMAIL_REDIRECT_URI` and a **stable random 32+ character** `AI_EXECUTIVE_MAIL_SECRET`
    in server-only environment settings. Never commit these credentials. Restart after config.
-3. In Lumi → Settings → Mail, choose a workspace and connect your Gmail. Review the Google consent screen.
+3. In Lumi → Settings → Mail, connect your Gmail (outside `personal-v1`, choose a workspace first). Review the Google consent screen.
 4. Disconnect from Lumi to delete the locally stored token; separately revoke access in Google Account settings if desired.
 
 ## Security and lifecycle
 Accounts are bound to a concrete existing workspace. `All my work` cannot read/connect/disconnect a mailbox.
+In `personal-v1` there is no workspace choice for mail (#574): the account list and the sync status are read with the explicit
+`scope=connected` mode (every account whose workspace still exists; a missing or unknown scope never widens a read), new accounts
+are stored under the internal `personal` workspace, and every mailbox action still sends the account's own `workspaceId`, which the
+server verifies together with the account ID. An address connected under two older workspaces appears once in the reader (the newest
+connection) and twice in Settings, so either connection can be removed. Accounts have no user ID yet: before a second identity can
+sign in, this mode must be limited to that person's own accounts.
 The OAuth callback completes through a first-party same-origin POST because Lumi's SameSite=Strict owner session is deliberately never sent on Google's cross-site GET redirect. It requires the same signed owner session as the start request, a consumed one-time state, a matching
 restore generation and a server-registered redirect URI. Only Google endpoints are contacted; redirects from those
 endpoints are refused, responses are bounded, and secrets are never returned to the browser or security event logs.

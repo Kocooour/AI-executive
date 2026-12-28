@@ -238,7 +238,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
   const homeAppearance = archiveReadView(view) === "Home";
   return (
     <LegacyWritesContext.Provider value={{ disabled: app.legacyWritesDisabled, hint: app.legacyReadOnlyHint }}>
-    <main className={`appShell view-${view.toLowerCase()}${legacyInspector || detailPanel ? " inspectorOpen" : ""}${view === "Projects" && app.openProject ? " projectPageOpen" : ""}`} data-design-system={mobileDesignV1Preview ? "lumi-v1" : undefined} data-workspace-tone={app.activeWorkspaceTone}
+    <main className={`appShell view-${view.toLowerCase()}${legacyInspector || detailPanel ? " inspectorOpen" : ""}${view === "Projects" && app.openProject ? " projectPageOpen" : ""}`} data-design-system={mobileDesignV1Preview ? "lumi-v1" : undefined} data-workspace-tone={shellNavigation.personalV1 ? undefined : app.activeWorkspaceTone} data-nav-tint={shellNavigation.personalV1 ? "scope" : undefined}
       data-my-plan-preview={mobileDesignV1Preview && app.mobilePlanPreviewActive && view === "Today" ? "true" : undefined}>
       {scopesOn && <TargetScopeBand />}
       <TargetSidebarContext.Provider value={scopesOn && targetScopes?.projects ? { projects: true, openable: detailsOn && detailGates.project } : undefined}>
@@ -258,7 +258,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             <button type="button" onClick={app.dismissRestoredNotice}>{tr("restoredNoticeOk")}</button>
           </div>
         )}
-        <Topbar app={app} targetSearch={targetSearch} targetPlan={targetPlan || planActive} />
+        <Topbar app={app} targetSearch={targetSearch} targetPlan={targetPlan || planActive} workspaceMenu={!shellNavigation.personalV1} />
         {mobileDesignV1Preview && app.projectSyncNotices.map((notice) => (
           <div key={notice.projectId} className="navigationUnavailableNotice" role="alert"
             data-testid="project-sync-warning">
@@ -318,7 +318,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             </div>
           )}
           <div className="pageIntro">
-            {!homeAppearance && !targetOverview && (
+            {!shellNavigation.personalV1 && !homeAppearance && !targetOverview && (
               <p className="eyebrow">
                 {workspaceName.toUpperCase()} · {activeWorkspaceId === "all" ? "AGGREGATE" : String(activeWorkspace?.properties.kind || "PERSONAL").toUpperCase()}
               </p>
@@ -360,7 +360,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
               ))}
             </div>
             {app.inboxTab==="mail"
-              ? <GmailReader key={`${activeWorkspaceId}:${app.offlineView}:${authState}:Inbox`}
+              ? <GmailReader key={`${app.calendarScope}:${app.offlineView}:${authState}:Inbox`}
                   app={app} readOnly />
               : <TargetInbox language={language} taskDetail={detailGates.task}
                   suggestionsEnabled={targetInboxC3b} />}

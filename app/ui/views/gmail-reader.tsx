@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { LumiApp } from "../use-lumi-app";
+import { CONNECTED_SCOPE, connectedScopeQuery } from "../../../lib/connected-scope";
 import { gmailJson, type Account, type Detail, type Folder, type Message, type Thread } from "./gmail-shared";
 
 // Inbox -> From mail: previews of the connected Gmail accounts, one message or conversation on request
 // and an explicit "create task" from a message. Nothing is stored except the task the user confirms.
 export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?: boolean }) {
   const { language, tr } = app;
-  const workspaceId = app.activeWorkspaceId === "all" ? "" : app.activeWorkspaceId;
+  // Which accounts are listed: every connected one in personal-v1, otherwise the open workspace ("" for the aggregate).
+  // Requests about a mailbox always carry the workspace of that account.
+  const scope = app.connectedScope ? CONNECTED_SCOPE : app.activeWorkspaceId === "all" ? "" : app.activeWorkspaceId;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [selected, setSelected] = useState("");
   const [folder, setFolder] = useState<Folder>("inbox");
@@ -47,25 +50,25 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     invalidateLookups();
     setBusy(false); // In-flight actions from the previous workspace no longer own this panel.
     setAccounts([]); setSelected(""); setMessages([]); setDetail(null); setThread(null); setThreadBusy(false); setError(""); setLoaded(false); setLoadFailed(false);
-    if (!workspaceId || app.offlineView || app.authState !== "ready") return;
+    if (!scope || app.offlineView || app.authState !== "ready") return;
     let live = true;
-    void json("/api/mail/gmail?workspaceId=" + encodeURIComponent(workspaceId))
+    void json("/api/mail/gmail?" + connectedScopeQuery(scope))
       .then((data) => { if (live) { setAccounts(data.accounts as Account[]); setLoaded(true); } })
       .catch(() => { if (live) { setError(tr("mailLoadFailed")); setLoadFailed(true); setLoaded(true); } });
     return () => { live = false; };
-    // app object changes every render; the workspace is the only API scoping dependency.
+    // app object changes every render; the scope is the only API scoping dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, app.offlineView, app.authState]);
+  }, [scope, app.offlineView, app.authState]);
 
   async function openFolder(account: Account, nextFolder: Folder) {
-    if (busy || taskCreateInFlight.current || !workspaceId) return;
+    if (busy || taskCreateInFlight.current || !scope) return;
     const version=++folderVersion.current;
     invalidateLookups();
     setBusy(true); setError(""); setMessages([]); setDetail(null); setThread(null); setThreadBusy(false); setCreatedTaskId("");
     setSelected(account.id); setFolder(nextFolder);
     try {
       const data = await json("/api/mail/gmail/messages", {
-        workspaceId, accountId: account.id, folder: nextFolder, q: query.trim(),
+        workspaceId: account.workspaceId, accountId: account.id, folder: nextFolder, q: query.trim(),
       });
       if (folderVersion.current === version) setMessages(data.messages as Message[]);
     } catch { if (folderVersion.current === version) setError(tr("mailReadFailed")); }
@@ -79,7 +82,7 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     setDetail(null); if (!preserveThread) setThread(null);
     setCreatedTaskId(""); setTaskTitle(""); setDetailBusy(true); setError("");
     try {
-      const data = await json("/api/mail/gmail/message", { workspaceId, accountId: account.id, messageId });
+      const data = await json("/api/mail/gmail/message", { workspaceId: account.workspaceId, accountId: account.id, messageId });
       if (detailVersion.current !== version) return;
       const message = data.message as Detail;
       setDetail(message);
@@ -103,7 +106,7 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     const version = detailVersion.current;
     setThreadBusy(true); setThread(null); setError("");
     try {
-      const data = await json("/api/mail/gmail/thread", { workspaceId, accountId: account.id, threadId });
+      const data = await json("/api/mail/gmail/thread", { workspaceId: account.workspaceId, accountId: account.id, threadId });
       if (detailVersion.current === version) setThread(data.thread as Thread);
     } catch {
       if (detailVersion.current === version)
@@ -118,7 +121,7 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     if (!source) return;
     // A message that cannot be applied here (another workspace, the aggregate, offline) is dropped,
     // so it can never open later without a new click.
-    if (!workspaceId || app.offlineView || source.workspaceId !== workspaceId) { app.setMailSourceToOpen(null); return; }
+    if (!scope || app.offlineView || (!app.connectedScope && source.workspaceId !== scope)) { app.setMailSourceToOpen(null); return; }
     if (!loaded) return;
     // Consume before requesting the detail to prevent duplicate fetches on
     // unrelated React renders. Nothing is written to device storage or the URL.
@@ -135,11 +138,11 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     void openDetail(account, source.messageId);
     // app and the helper are recreated each render; these primitives capture the intent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [app.mailSourceToOpen, accounts, loaded, loadFailed, workspaceId]);
+  }, [app.mailSourceToOpen, accounts, loaded, loadFailed, scope]);
 
   async function createMailTask() {
     if (readOnly || app.legacyWritesDisabled) return;
-    if (!detail || !taskTitle.trim() || !selected || !workspaceId || taskCreateInFlight.current || createdTaskId) return;
+    if (!detail || !taskTitle.trim() || !selected || !scope || taskCreateInFlight.current || createdTaskId) return;
     const account = accounts.find((item) => item.id === selected);
     if (!account) return;
     taskCreateInFlight.current = true;
@@ -150,7 +153,7 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
       const id = await app.create("task", taskTitle.trim(), {
         // This is a literal, user-approved email-derived title; never reinterpret
         // words or date/priority markers as Quick Capture commands.
-        workspaceId, inbox: true, today: false, literalTaskTitle: true,
+        workspaceId: account.workspaceId, inbox: true, today: false, literalTaskTitle: true,
         originalCaptureText: taskTitle.trim().slice(0, 1000),
         mailSource: { provider: "gmail", accountId: account.id, messageId: detail.id, threadId: detail.threadId },
       });
@@ -160,7 +163,9 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
     } finally { taskCreateInFlight.current = false; setTaskBusy(false); }
   }
 
-  if (!workspaceId) return <section className="mailReader" aria-label={tr("inboxTabMail")}><p role="status">{tr("mailTabAggregate")}</p></section>;
+  // One address connected under two older workspaces is one mailbox: the newest connection is offered.
+  const shownAccounts = accounts.filter((account, index) => accounts.findIndex((row) => row.email === account.email) === index);
+  if (!scope) return <section className="mailReader" aria-label={tr("inboxTabMail")}><p role="status">{tr("mailTabAggregate")}</p></section>;
   if (app.offlineView) return <section className="mailReader" aria-label={tr("inboxTabMail")}><p role="status">{tr("assistantOffline")}</p></section>;
   return (
     <section className="mailReader" aria-label={tr("inboxTabMail")}>
@@ -169,13 +174,13 @@ export function GmailReader({ app, readOnly = false }: { app: LumiApp; readOnly?
         "Connected email — read only. Messages are fetched live, not from an archived snapshot.")}</p>}
       {loaded && accounts.length === 0 && !error && (
         <div className="empty mailTabEmpty">
-          <p><strong>{tr("mailTabNoAccountTitle")}</strong></p>
-          <p>{tr("mailTabNoAccountBody")}</p>
+          <p><strong>{tr(app.connectedScope ? "mailNoAccounts" : "mailTabNoAccountTitle")}</strong></p>
+          <p>{tr(app.connectedScope ? "mailTabNoAccountBodyConnected" : "mailTabNoAccountBody")}</p>
           <button type="button" className="primaryAction" onClick={() => { app.setSettingsSection("mail"); app.setView("Settings"); app.closeDetail(); }}>{tr("mailTabOpenSettings")}</button>
         </div>
       )}
       <div className="calendarSources">
-        {accounts.map((account) => (
+        {shownAccounts.map((account) => (
           <div key={account.id}>
             <span><strong>{account.email}</strong><small>Gmail · {tr("readOnly")}</small></span>
             <div className="notificationActions">

@@ -35,6 +35,20 @@ on:
       - "app/ui/target-when-popover.css"
       - "e2e/target-personal-quick-actions-532.spec.ts"
       - "e2e/target-personal-lists-534.spec.ts"
+      - "e2e/target-personal-scope-menu-574.spec.ts"
+      - "e2e/gmail-mock.ts"
+      - "app/ui/views/topbar.tsx"
+      - "app/ui/views/calendar-view.tsx"
+      - "app/ui/views/gmail-reader.tsx"
+      - "app/ui/views/gmail-settings.tsx"
+      - "app/api/calendar/route.ts"
+      - "app/api/mail/gmail/**"
+      - "lib/connected-scope.ts"
+      - "lib/calendar.ts"
+      - "lib/mail-gmail.ts"
+      - "app/ui/use-lumi-app.tsx"
+      - "app/ui/views/icloud-calendar-settings.tsx"
+      - "app/lumi-navigation.css"
       - "e2e/target-personal-assistant.spec.ts"
       - "e2e/run-target-personal-assistant.sh"
       - "e2e/teardown.ts"
@@ -144,7 +158,7 @@ jobs:
         # Each filename is explicit: Playwright CLI filters even with testMatch.
         run: |
           set -o pipefail
-          pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
+          pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts e2e/target-personal-scope-menu-574.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: V2 Night shell and real My Plan (390/1280, isolated SQLite)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: |

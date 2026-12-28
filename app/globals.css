@@ -546,6 +546,7 @@ article small {
 .icloudAccountLine { display: grid; gap: 4px; margin: 12px 0 0; min-width: 0; overflow-wrap: anywhere; }
 .icloudProblem { color: var(--danger, #b42318); }
 .icloudChoices { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.icloudChoice.single { grid-template-columns: minmax(0, 1fr); }
 .icloudChoices legend { margin-bottom: 8px; padding: 0; color: var(--muted, #777); font-size: 0.8125rem; }
 .icloudChoice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 220px); align-items: center; gap: 8px 12px; min-width: 0; }
 .settingsPanel .icloudCheck { display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; color: var(--text, #20212a); font-size: 0.9375rem; cursor: pointer; }

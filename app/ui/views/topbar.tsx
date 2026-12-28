@@ -4,7 +4,11 @@ import type { LumiApp } from "../use-lumi-app";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
 
-export function Topbar({ app, targetSearch = false, targetPlan = false }: { app: LumiApp; targetSearch?: boolean; targetPlan?: boolean }) {
+export function Topbar({ app, targetSearch = false, targetPlan = false, workspaceMenu = true }: {
+  app: LumiApp; targetSearch?: boolean; targetPlan?: boolean;
+  /** #574: false in personal-v1, where Vše / Osobní / Sdílené under the page title is the only switcher. */
+  workspaceMenu?: boolean;
+}) {
   const {
     activeWorkspaceId,
     activeWorkspaceTone,
@@ -65,8 +69,8 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
   },[]);
   return (
     <>
-        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-scrolled={scrolled?"true":undefined}>
-          <button
+        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-workspace-menu={workspaceMenu ? undefined : "false"} data-scrolled={scrolled?"true":undefined}>
+          {workspaceMenu && <button
             className="mobileWorkspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
             aria-label={tr("switchWorkspace")}
@@ -74,8 +78,8 @@ export function Topbar({ app, targetSearch = false, targetPlan = false }: { app:
           >
             <WorkspaceTile tone={activeWorkspaceTone} label={workspaceName} />
             <b className="mobileWorkspaceName">{workspaceName}</b><span className="workspaceChevron" aria-hidden="true">⌄</span>
-          </button>
-          {workspaceMenuOpen && (
+          </button>}
+          {workspaceMenu && workspaceMenuOpen && (
             <div className="mobileWorkspaceMenu workspaceMenu">
               {workspaces.map((workspace) => (
                 <button

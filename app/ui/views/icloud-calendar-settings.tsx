@@ -20,7 +20,7 @@ interface AccountState {
 type Mode = "idle" | "choose" | "password" | "edit";
 
 export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
-  const { tr, language, workspaces, askConfirm, activeWorkspaceId, writeWorkspaceId, loadCalendar, loadDayPlan, calendarToday } = app;
+  const { tr, language, workspaces, askConfirm, activeWorkspaceId, writeWorkspaceId, connectedScope, loadCalendar, loadDayPlan, calendarToday } = app;
   const [account, setAccount] = useState<AccountState | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [mode, setMode] = useState<Mode>("idle");
@@ -81,7 +81,7 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
 
   // The Calendar, Today and the day plan read the event cache; they are reloaded after every change of the connection.
   async function reloadViews() {
-    await loadCalendar(viewWorkspace).catch(() => undefined);
+    await loadCalendar().catch(() => undefined);
     await loadDayPlan(viewWorkspace, calendarToday);
   }
 
@@ -161,12 +161,12 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
 
   const choiceList = (
     <fieldset className="icloudChoices" disabled={busy}>
-      <legend>{tr("icloudChoose")}</legend>
+      <legend>{tr(connectedScope ? "icloudChooseConnected" : "icloudChoose")}</legend>
       {choices.length === 0 && <p>{tr("icloudNoCalendars")}</p>}
       {choices.map((choice) => {
         const checked = choice.id in selection;
         return (
-          <div className="icloudChoice" key={choice.id}>
+          <div className={`icloudChoice ${connectedScope ? "single" : ""}`.trim()} key={choice.id}>
             <label className="icloudCheck">
               <input type="checkbox" checked={checked} onChange={(event) => setSelection((current) => {
                 const next = { ...current };
@@ -177,12 +177,13 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
               {choice.color && <span className="icloudColor" style={{ background: choice.color }} aria-hidden="true" />}
               <span>{choice.name}</span>
             </label>
-            <label className="icloudWorkspace">
+            {/* personal-v1 shows every connected calendar: a saved calendar keeps its workspace, a new one gets the default. */}
+            {!connectedScope && <label className="icloudWorkspace">
               <select aria-label={tr("icloudWorkspaceFor").replace("{name}", () => choice.name)} value={selection[choice.id] || choice.workspaceId || defaultWorkspace} disabled={!checked}
                 onChange={(event) => setSelection((current) => ({ ...current, [choice.id]: event.target.value }))}>
                 {workspaces.map((workspace) => <option key={workspace.workspaceId} value={workspace.workspaceId}>{workspace.title}</option>)}
               </select>
-            </label>
+            </label>}
           </div>
         );
       })}
@@ -241,7 +242,7 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
                 <span>
                   <strong>{calendar.label}</strong>
                   <small>
-                    {workspaceName(calendar.workspaceId)} · {calendar.status === "ready" ? pluralText(language, calendar.eventCount, tr("pluEvents")) : calendar.status === "error" ? tr("syncFailed") : tr("icloudPending")}
+                    {connectedScope ? "" : `${workspaceName(calendar.workspaceId)} · `}{calendar.status === "ready" ? pluralText(language, calendar.eventCount, tr("pluEvents")) : calendar.status === "error" ? tr("syncFailed") : tr("icloudPending")}
                   </small>
                   {calendar.lastError && account.status !== "auth_failed" && <small>{localizeServerError(calendar.lastError, tr)}</small>}
                 </span>

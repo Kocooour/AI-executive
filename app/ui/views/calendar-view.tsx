@@ -5,6 +5,7 @@ import { mobileCalendarDateParts, mobileCalendarReadWindow } from "../../../lib/
 import { calendarV1RefreshFailureVisible, calendarV1SurfaceState, type CalendarV1RefreshFailure } from "../../../lib/calendar-ui04d";
 import { MobileCalendarDateStrip } from "./mobile-calendar-date-strip";
 import { calendarEventDisplay } from "../../../lib/calendar-event-display";
+import { connectedScopeQuery } from "../../../lib/connected-scope";
 import { calendarSourceCapacity } from "../../../lib/calendar-source-capacity";
 import { zonedDateTimeToIso } from "../../../lib/local-dates";
 import type { CalendarEvent } from "../types";
@@ -16,8 +17,8 @@ const fill = (text: string, values: Record<string, string>) => text.replace(/\{(
 
 export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; eventsOnly?:boolean }) {
   const { calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
-    activeWorkspaceId, writeWorkspaceId, authState, calendarToday, calendarLoadSucceededVersion, getCalendarLoadGeneration,
-    calendarWorkspaceSelection, language, loadCalendar, setCalendarStatus, setSettingsSection, setView, tr, view } = app;
+    calendarScope, calendarScopeSelection, connectedScope, authState, calendarToday, calendarLoadSucceededVersion, getCalendarLoadGeneration,
+    language, loadCalendar, setCalendarStatus, setSettingsSection, setView, tr, view } = app;
   const [openEventId, setOpenEventId] = useState<string | null>(null);
   const [mobileViewport, setMobileViewport] = useState(false);
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<string | null>(null);
@@ -35,12 +36,11 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
   // No pinned day follows calendarToday across midnight and timezone changes.
   const shownDay = selectedCalendarDay ?? calendarToday;
   const [dayReload, setDayReload] = useState(0);
-  const workspaceId = activeWorkspaceId === "all" ? writeWorkspaceId : activeWorkspaceId;
   // C-1: source events determine capacity in the target-only Calendar. Archived
   // task conversions and hidden-event decisions must not make a busy slot free.
   // The legacy calendar keeps its existing calculation when eventsOnly is off.
   const sourceCapacity = eventsOnly ? calendarSourceCapacity(
-    calendarEvents.filter((event) => event.workspaceId === workspaceId),
+    calendarEvents.filter((event) => connectedScope || event.workspaceId === calendarScope),
     Date.parse(zonedDateTimeToIso(calendarToday, notificationState?.preferences.workdayStart || "08:00", calendarTimezone)),
     Date.parse(zonedDateTimeToIso(calendarToday, notificationState?.preferences.workdayEnd || "18:00", calendarTimezone)),
   ) : null;
@@ -51,9 +51,9 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
   useEffect(() => {
     refreshContextEpoch.current += 1;
     setPreviewRefreshFailure(null);
-  }, [workspaceId, view, authState]);
+  }, [calendarScope, view, authState]);
   const showPreviewRefreshFailure = calendarV1RefreshFailureVisible(previewRefreshFailure, {
-    workspaceId, requestVersion: getCalendarLoadGeneration(),
+    workspaceId: calendarScope, requestVersion: getCalendarLoadGeneration(),
     successVersion: calendarLoadSucceededVersion,
     contextEpoch: refreshContextEpoch.current,
     view, authenticated: authState === "ready",
@@ -66,7 +66,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
   // A source refresh or workspace switch invalidates an earlier loaded day.
   const sourceVersion = calendarSources.map((source) => `${source.id}:${source.revision}:${source.lastSuccessAt}`).join("|");
   const dayKey = remoteDay && dayRange
-    ? `${workspaceId}:${shownDay}:${calendarTimezone}:${sourceVersion}:${dayReload}`
+    ? `${calendarScope}:${shownDay}:${calendarTimezone}:${sourceVersion}:${dayReload}`
     : null;
   const [dayRead, setDayRead] = useState<{
     key: string; status: "loading" | "ready" | "error"; events: CalendarEvent[];
@@ -75,11 +75,11 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     if (!dayKey || !dayRange) return;
     const controller = new AbortController();
     setDayRead({ key: dayKey, status: "loading", events: [] });
-    // The API and the calendar source cache are workspace-scoped. A separate
+    // The API reads one workspace or, in personal-v1, every connected calendar. A separate
     // read avoids replacing the main Today/near-term event feed and its capacity.
     void (async () => {
       try {
-        const url = `/api/calendar?workspaceId=${encodeURIComponent(workspaceId)}&from=${dayRange.from}&to=${dayRange.to}`;
+        const url = `/api/calendar?${connectedScopeQuery(calendarScope)}&from=${dayRange.from}&to=${dayRange.to}`;
         const response = await fetch(url, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error("Calendar day read failed");
         const body: unknown = await response.json();
@@ -90,14 +90,14 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
         // workspace. The effect cleanup also cancels obsolete requests.
         if (!controller.signal.aborted) {
           setDayRead({ key: dayKey, status: "ready",
-            events: (body as { events: CalendarEvent[] }).events.filter((event) => event.workspaceId === workspaceId) });
+            events: (body as { events: CalendarEvent[] }).events.filter((event) => connectedScope || event.workspaceId === calendarScope) });
         }
       } catch {
         if (!controller.signal.aborted) setDayRead({ key: dayKey, status: "error", events: [] });
       }
     })();
     return () => controller.abort();
-  }, [dayKey, dayRange?.from, dayRange?.to, workspaceId]);
+  }, [dayKey, dayRange?.from, dayRange?.to, calendarScope]);
   const selectedDayRead = dayRead?.key === dayKey ? dayRead : null;
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
@@ -108,7 +108,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     }
     setPreviewRefreshFailure(null);
     const contextEpoch = refreshContextEpoch.current;
-    const request = loadCalendar(workspaceId);
+    const request = loadCalendar(calendarScope);
     // loadCalendar increments this synchronously, before its first await.
     // It is also used by background/Settings reads, not just this button.
     const requestVersion = getCalendarLoadGeneration();
@@ -116,9 +116,9 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
       // A newer read, workspace/auth/navigation transition or successful load
       // supersedes this failure. Never attach the error to another workspace.
       if (refreshContextEpoch.current !== contextEpoch ||
-          calendarWorkspaceSelection.current !== workspaceId ||
+          calendarScopeSelection.current !== calendarScope ||
           getCalendarLoadGeneration() !== requestVersion) return;
-      setPreviewRefreshFailure({ workspaceId, requestVersion, contextEpoch });
+      setPreviewRefreshFailure({ workspaceId: calendarScope, requestVersion, contextEpoch });
     });
   };
   const eventCard = (event: CalendarEvent, includeDate = false) => {
@@ -171,7 +171,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     </div> : sourceState ? <div className="calendarSourceNotice">
       <p role="status" className={`calendarFreshness ${sourceState}`}
         data-calendar-v1-status={previewCalendar&&!remoteDay?sourceState:undefined}>
-        {tr(sourceState === "disconnected" ? "calendarDisconnected" : "calendarStale")}
+        {tr(sourceState === "disconnected" ? "calendarDisconnected" : app.calendarTruncated ? "calendarPartial" : "calendarStale")}
         <span className="srOnly"> {tr("freeWindowsAreHidden")}</span>
       </p>
       <button type="button" onClick={sourceState === "disconnected" ? manageCalendar : refreshCalendar}>
@@ -210,7 +210,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
             {language === "cs" ? "Načítám události vybraného dne…" : "Loading selected day's events…"}
           </p>
         ) : (
-          <DayTimeline key={`${workspaceId}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly}
+          <DayTimeline key={`${calendarScope}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly}
             dayEvents={remoteDay ? selectedDayRead?.events : undefined}
             empty={shownDay !== calendarToday
               ? <p className="attentionEmpty">{language === "cs" ? "Žádné události v dostupných datech pro vybraný den; úplnost není zaručena." : "No events in available data for this day; completeness is not guaranteed."}</p>

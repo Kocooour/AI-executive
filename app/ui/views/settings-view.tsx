@@ -144,7 +144,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
               <div className="settingsTabs" role="navigation" aria-label={tr("settingsSections")} ref={tabsRef}>
                 {(["general", "workspace", ...(accessShown ? ["access"] : []), "notifications", "calendar", "mail", "data", "context"] as const).map((name) => (
                   <button key={name} type="button" aria-current={settingsSection === name ? "page" : undefined} onClick={() => setSettingsSection(name)}>
-                    {tr(settingsTabLabels[name])}
+                    {tr(name === "workspace" && app.connectedScope ? "olderSpaces" : settingsTabLabels[name])}
                   </button>
                 ))}
               </div>
@@ -206,7 +206,8 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 <p>{tr("refreshInstalledIcon")}</p>
               </section>
               <section hidden={settingsSection !== "workspace"}>
-                <h2>{tr("settingsWorkspace")}</h2>
+                <h2>{tr(app.connectedScope ? "olderSpaces" : "settingsWorkspace")}</h2>
+                {app.connectedScope && <p>{tr("olderSpacesInfo")}</p>}
                 <label>
                   {tr("currentView")}
                   <select
@@ -532,7 +533,7 @@ export function SettingsView({ app }: { app: LumiApp }) {
                 {calendarStatus && <p role="status">{calendarStatus}</p>}
               </section>
               <section hidden={settingsSection !== "mail"}>
-                {settingsSection === "mail" && <GmailAccountsSettings key={`${activeWorkspaceId}:${app.offlineView}`} app={app} />}
+                {settingsSection === "mail" && <GmailAccountsSettings key={`${app.connectedScope ? "connected" : activeWorkspaceId}:${app.offlineView}`} app={app} />}
               </section>
               <section hidden={settingsSection !== "data"}>
                 <h2>{tr("dataAi")}</h2>

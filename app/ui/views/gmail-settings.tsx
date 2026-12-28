@@ -2,13 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { LumiApp } from "../use-lumi-app";
+import { CONNECTED_SCOPE, connectedScopeQuery } from "../../../lib/connected-scope";
+import { personalWorkspaceId } from "../../../lib/db";
 import { gmailJson, type Account, type SyncState } from "./gmail-shared";
 
 // Settings -> Mail: connecting and disconnecting Gmail accounts and the opt-in metadata
 // synchronization (Mail v4). Reading mail lives in Inbox -> From mail (gmail-reader.tsx).
 export function GmailAccountsSettings({ app }: { app: LumiApp }) {
   const { language, tr } = app;
-  const workspaceId = app.activeWorkspaceId === "all" ? "" : app.activeWorkspaceId;
+  // Every connected account in personal-v1, otherwise those of the open workspace ("" for the aggregate).
+  const scope = app.connectedScope ? CONNECTED_SCOPE : app.activeWorkspaceId === "all" ? "" : app.activeWorkspaceId;
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [syncStates, setSyncStates] = useState<SyncState[]>([]);
   const [syncStatusKnown, setSyncStatusKnown] = useState(false);
@@ -28,10 +31,10 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
   // Retry can be triggered without reloading the page. The version guard
   // prevents a late reply from another workspace from overwriting this one.
   async function reloadSyncStatus() {
-    if (!workspaceId || app.offlineView) return;
+    if (!scope || app.offlineView) return;
     const version = ++syncStatusVersion.current;
     try {
-      const data = await json("/api/mail/gmail/sync", { action: "status", workspaceId });
+      const data = await json("/api/mail/gmail/sync", { action: "status", ...(app.connectedScope ? { scope } : { workspaceId: scope }) });
       if (version !== syncStatusVersion.current) return;
       setSyncStates(data.accounts as SyncState[]);
       setSyncStatusKnown(true);
@@ -49,37 +52,37 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
     syncStatusVersion.current++;
     setBusy(false); // In-flight actions from the previous workspace no longer own this panel.
     setAccounts([]); setSyncStates([]); setSyncStatusKnown(false); setRetentions({}); setError(""); setLoaded(false);
-    if (!workspaceId || app.offlineView) return;
+    if (!scope || app.offlineView) return;
     let live = true;
     setSyncWarning(""); setSyncNotice("");
     // Mail v4 is additive: an unavailable sync-status endpoint must never hide
     // existing read-only Gmail accounts or Disconnect.
-    void json("/api/mail/gmail?workspaceId=" + encodeURIComponent(workspaceId))
+    void json("/api/mail/gmail?" + connectedScopeQuery(scope))
       .then((data) => { if (live) { setAccounts(data.accounts as Account[]); setLoaded(true); } })
       .catch(() => { if (live) { setError(tr("mailLoadFailed")); setLoaded(true); } });
     void reloadSyncStatus();
     return () => { live = false; };
-    // app object changes every render; the workspace is the only API scoping dependency.
+    // app object changes every render; the scope is the only API scoping dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, app.offlineView]);
+  }, [scope, app.offlineView]);
 
   async function connect() {
-    if (!workspaceId || busy) return;
+    if (!scope || busy) return;
     setBusy(true); setError("");
     try {
-      const data = await json("/api/mail/gmail", { action: "start", workspaceId });
+      const data = await json("/api/mail/gmail", { action: "start", workspaceId: app.connectedScope ? personalWorkspaceId : scope });
       if (typeof data.url !== "string") throw new Error("Missing authorization URL");
       window.location.assign(data.url);
     } catch { setError(tr("mailConnectFailed")); setBusy(false); }
   }
 
   async function disconnect(account: Account) {
-    if (busy || !workspaceId) return;
+    if (busy || !scope) return;
     if (!(await app.askConfirm({ title: tr("mailDisconnectTitle"), message: tr("mailDisconnectConfirm"),
       confirmLabel: tr("disconnect"), danger: true }))) return;
     setBusy(true); setError("");
     try {
-      await json("/api/mail/gmail", { action: "disconnect", workspaceId, accountId: account.id });
+      await json("/api/mail/gmail", { action: "disconnect", workspaceId: account.workspaceId, accountId: account.id });
       setAccounts((prior) => prior.filter((row) => row.id !== account.id));
       setSyncStates((prior) => prior.filter((row) => row.accountId !== account.id));
     } catch { setError(tr("mailDisconnectFailed")); }
@@ -90,8 +93,8 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
     // Unknown sync state is never equivalent to disabled; otherwise we might
     // overwrite a 7-day retention policy with the default 30-day value.
     // Opt-out must remain available even when the status endpoint fails.
-    if (!workspaceId || busy || (action !== "disable" && !syncStatusKnown)) return;
-    const version = syncStatusVersion.current;
+    if (!scope || busy || (action !== "disable" && !syncStatusKnown)) return;
+    let version = syncStatusVersion.current;
     const saved = syncStates.find((state) => state.accountId === account.id);
     const retentionDays = retentions[account.id] ?? saved?.retentionDays ?? 30;
     // Re-submitting an unchanged policy must not modify consent or its cursor.
@@ -103,10 +106,13 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
       confirmLabel: label("Vypnout a smazat", "Disable and delete"), danger: true,
     }))) return;
     if (version !== syncStatusVersion.current) return; // Workspace changed during confirmation.
+    // From here on a status answer requested before the change is out of date and must not be shown.
+    version = ++syncStatusVersion.current;
+    let statusKnown = syncStatusKnown;
     setBusy(true); setError("");
     try {
       const data = await json("/api/mail/gmail/sync", {
-        action, workspaceId, accountId: account.id,
+        action, workspaceId: account.workspaceId, accountId: account.id,
         ...(action === "enable" ? { retentionDays } : {}),
       });
       if (version !== syncStatusVersion.current) return;
@@ -123,29 +129,44 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
           "Sync is incomplete. Run it again to process more changes or verify previously indexed messages.",
         ) : "");
       } else {
-        setSyncStates(data.accounts as SyncState[]);
+        // The answer covers the changed account's workspace; the other accounts keep their known state.
+        const answered = data.accounts as SyncState[];
+        setSyncStates((prior) => [...prior.filter((item) => item.workspaceId !== account.workspaceId), ...answered]);
         setSyncNotice("");
       }
-      setSyncWarning("");
-      setSyncStatusKnown(true);
+      // With every connected account listed, one workspace's answer says nothing about the others: an unknown
+      // status stays unknown until it is read again, or an unseen retention could be overwritten.
+      if (syncStatusKnown || !app.connectedScope) {
+        setSyncWarning("");
+        setSyncStatusKnown(true);
+        statusKnown = true;
+      }
     } catch {
       if (version === syncStatusVersion.current)
         setError(label("Synchronizace Gmailu se nezdařila.", "Gmail sync operation failed."));
     } finally {
-      if (version === syncStatusVersion.current) setBusy(false);
+      if (version === syncStatusVersion.current) {
+        setBusy(false);
+        // Still unknown (the earlier answer was set aside above): read it again after the change.
+        if (!statusKnown) void reloadSyncStatus();
+      }
     }
   }
+
+  // The same address under two older workspaces: both rows stay, told apart by the workspace, so either can be disconnected.
+  const duplicate = (account: Account) => accounts.some((row) => row.id !== account.id && row.email === account.email);
+  const workspaceName = (id: string) => app.workspaces.find((workspace) => workspace.workspaceId === id)?.title || id;
 
   return (
     <>
       <div className="sectionHeading">
         <div>
           <h2>{tr("settingsMail")}</h2>
-          <p>{tr("mailInfo")}</p>
+          <p>{tr(app.connectedScope ? "mailInfoConnected" : "mailInfo")}</p>
         </div>
         <span className="installStatus">{tr("readOnly")}</span>
       </div>
-      {!workspaceId ? <p role="status">{tr("mailChooseWorkspace")}</p> :
+      {!scope ? <p role="status">{tr("mailChooseWorkspace")}</p> :
         app.offlineView ? <p role="status">{tr("assistantOffline")}</p> : (
         <>
           <div className="notificationActions">
@@ -161,7 +182,7 @@ export function GmailAccountsSettings({ app }: { app: LumiApp }) {
           <div className="calendarSources">
             {accounts.map((account) => (
               <div key={account.id}>
-                <span><strong>{account.email}</strong><small>Gmail · {tr("readOnly")}</small></span>
+                <span><strong>{account.email}</strong><small>Gmail · {tr("readOnly")}{duplicate(account) ? ` · ${workspaceName(account.workspaceId)}` : ""}</small></span>
                 <div className="notificationActions">
                   <button disabled={busy} onClick={() => void disconnect(account)}>{tr("disconnect")}</button>
                 </div>

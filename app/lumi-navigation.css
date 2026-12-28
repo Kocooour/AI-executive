@@ -27,6 +27,16 @@ html[data-theme="light"] .appShell { --navigation-active-icon: var(--on-accent-s
   --workspace-color: var(--ws-all);
   --workspace-soft: var(--ws-all-soft);
 }
+/* personal-v1 (#574): no workspace menu, so the active navigation follows the same reading scope as
+   the line on the top bar. Decorative: the scope is always named by the switcher itself. */
+.appShell[data-nav-tint="scope"]:has(> .v2ReadScope[data-read-scope="all"]) {
+  --workspace-color: var(--ws-all);
+  --workspace-soft: var(--ws-all-soft);
+}
+.appShell[data-nav-tint="scope"]:has(> .v2ReadScope[data-read-scope="shared"]) {
+  --workspace-color: var(--v1-scope-shared);
+  --workspace-soft: var(--v1-area-work);
+}
 .appShell > aside {
   background: var(--sidebar-bg);
   border-color: var(--line);
@@ -640,6 +650,13 @@ html[data-theme="light"] .appShell .sidebarActions button[data-nav-system].activ
     grid-template-columns: minmax(0, 1fr) repeat(2, 44px);
     grid-template-areas: "workspace search assistant";
   }
+  /* #574: without the workspace button, search and Lumi Chat share one row. */
+  .appShell[data-nav-tint="scope"] .appPane .topbar[data-workspace-menu="false"] {
+    min-height: calc(62px + env(safe-area-inset-top));
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-areas: "search assistant";
+  }
+  .appShell[data-nav-tint="scope"] .appPane .topbar[data-workspace-menu="false"] > .mobileSearchButton { justify-self: end; }
   .appShell .topbar[data-inline-search="false"] > .searchField { display: none; }
   .appShell .topbar .mobileSearchButton {
     grid-area: search;
