@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {fetchCalendarEventTasks,fetchCalendarSuggestions,sendCalendarTask}
   from "../lib/target-calendar-tasks-client.ts";
-import {calendarSuggestionReason,calendarTaskDay} from "../lib/target-calendar-tasks-copy.ts";
+import {calendarSuggestionReason,calendarTaskDay,calendarTaskOnDay} from "../lib/target-calendar-tasks-copy.ts";
 
 const uuid="11111111-1111-4111-8111-111111111111",hex=c=>c.repeat(64);
 const item={eventKey:hex("a"),seriesKey:null,revision:0,seriesRevision:0,displayDigest:hex("b"),
@@ -37,8 +37,9 @@ test("every outcome of a write is told apart, and an unknown one is never called
   const ok={ok:true,eventKey:hex("a"),revision:1,taskId:"t"};
   assert.deepEqual(await sendCalendarTask(accept,answer(200,ok)),{ok:true,written:{eventKey:hex("a"),revision:1,taskId:"t"}});
   assert.equal((await sendCalendarTask(accept,answer(200,{...ok,replayed:true}))).ok,true);
+  assert.deepEqual(await sendCalendarTask(accept,answer(409,{error:"Resync required",code:"resync_required"})),{ok:false,reason:"refused"});
   for(const [status,error,reason] of [[409,"event_changed","event-changed"],[409,"task_changed","task-changed"],
-    [409,"Revision conflict","conflict"],[409,"Resync required","conflict"],[401,"x","signed-out"],[429,"x","busy"],
+    [409,"Revision conflict","conflict"],[401,"x","signed-out"],[429,"x","busy"],
     [400,"x","refused"],[403,"x","refused"],[500,"x","uncertain"],[503,"x","uncertain"]])
     assert.deepEqual(await sendCalendarTask(accept,answer(status,{error})),{ok:false,reason},`${status} ${error}`);
   assert.deepEqual(await sendCalendarTask(accept,async()=>{throw new TypeError("offline");}),{ok:false,reason:"uncertain"});
@@ -60,5 +61,8 @@ test("the reason names the word, the calendar and the day in the owner's time zo
   assert.equal(calendarSuggestionReason({...item,start:"2026-12-29T09:00:00.000Z"},"2026-12-30","Europe/Prague","en"),
     "The title starts with “Zaplatit”. From the calendar Osobní, today.");
   assert.equal(calendarTaskDay("2027-01-01","2026-12-31","cs"),"zítra");
+  for(const [day,text] of [["2026-12-30","středu 30. prosince"],["2027-01-02","sobotu 2. ledna"],
+    ["2027-01-03","neděli 3. ledna"],["2027-01-04","pondělí 4. ledna"],["2026-12-29","zítra"]])
+    assert.equal(calendarTaskOnDay(day,"2026-12-28","cs"),text);
   assert.match(calendarTaskDay("2027-01-04","2026-12-31","cs"),/^pondělí 4\. ledna$/);
 });

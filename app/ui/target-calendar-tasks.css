@@ -17,7 +17,7 @@ html[data-theme="night"] .lumiSuggestions .lumiSuggestionCard{background:var(--v
 .lumiSuggestionChoice>span{flex:1 1 100%;font-size:0.875rem}
 .stagingMyPlanPreview.stagingMyPlanEmbedded .lumiSuggestionActions .lumiSuggestionAccept{font-weight:600;border-color:var(--v1-proposal-stroke)}
 .lumiSuggestionsMore{justify-self:start}
-.calendarTaskOutcome{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);
+.calendarTaskOutcome{scroll-margin-block:84px calc(154px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);
   border-radius:12px;background:var(--surface-raised);color:var(--text);font-size:0.9375rem}
 .calendarTaskOutcome>span{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
 .calendarTaskOutcome:focus-visible,.calendarTaskOutcome button:focus-visible,.calendarEventTask button:focus-visible{

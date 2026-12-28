@@ -108,7 +108,9 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, open
   const feedDay = Date.parse(`${calendarToday}T00:00:00Z`);
   const taskState = useCalendarEventTasks(eventTasks && view === "Calendar" && calendarSources.length > 0,
     remoteDay ? dayRange : { from: feedDay - 2 * 86_400_000, to: feedDay + 16 * 86_400_000 },
-    remoteDay ? selectedDayRead : calendarEvents);
+    remoteDay ? selectedDayRead : calendarEvents,
+    // The row still shows the old event: read the calendar again as well.
+    () => refreshCalendar());
   const eventAction = eventTasks ? (event: CalendarEvent, onAct?: () => void) =>
     <CalendarEventTaskAction state={taskState} eventId={event.id} language={language} canOpen={openTasks} onAct={onAct} /> : undefined;
   const refreshCalendar = () => {

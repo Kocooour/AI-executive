@@ -26,12 +26,12 @@ export const calendarTasksCopy:Record<CalendarTasksLanguage,CalendarTasksCopy>={
     dismissedAll:title=>`„${title}“ už nebudu navrhovat, ani další opakování.`,
     undone:title=>`Vráceno: „${title}“.`,
     failures:{
-      "signed-out":"Přihlášení skončilo, nic se neuložilo.",
+      "signed-out":"Přihlášení skončilo. Po přihlášení uvidíte, jestli se změna uložila.",
       "event-changed":"Událost se mezitím změnila. Nic se neuložilo, zobrazuji aktuální podobu.",
       "task-changed":"Úkol se mezitím změnil, proto zůstal zachovaný.",
       conflict:"O události už bylo rozhodnuto jinde. Zobrazuji aktuální stav.",
       busy:"Příliš mnoho změn najednou, nic se neuložilo. Zkuste to za chvíli.",
-      refused:"Změnu se nepodařilo uložit.",
+      refused:"Změnu se nepodařilo potvrdit. Zobrazuji aktuální stav.",
     },
     create:"Vytvořit úkol",createLabel:title=>`Vytvořit úkol: ${title}`,
     willCreate:(title,day)=>`Vznikne soukromý úkol „${title}“ v Nezařazeno na ${day}.`,
@@ -50,12 +50,12 @@ export const calendarTasksCopy:Record<CalendarTasksLanguage,CalendarTasksCopy>={
     dismissedAll:title=>`“${title}” and its repeats will not be suggested again.`,
     undone:title=>`Undone: “${title}”.`,
     failures:{
-      "signed-out":"You were signed out, nothing was saved.",
+      "signed-out":"You were signed out. After signing in you will see whether the change was saved.",
       "event-changed":"The event has changed meanwhile. Nothing was saved, this is its current form.",
       "task-changed":"The task has changed meanwhile, so it was kept.",
       conflict:"This event was already decided elsewhere. This is the current state.",
       busy:"Too many changes at once, nothing was saved. Try again in a moment.",
-      refused:"The change could not be saved.",
+      refused:"The change could not be confirmed. This is the current state.",
     },
     create:"Create task",createLabel:title=>`Create task: ${title}`,
     willCreate:(title,day)=>`Creates the private task “${title}” in Unassigned for ${day}.`,
@@ -71,6 +71,12 @@ export function calendarTaskDay(day:string,today:string,language:CalendarTasksLa
   return new Intl.DateTimeFormat(language==="cs"?"cs-CZ":"en-GB",
     {timeZone:"UTC",weekday:"long",day:"numeric",month:"long"}).format(new Date(day+"T12:00:00Z"));
 }
+/** The same day after "na": Czech needs the accusative there ("na středu 30. prosince"). */
+const ACCUSATIVE:Record<string,string>={"středa":"středu","sobota":"sobotu","neděle":"neděli"};
+export const calendarTaskOnDay=(day:string,today:string,language:CalendarTasksLanguage):string=>{
+  const text=calendarTaskDay(day,today,language);
+  return language==="cs"?text.replace(/^\p{L}+/u,word=>ACCUSATIVE[word]??word):text;
+};
 export const calendarTaskToday=(now:number,timeZone:string):string=>
   new Intl.DateTimeFormat("sv-SE",{timeZone,year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(now));
 

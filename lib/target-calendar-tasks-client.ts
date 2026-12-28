@@ -108,7 +108,8 @@ export async function sendCalendarTask(command:CalendarTaskWrite,fetchImpl:typeo
   try{body=await response.json();}catch{body=null;}
   if(response.status===409)
     return {ok:false,reason:obj(body)&&body.error==="event_changed"?"event-changed":
-      obj(body)&&body.error==="task_changed"?"task-changed":"conflict"};
+      obj(body)&&body.error==="task_changed"?"task-changed":
+      obj(body)&&body.code==="resync_required"?"refused":"conflict"};
   if(response.status>=400&&response.status<500)return {ok:false,reason:"refused"};
   if(response.status!==200||!safe(response)||!obj(body)||body.ok!==true)return {ok:false,reason:"uncertain"};
   const {eventKey,revision}=body,taskId=text(body.taskId,512)?body.taskId:null;

@@ -118,6 +118,16 @@ for (const width of [390, 1280]) {
     await outcome(page).getByRole("button", { name: "Zpět" }).click();
     await expect(card(page, rent)).toHaveCount(1);
     await expect(outcome(page)).toContainText("Vráceno");
+    await outcome(page).getByRole("button", { name: "Zavřít" }).click();
+    await expect(card(page, rent).getByRole("button", { name: /^Přidat úkol/ })).toBeFocused();
+
+    // Three at a time; the rest on request, with the focus on the first new one.
+    for (const n of [2, 3, 4]) event(`more-${n}-${t}`, `Koupit ${n} ${t}`, localDay(n), 9);
+    await plan(page);
+    await expect(block(page).getByRole("article")).toHaveCount(3);
+    await block(page).getByRole("button", { name: "Zobrazit další (1)" }).click();
+    await expect(block(page).getByRole("article")).toHaveCount(4);
+    await expect(card(page, `Koupit 4 ${t}`).getByRole("button", { name: /^Přidat úkol/ })).toBeFocused();
     // Suggestions make private tasks, so they are not part of the Shared view.
     await page.locator('[data-scope-option="shared"]').click();
     await expect(block(page)).toHaveCount(0);
@@ -140,11 +150,15 @@ for (const width of [390, 1280]) {
 
     // The server commits, the answer is lost: the same command is sent again and there is still one task.
     const commands: string[] = [];
-    let drop = true;
+    let drop = true, limited = true;
     await page.route(API, async (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       commands.push((route.request().postDataJSON() as { commandId: string }).commandId);
-      if (!drop) return route.fallback();
+      if (!drop) {
+        if (!limited) return route.fallback();
+        limited = false; // the first repeat is refused before the server looks at the command
+        return route.fulfill({ status: 429, json: { error: "Too many requests" } });
+      }
       drop = false;
       await route.fetch();
       await route.abort("connectionreset");
@@ -152,8 +166,11 @@ for (const width of [390, 1280]) {
     await card(page, after).getByRole("button", { name: "Přidat úkol: " + after }).click();
     await expect(outcome(page)).toContainText("Nevím jistě");
     await outcome(page).getByRole("button", { name: "Ověřit znovu" }).click();
+    await expect.poll(() => commands.length).toBe(2);
+    await expect(outcome(page)).toContainText("Nevím jistě");
+    await outcome(page).getByRole("button", { name: "Ověřit znovu" }).click();
     await expect(outcome(page)).toContainText("je naplánovaný na zítra");
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(3);
     expect(new Set(commands).size).toBe(1);
     expect(tasks(after)).toHaveLength(1);
     await expect(card(page, after)).toHaveCount(0);

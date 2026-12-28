@@ -10,7 +10,7 @@ import {emitTargetChange,subscribeTargetChange} from "../../lib/target-data-inva
 import {fetchCalendarEventTasks,fetchCalendarSuggestions,sendCalendarTask,
   type CalendarEventTask,type CalendarEventTasks,type CalendarSuggestion,type CalendarSuggestions,
   type CalendarTaskWrite,type CalendarTaskWriteFailure} from "../../lib/target-calendar-tasks-client";
-import {calendarSuggestionReason,calendarTaskDay,calendarTaskToday,calendarTasksCopy,
+import {calendarSuggestionReason,calendarTaskDay,calendarTaskOnDay,calendarTaskToday,calendarTasksCopy,
   type CalendarTasksLanguage} from "../../lib/target-calendar-tasks-copy";
 import "./target-calendar-tasks.css";
 
@@ -24,17 +24,19 @@ type Outcome=
   |{kind:"done";action:CalendarTaskWrite["action"];subject:Subject;undo:Undo|null}
   |{kind:"failed";reason:Exclude<CalendarTaskWriteFailure,"uncertain">};
 
-function useCalendarTaskWrites(generation:string,reload:(decidedKey?:string)=>void){
+function useCalendarTaskWrites(generation:string,reload:(decidedKey?:string)=>void,onEventChanged?:()=>void){
   const runtime=useTargetRuntime();
   const [outcome,setOutcome]=useState<Outcome>({kind:"idle"});
   const busy=useRef(false);
   const epoch=useRef(0);
+  const eventChanged=useRef(onEventChanged);
+  eventChanged.current=onEventChanged;
   // Another identity (or leaving the screen) ends the right to show the previous one's result.
   useEffect(()=>{setOutcome({kind:"idle"});busy.current=false;return()=>{epoch.current++;};},[generation]);
   const refused=useCallback(()=>{
     if(runtime&&refusalBudgetFor(runtime).admit())void runtime.reportRefusal("session_revoked");
   },[runtime]);
-  const run=useCallback(async(command:CalendarTaskWrite,subject:Subject)=>{
+  const run=useCallback(async(command:CalendarTaskWrite,subject:Subject,again=false)=>{
     if(busy.current)return;
     busy.current=true;
     const mine=epoch.current;
@@ -43,9 +45,11 @@ function useCalendarTaskWrites(generation:string,reload:(decidedKey?:string)=>vo
     if(epoch.current!==mine)return;
     busy.current=false;
     if(result.ok===false){
-      if(result.reason==="uncertain"){setOutcome({kind:"uncertain",command,subject});return;}
+      // "Too many requests" for the repeated command says nothing about the first attempt.
+      if(result.reason==="uncertain"||(again&&result.reason==="busy")){setOutcome({kind:"uncertain",command,subject});return;}
       setOutcome({kind:"failed",reason:result.reason});
       if(result.reason==="signed-out")refused();else reload();
+      if(result.reason==="event-changed")eventChanged.current?.();
       return;
     }
     const {eventKey,revision,taskId}=result.written;
@@ -71,6 +75,7 @@ function CalendarTaskOutcome({writes,today,language}:{writes:Writes;today:string
   useEffect(()=>{
     if(outcome.kind==="idle"||outcome.kind==="saving")return;
     const frame=requestAnimationFrame(()=>{
+      box.current?.scrollIntoView({block:"nearest"});
       const active=document.activeElement;
       if(active&&active!==document.body&&active.isConnected)return;
       (box.current?.querySelector("button")??box.current)?.focus({preventScroll:true});
@@ -78,7 +83,14 @@ function CalendarTaskOutcome({writes,today,language}:{writes:Writes;today:string
     return()=>cancelAnimationFrame(frame);
   },[outcome]);
   if(outcome.kind==="idle")return null;
-  const day=(subject:Subject)=>subject.day?calendarTaskDay(subject.day,today,language):"";
+  // The closed message leaves the focus on the next suggestion, otherwise on the page title.
+  const close=()=>{
+    const next=box.current?.closest(".lumiSuggestions")?.querySelector<HTMLElement>(".lumiSuggestionAccept")??
+      document.querySelector<HTMLElement>(".appPane .pageTitleRow h1");
+    writes.close();
+    next?.focus({preventScroll:true});
+  };
+  const day=(subject:Subject)=>subject.day?calendarTaskOnDay(subject.day,today,language):"";
   const text=outcome.kind==="saving"?copy.saving
     :outcome.kind==="uncertain"?copy.uncertain
     :outcome.kind==="failed"?copy.failures[outcome.reason]
@@ -88,10 +100,10 @@ function CalendarTaskOutcome({writes,today,language}:{writes:Writes;today:string
   return <div ref={box} tabIndex={-1} className="calendarTaskOutcome" data-testid="calendar-task-outcome" data-outcome={outcome.kind}
     role={outcome.kind==="failed"||outcome.kind==="uncertain"?"alert":"status"}>
     <span>{text}</span>
-    {outcome.kind==="uncertain"&&<button type="button" onClick={()=>void writes.run(outcome.command,outcome.subject)}>{copy.retry}</button>}
+    {outcome.kind==="uncertain"&&<button type="button" onClick={()=>void writes.run(outcome.command,outcome.subject,true)}>{copy.retry}</button>}
     {outcome.kind==="done"&&outcome.undo&&<button type="button" onClick={()=>void writes.undo(outcome.undo!,outcome.subject)}>{copy.undo}</button>}
     {(outcome.kind==="done"||outcome.kind==="failed")&&
-      <button type="button" className="calendarTaskOutcomeClose" aria-label={copy.close} onClick={writes.close}>×</button>}
+      <button type="button" className="calendarTaskOutcomeClose" aria-label={copy.close} onClick={close}>×</button>}
   </div>;
 }
 
@@ -113,6 +125,7 @@ export function useCalendarSuggestions(enabled:boolean,ready:boolean,version:unk
   const generation=useTargetGeneration();
   const [page,setPage]=useState<CalendarSuggestions|null>(null);
   const [turn,setTurn]=useState(0);
+  const [all,setAll]=useState(false); // here, because the block leaves while the plan is read again
   const reload=useCallback((decidedKey?:string)=>{
     // The decided card leaves at once; the next read confirms it.
     if(decidedKey)setPage(old=>old&&{...old,suggestions:old.suggestions.filter(item=>
@@ -131,14 +144,14 @@ export function useCalendarSuggestions(enabled:boolean,ready:boolean,version:unk
     });
     return()=>controller.abort();
   },[enabled,ready,version,feed,turn,generation,refused]);
-  return {page:enabled?page:null,writes};
+  return {page:enabled?page:null,writes,all,setAll};
 }
 
 export function CalendarSuggestionBlock({state,language}:{
   state:ReturnType<typeof useCalendarSuggestions>;language:CalendarTasksLanguage;
 }){
-  const copy=calendarTasksCopy[language],{page,writes}=state;
-  const [all,setAll]=useState(false);
+  const copy=calendarTasksCopy[language],{page,writes,all,setAll}=state;
+  const list=useRef<HTMLUListElement>(null);
   const zone=page?.timeZone??Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today=calendarTaskToday(Date.now(),zone);
   const items=page?.suggestions??[];
@@ -148,9 +161,12 @@ export function CalendarSuggestionBlock({state,language}:{
     aria-label={copy.heading}>
     {items.length>0&&<h2>{copy.heading}</h2>}
     <CalendarTaskOutcome writes={writes} today={today} language={language}/>
-    {items.length>0&&<ul>{shown.map(item=><li key={item.eventKey}>
+    {items.length>0&&<ul ref={list}>{shown.map(item=><li key={item.eventKey}>
       <SuggestionItem item={item} page={page!} writes={writes} today={today} language={language}/></li>)}</ul>}
-    {items.length>shown.length&&<button type="button" className="lumiSuggestionsMore" onClick={()=>setAll(true)}>
+    {items.length>shown.length&&<button type="button" className="lumiSuggestionsMore" onClick={()=>{
+      setAll(true);
+      requestAnimationFrame(()=>list.current?.children[SHOWN]?.querySelector<HTMLElement>(".lumiSuggestionAccept")?.focus());
+    }}>
       {copy.more(items.length-shown.length)}</button>}
   </section>;
 }
@@ -195,12 +211,18 @@ function SuggestionItem({item,page,writes,today,language}:{
 }
 
 /** Calendar: the decision about every shown event. `version` changes when the calendar was read again. */
-export function useCalendarEventTasks(enabled:boolean,range:{from:number;to:number}|null,version:unknown){
+export function useCalendarEventTasks(enabled:boolean,range:{from:number;to:number}|null,version:unknown,
+  onEventChanged:()=>void){
   const generation=useTargetGeneration();
   const [page,setPage]=useState<{generation:string;reply:CalendarEventTasks}|null>(null);
   const [turn,setTurn]=useState(0);
-  const reload=useCallback(()=>setTurn(n=>n+1),[]);
-  const writes=useCalendarTaskWrites(generation,reload);
+  const reload=useCallback((decidedKey?:string)=>{
+    // Until the next read the decided event offers nothing, so a second press cannot replace the Undo.
+    if(decidedKey)setPage(old=>old&&{...old,reply:{...old.reply,
+      events:old.reply.events.filter(event=>event.eventKey!==decidedKey)}});
+    setTurn(n=>n+1);
+  },[]);
+  const writes=useCalendarTaskWrites(generation,reload,onEventChanged);
   const {refused}=writes;
   const from=range?.from,to=range?.to,active=enabled&&generation!==""&&from!==undefined&&to!==undefined;
   // A task finished, moved or deleted elsewhere in the app may change what the event offers.
@@ -239,7 +261,7 @@ export function CalendarEventTaskAction({state,eventId,language,canOpen,onAct}:{
   if(!item.canCreate||!day)return null;
   const today=calendarTaskToday(Date.now(),page.timeZone);
   return <div className="calendarEventTask">
-    <p>{copy.willCreate(item.title,calendarTaskDay(day,today,language))}</p>
+    <p>{copy.willCreate(item.title,calendarTaskOnDay(day,today,language))}</p>
     <button type="button" data-event-new-task disabled={writes.blocked} aria-label={copy.createLabel(item.title)}
       onClick={()=>{
         onAct?.();
