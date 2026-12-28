@@ -115,7 +115,7 @@ test("the answer about an action comes from its receipt, never from the model", 
     ["claimed without a call", [say("Přepnula jsem to.")], NOTHING],
     ["claimed after reading", [use(0), say("Jsou tam tři položky.")], NOTHING + " Jsou tam tři položky."],
     ["model fails before the action", [say("Přepnuto."), () => new Response(null, { status: 500 })], NOTHING],
-    ["refused", [say("Neumím přepnout zámek.")], "Neumím přepnout zámek."],
+    ["refused", [say("Neumím přepnout projekt.")], "Neumím přepnout projekt."],
   ];
   for (const [name, replies, expected] of cases) {
     await t.test(name, async scope => {
