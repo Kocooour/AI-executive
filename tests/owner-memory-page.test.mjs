@@ -1,6 +1,7 @@
 /** #582 part C: the owner's memory in Settings and its Markdown copy, over the real route and stores. */
 import assert from "node:assert/strict";
-import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from "node:fs";
+import fs,{existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from "node:fs";
+import {syncBuiltinESMExports} from "node:module";
 import os from "node:os";
 import path from "node:path";
 import {DatabaseSync} from "node:sqlite";
@@ -85,7 +86,7 @@ test("the owner sees, corrects and forgets; the old text is gone from the databa
 test("a correction obeys the same rules as a new statement",async()=>{
   const {number,recordedAt}=add("ráno piju čaj");add("kotel je v komoře");
   for(const [text,error] of [["Kotel je v komoře.","duplicate"],["heslo je tajné","secret"],["manželka pije kávu","other_person"],
-    ["ž".repeat(301),"too_long"],["  ","invalid"],["a\u202Eb","invalid"]]){
+    ["ž".repeat(301),"too_long"],["  ","invalid"],["a\u202Eb","invalid"],["a\ud800b","invalid"]]){
     const refused=await send({action:"edit",number,recordedAt,text});
     assert.equal(refused.status,409);assert.equal(refused.error,error);}
   for(let i=0;memory.rememberStatement(`položka ${i} `+"ž".repeat(200)).outcome!=="full";i++);
@@ -103,7 +104,11 @@ test("proposals are answered here too, can be switched off, and forgetting every
   assert.equal(memory.proposeStatement("ráno piju čaj"),null);
   assert.equal((await send({action:"proposals",on:false})).proposing,false);assert.equal(memory.ownerMemoryProposalsEnabled(),false);
   assert.equal((await send({action:"proposals",on:true})).proposing,true);
-  memory.proposeStatement("večer čtu knihy");
+  // A correction to the words of a waiting proposal must not lead to two identical statements.
+  const book=memory.proposeStatement("večer čtu knihy"),[swim]=memory.listMemory();
+  await send({action:"edit",number:swim.number,recordedAt:swim.recordedAt,text:"Večer čtu knihy."});
+  const merged=await send({action:"confirm",number:book.number,recordedAt:book.recordedAt});
+  assert.deepEqual([texts(merged),merged.proposals],[["Večer čtu knihy."],[]]);
   const {number}=memory.listMemory()[0],empty=await send({action:"forget_all"});
   assert.deepEqual([empty.statements,empty.proposals],[[],[]]);assert.deepEqual(files(),["README.md","metadata.json"]);
   assert.ok(add("nová věta").number>number,"numbers are never used again");
@@ -114,7 +119,8 @@ test("nobody else, no other site and no malformed request; everything is 404 whi
   const {number,recordedAt}=add("ráno piju čaj"),forget={action:"forget",number,recordedAt};
   for(const response of [await get(bob()),await post(forget,{cookie:bob()}),await post({action:"forget_all"},{cookie:bob()})]){
     assert.equal(response.status,403);assert.deepEqual(await response.json(),{error:"Forbidden"});}
-  assert.equal((await get("")).status,401);
+  assert.equal((await get("")).status,401);assert.equal((await post(forget,{cookie:""})).status,401);
+  assert.equal((await post(forget,{cookie:bob(),origin:"https://evil.example"})).status,403);
   assert.equal((await post(forget,{origin:"https://evil.example"})).status,403);
   assert.notEqual((await post(forget,{"x-lumi-target-protocol":"0"})).status,200);
   assert.equal((await get(owner(),"?q=1")).status,400);
@@ -143,6 +149,11 @@ test("the folder: topics, dates, links in both directions and only inert text",(
   assert.equal(snapshot["zaznamy/3.md"],"# ráno piju čaj\n\nráno piju čaj\n\nDatum: 2026-12-29\n\n- [Jídlo a pití](../temata/jidlo.md)\n");
   assert.equal(snapshot["temata/jidlo.md"],"# Jídlo a pití\n\n- [ráno piju čaj](../zaznamy/3.md)\n");
   assert.doesNotMatch(snapshot["zaznamy/9.md"],/<|\[\[|!\[|`|:\/\/|"/);
+  for(const [text,topic] of [["Během týdne vstávám v šest","ostatni"],["Pračka je v koupelně","domacnost"],["Pořádám večírky","ostatni"],["Kolegové jsou z Brna","prace"],["Jezdím vlakem","cesty"]])
+    assert.ok(`temata/${topic}.md` in viewer.memorySnapshot([{number:1,text,recordedAt:at}]),text);
+  // Characters that an older Unicode does not know would make the publisher refuse the whole folder.
+  const recent=viewer.memorySnapshot([{number:1,text:"čaj 🫩 🫨 😀 ☕️ €",recordedAt:at}]);
+  assert.match(recent["zaznamy/1.md"],/^čaj \uFFFD \uFFFD 😀 ☕️ €$/m);assert.doesNotMatch(recent["metadata.json"],/🫩|🫨/);
   const graph=JSON.parse(snapshot["metadata.json"]),known=new Set(graph.map(item=>item.relativePath));
   assert.equal(known.size,Object.keys(snapshot).length-1);
   for(const {links} of graph)for(const link of links)assert.ok(known.has(link.relativePath));
@@ -154,17 +165,28 @@ test("a failed write is reported and repaired; switching the export off empties 
   writeFileSync(out,"");
   t.mock.method(console,"error",()=>{});
   assert.equal((await (await get()).json()).exported,false);
-  assert.deepEqual(console.error.mock.calls.map(call=>call.arguments),[["Owner memory export failed"]]);
+  assert.equal(viewer.refreshMemoryExport(),false);
+  const logged=()=>console.error.mock.calls.map(call=>call.arguments);
+  assert.equal(logged().length,1,"once, not every minute");assert.match(logged()[0].join(" "),/^Owner memory export failed E[A-Z]+$/);
   rmSync(out);assert.equal((await (await get()).json()).exported,true);assert.match(everything(),/čaj/);
   const digest=()=>readFileSync(path.join(out,"ready"),"utf8"),before=digest();
   assert.equal(viewer.refreshMemoryExport(),true);assert.equal(digest(),before);
   // An interrupted exchange: the marker is missing, so the publisher waits and the next pass finishes it.
   rmSync(path.join(out,"ready"));mkdirSync(path.join(out,"pamet.new"));
   assert.equal(viewer.refreshMemoryExport(),true);assert.equal(digest(),before);assert.equal(existsSync(path.join(out,"pamet.new")),false);
+  // A start does not trust the marker, and a failure in the middle leaves no older text behind.
+  writeFileSync(path.join(out,"pamet","README.md"),"poškozeno");viewer.refreshMemoryExport(true);assert.doesNotMatch(everything(),/poškozeno/);
+  memory.forgetEverything();
+  const diskFull=t.mock.method(fs,"writeFileSync",()=>{throw Object.assign(new Error(),{code:"ENOSPC"});});syncBuiltinESMExports();
+  assert.equal(viewer.refreshMemoryExport(),false);diskFull.mock.restore();syncBuiltinESMExports();
+  assert.deepEqual(readdirSync(out),[]);assert.match(logged()[1].join(" "),/ENOSPC$/);
+  add("ráno piju čaj");viewer.refreshMemoryExport();
+  const full=digest();
   for(const off of [EXPORT,MEMORY]){
     process.env[off]="false";assert.equal(viewer.refreshMemoryExport(),true);
-    assert.deepEqual(files(),["README.md","metadata.json"]);assert.notEqual(digest(),before);
-    process.env[off]="true";viewer.refreshMemoryExport();assert.equal(digest(),before);}
+    assert.deepEqual(files(),["README.md","metadata.json"]);assert.notEqual(digest(),full);
+    process.env[off]="true";viewer.refreshMemoryExport();assert.equal(digest(),full);}
   process.env[EXPORT]="false";rmSync(out,{recursive:true});assert.equal(viewer.refreshMemoryExport(),true);assert.equal(existsSync(out),false);
   process.env[EXPORT]="true";process.env[DIRECTORY]="relative/path";assert.equal(viewer.refreshMemoryExport(),false);
+  assert.match(logged().at(-1).join(" "),/directory_not_absolute$/);
 });

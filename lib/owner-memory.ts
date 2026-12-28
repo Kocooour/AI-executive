@@ -238,6 +238,9 @@ export function confirmProposal(number: number, now = Date.now()): ConfirmResult
     if (known) return { outcome: "known", statement: known };
     const proposal = listProposals(now).find(statement => statement.number === number);
     if (!proposal) return { outcome: "not_found" };
+    // The same words were stored meanwhile, for example by a correction.
+    const same = statements.find(statement => comparable(statement.text) === comparable(proposal.text));
+    if (same) { deleteRow(number); return { outcome: "known", statement: same }; }
     if (!fits(statements, proposal.text, now)) return { outcome: "full" };
     return { outcome: "added", statement: confirm(proposal, now) };
   });

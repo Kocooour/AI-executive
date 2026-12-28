@@ -247,7 +247,7 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 - **Kalendář a pošta zobrazují vše, co je připojené,** bez volby prostoru a nezávisle na přepínači rozsahu. Stejná událost ze dvou kalendářů je vidět jednou. Stejná poštovní adresa připojená dvakrát je ve čtečce jednou; v Nastavení zůstávají obě připojení, odlišená názvem staršího prostoru.
 - Barva aktivní položky navigace sleduje zvolený rozsah stejně jako proužek v horní liště. Není ukazatelem oprávnění.
 - Nastavení → **Starší prostory** ponechává dosavadní volbu jen pro Agenty a Kontext. Ostatní profily si menu prostorů ponechávají.
-- Nastavení → **Paměť** (#582) se ukáže jen tam, kde ji server nabízí. Nahoře jsou návrhy k potvrzení, pod nimi záznamy od nejnovějšího s číslem a datem, u každého **Opravit** a **Zapomenout** (s potvrzením), dole přepínač návrhů a **Zapomenout všechno** (s potvrzením). Nový záznam se přidává jen zprávou v chatu. Hledání a graf patří samostatnému prohlížeči.
+- Nastavení → **Paměť** (#582) se ukáže jen tam, kde ji server nabízí. Nahoře jsou návrhy k potvrzení, pod nimi záznamy od nejnovějšího s číslem a datem, u každého **Opravit** a **Zapomenout** (s potvrzením), dole přepínač návrhů a **Zapomenout všechno** (s potvrzením). Nový záznam se přidává jen zprávou v chatu. Hledání a graf patří samostatnému prohlížeči. Hláška po akci je vidět bez rolování, u opravy přímo pod textem. Když se paměť po opakování nepodaří načíst hned při otevření, karta se do dalšího načtení neukáže, protože nejde poznat, zda ji server nabízí.
 
 ## #542 A — čitelnost a drobnosti podle Apple HIG (2026-12-17)
 

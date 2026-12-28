@@ -64,11 +64,15 @@ for (const width of [390, 1280]) for (const theme of ["night", "light"] as const
     }
     await chat.getByRole("button", { name: "Zavřít" }).click();
     const [tea] = stored(), number = Number(tea.id.split(":")[1]);
+    // A long list, so that a message at one end would be out of sight at the other.
+    for (let i = 0; i < 12; i++) legacy((db) => db.prepare(`INSERT INTO context_claims SELECT ?,workspace_id,subject_id,predicate,literal_type,?,
+      target_subject_id,review_status,freshness,sensitivity,provenance,valid_from,valid_to,source_metadata,evidence_metadata,revision,archived_at,
+      recorded_at,updated_at,legacy_synced_revision FROM context_claims WHERE id=?`).run("memory:" + (800_000 + i), JSON.stringify("položka " + i), tea.id));
     propose(900_000, "chodím v úterý plavat");
 
     await openMemory(page);
     const items = box(page).getByRole("list", { name: "Záznamy" }).getByRole("listitem");
-    await expect(items).toHaveCount(2);
+    await expect(items).toHaveCount(14);
     await expect(items.last()).toContainText(`Číslo ${number}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no sideways scrolling").toBe(true);
     for (const part of [items.first().locator("p"), items.first().locator("small"), box(page).getByRole("button", { name: "Zapomenout všechno" })])
@@ -77,9 +81,10 @@ for (const width of [390, 1280]) for (const theme of ["night", "light"] as const
     await page.screenshot({ path: info.outputPath(`memory-${theme}-${width}.png`), fullPage: true, scale: "css" });
 
     await box(page).getByRole("button", { name: "Zapamatovat 900000" }).click();
-    await expect(items).toHaveCount(3);
+    await expect(items).toHaveCount(15);
     await expect(box(page).getByRole("status")).toHaveText("Zapamatováno.");
     await expect(box(page).getByRole("group", { name: "Návrhy k potvrzení" })).toHaveCount(0);
+    if (theme === "night") await page.screenshot({ path: info.outputPath(`notice-${width}.png`), animations: "disabled", scale: "css" });
 
     // Correct: a refused wording keeps what was typed.
     await box(page).getByRole("button", { name: `Opravit ${number}`, exact: true }).click();
@@ -88,10 +93,24 @@ for (const width of [390, 1280]) for (const theme of ["night", "light"] as const
     await field.fill("heslo k wi-fi je čaj");
     await box(page).getByRole("button", { name: "Uložit" }).click();
     await expect(box(page).getByRole("alert")).toContainText("správce hesel");
+    await expect(box(page).getByRole("alert")).toBeInViewport({ ratio: 1 });
+    await expect(field).toBeFocused();
     await expect(field).toHaveValue("heslo k wi-fi je čaj");
     await field.fill("ráno piju kávu");
     await box(page).getByRole("button", { name: "Uložit" }).click();
     await expect(box(page).getByRole("status")).toHaveText("Opraveno.");
+    await expect(box(page).getByRole("status")).toBeFocused();
+    await expect(box(page).getByRole("status")).toBeInViewport({ ratio: 1 });
+    // Cancel returns to the button; an unsaved draft is not dropped without asking.
+    const correct = box(page).getByRole("button", { name: `Opravit ${number}`, exact: true });
+    await correct.click();
+    await field.fill("rozepsaný text");
+    await box(page).getByRole("button", { name: `Opravit ${number + 1}`, exact: true }).click();
+    await expect(page.locator("dialog.confirmDialog")).toContainText("rozepsaný text");
+    await confirmDialog(page, "Zrušit").click();
+    await expect(field).toHaveValue("rozepsaný text");
+    await box(page).getByRole("button", { name: "Zrušit", exact: true }).click();
+    await expect(correct).toBeFocused();
     await expect(items.filter({ hasText: "ráno piju čaj" })).toHaveCount(0);
     expect(stored().map((row) => JSON.parse(row.text))).not.toContain("ráno piju čaj");
     expect(viewer()).toContain("ráno piju kávu");
@@ -101,11 +120,11 @@ for (const width of [390, 1280]) for (const theme of ["night", "light"] as const
     const forget = box(page).getByRole("button", { name: `Zapomenout ${number}`, exact: true });
     await forget.click();
     await confirmDialog(page, "Zrušit").click();
-    expect(stored()).toHaveLength(3);
+    expect(stored()).toHaveLength(15);
     await forget.click();
     await expect(page.locator("dialog.confirmDialog")).toContainText("ráno piju kávu");
     await confirmDialog(page, "Zapomenout").click();
-    await expect(items).toHaveCount(2);
+    await expect(items).toHaveCount(14);
     expect(viewer()).not.toContain("ráno piju kávu");
 
     const toggle = box(page).getByRole("checkbox", { name: "Lumi mi smí navrhnout, co si zapamatovat" });
@@ -127,6 +146,7 @@ for (const width of [390, 1280]) for (const theme of ["night", "light"] as const
     await box(page).getByRole("button", { name: "Zapomenout všechno" }).click();
     await confirmDialog(page, "Zapomenout všechno").click();
     await expect(box(page)).toContainText("Lumi si zatím nic nepamatuje.");
+    await expect(box(page).getByRole("status")).toContainText("skutečný aktuální stav");
     await page.unroute("**" + API);
     expect(stored()).toHaveLength(0);
     expect(viewer()).toContain("Paměť je prázdná.");
