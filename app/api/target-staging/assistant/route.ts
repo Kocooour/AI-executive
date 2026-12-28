@@ -15,8 +15,9 @@ import {
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
-import {listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
+import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
 import {handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import {targetAuthGeneration} from "../../../../lib/target-staging-session-generation";
 
@@ -169,6 +170,7 @@ export async function POST(request:Request):Promise<Response>{
     // The memory belongs to the instance owner. No other member may read or change it.
     const withMemory=ownerMemoryEnabled()&&live.actorUserId===ownerUserId;
     if(withMemory&&unchanged()){
+      dropExpiredProposals();
       const command=handleMemoryCommand(messages[messages.length-1].content);
       if(command){
         recordSecurityEvent(request,"target.assistant.memory","allowed",{code:command.code});
@@ -227,11 +229,17 @@ export async function POST(request:Request):Promise<Response>{
     const result=withTools
       ?await completeLocalOnlyWithTools([system,...messages],request)
       :await completeLocalOnly([system,...messages],request.signal);
+    // A question answered from a connector is not something the owner says about themselves.
+    const found=withMemory&&result.ok&&!result.toolCalls?.length?
+      await findStatement(messages[messages.length-1].content,request.signal):null;
     const after=release();
     if(after){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
+    const offer=request.signal.aborted?null:offerStatement(found);
+    if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     audit("allowed","completed");
-    return Response.json({message:result.message},{headers:{...headers,[contextHeader]:witness}});
+    // Apart from the message: the browser shows it but never sends it back to the model.
+    return Response.json({message:result.message,...(offer?{notice:offer}:{})},{headers:{...headers,[contextHeader]:witness}});
   }catch(error){
     const status=error instanceof HttpInputError?error.status:503;
     audit(status<500?"rejected":"failed",status<500?"invalid_request":"internal_error");

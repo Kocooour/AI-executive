@@ -1,7 +1,8 @@
 /** #549: ephemeral target-only conversation. No persistence or legacy AI calls.
  * Generation and the server-issued context MAC fence every replay. The
  * browser also checks the current cookie + MAC before displaying a reply. */
-export type TargetChatMessage={role:"user"|"assistant";content:string};
+/** `notice` is the server's own sentence under an answer. It is shown and never sent back. */
+export type TargetChatMessage={role:"user"|"assistant";content:string;notice?:string};
 export type TargetChatError="private_model_unavailable"|"model_unavailable"|"offline"|"signed_out"|"context_changed"|"request_failed";
 type Snapshot={messages:readonly TargetChatMessage[];text:string;busy:boolean;checking:boolean;error:TargetChatError|null;suspended:boolean};
 export const EMPTY_TARGET_CHAT:Snapshot=Object.freeze({messages:[],text:"",busy:false,checking:false,error:null,suspended:false});
@@ -95,11 +96,11 @@ export function createTargetChat(options:{
     controller=own;
     emit({...state,messages,text:"",busy:true,error:null});
     const live=()=>!disposed&&controller===own&&!own.signal.aborted&&options.current();
-    const finish=(error:TargetChatError|null,reply?:string)=>{
+    const finish=(error:TargetChatError|null,reply?:string,notice?:string)=>{
       if(!live())return;
       stop();stopProbe();
       emit({...state,busy:false,checking:false,error,messages:reply===undefined?messages:
-        [...messages,{role:"assistant",content:reply}]});
+        [...messages,{role:"assistant",content:reply,...(notice?{notice}:{})}]});
     };
     timer=setTimeout(()=>{if(live()){clear(false,"model_unavailable");keepQuestion(text);}},options.timeoutMs??100000);
     try{
@@ -140,7 +141,7 @@ export function createTargetChat(options:{
       if(!live())return;
       if(verified.status!==204){await refusal(verified,live);return;}
       if(response.headers.get(restartHeader)==="1")sendFrom=messages.length+1;
-      witness=token;finish(null,body.message);
+      witness=token;finish(null,body.message,typeof body.notice==="string"?body.notice.slice(0,1000):undefined);
     }catch(error){
       if(live())clear(false,error instanceof TypeError?"offline":"request_failed");
     }

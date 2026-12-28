@@ -1,16 +1,23 @@
 /** #582: memory commands in the owner's messages. Fixed rules, no model: a command is recognised only at the
  * start of the owner's own message, and the stored text is what the owner wrote. */
 import {
-  foldText, forgetStatement, listMemory, MAX_STATEMENT_LENGTH, rememberStatement, type MemoryStatement,
+  confirmProposal, foldText, forgetStatement, listMemory, listProposals, MAX_STATEMENT_LENGTH, rejectProposal, rememberStatement,
+  type ConfirmResult, type MemoryStatement,
 } from "./owner-memory";
 
 export type MemoryReply = { message: string; code: string };
+/** `ask` = the message is a transcript of speech: say what would be done instead of doing it. */
+export type MemoryCommandOptions = { ask?: boolean };
 
-const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak)[\s,]+)?(?:lumi[\s,:!]+)?(?:prosim[\s,]+)?/;
+const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak|ano|jasne|ne)[\s,.!]+)?(?:lumi[\s,:.!]+)?(?:prosim[\s,]+)?/;
 const REMEMBER = /^(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])/u;
 const FORGET = /^zapomen(?:\s+si)?(?![\p{L}\p{N}])/u;
 const LIST = /^(?:(?:(?:ukaz|vypis)\s+(?:mi[\s,]+)?)?co\s+(?:vsechno\s+)?si(?:\s+(?:o\s+mne|vsechno))?\s+pamatujes(?:\s+o\s+mne)?|(?:ukaz|vypis)\s+(?:mi\s+)?pamet|co\s+(?:vsechno\s+)?mas\s+v\s+pameti)(?:[\s,]+lumi)?(?:\s+pred\s+(\d{1,9}))?\s*[?.!]*$/;
-const NUMBER = /^(?:cislo\s+|c\.\s*|#)?(\d{1,9})\s*[.!]*$/;
+/** "13", "13, prosím", "návrh číslo 13 díky" */
+const NUMBER = /^(?:(?:na|si|to|ten|prosim|navrh|cislo)[\s,:]+)*(?:c\.\s*|#)?[(„"“]?(\d{1,9})[)“"”]?(?:[\s,.]+(?:prosim|diky|dik|dekuj[iu]|lumi))*[\s.!]*$/;
+/** Numbers in words or several numbers: surely a number was meant, but not certain which. */
+const ONLY_NUMBERS = /^(?:(?:na|si|to|ten|prosim|navrhy?|cisl[oa]|a|i|diky|dik|dekuj[iu]|lumi|\d+|nul[au]|jedn[aiou]|jedno|dva|dve|tri|ctyri|pet|sest|sedm|osm|devet|deset|sto|\p{L}+nact|\p{L}*dvacet|\p{L}*(?:tri|ctyri)cet|\p{L}*desat)(?![\p{L}\p{N}])[\s,.!:#]*)+$/u;
+const DIGITS = "Napiš to prosím číslicemi a po jednom, například „Zapamatuj 13“ nebo „Zapomeň 13“.";
 /** "Zapamatuj si to": the text would have to come from the model or from what it read. */
 const POINTS_ELSEWHERE = /^(?:(?:to|tohle|toto|tohleto|tuhle|tuto|vsechno|vse|prosim|vetu|zpravu|informaci|mail|email|posledni|predchozi|i|a)(?![\p{L}\p{N}])[\s,.!:]*)*$/u;
 
@@ -75,10 +82,11 @@ function matching(statements: readonly MemoryStatement[], query: string): Memory
   return statements.filter(({ text }) => { const own = words(text); return wanted.every(stem => own.some(word => word.startsWith(stem))); });
 }
 
-function remember(rest: string): MemoryReply {
-  const text = rest.replace(/\s+/g, " ").trim();
-  if (POINTS_ELSEWHERE.test(foldText(text)) || NUMBER.test(foldText(text)))
-    return { code: "incomplete", message: "Ukládám jen to, co mi sám napíšeš. " + HOW };
+const ASK = "Napiš „ano“, platí to 10 minut.";
+const asked = (what: string): MemoryReply => ({ code: "confirm", message: `${what} ${ASK}` });
+
+/** What must not be stored, whoever suggests it. */
+export function refusal(text: string): MemoryReply | null {
   if (/\p{Cc}|\p{Cf}/u.test(text) || !/\p{L}/u.test(text)) return { code: "invalid", message: "Tohle uložit neumím. " + HOW };
   if (text.length > MAX_STATEMENT_LENGTH)
     return { code: "too_long", message: `To je moc dlouhé, vejde se jen ${MAX_STATEMENT_LENGTH} znaků. Zkus to rozdělit na kratší věty.` };
@@ -86,21 +94,43 @@ function remember(rest: string): MemoryReply {
     return { code: "secret", message: "Tohle vypadá jako heslo nebo jiný tajný údaj, neukládám to. Patří do správce hesel." };
   if (mentionsRelative(text))
     return { code: "other_person", message: "Neukládám to. Zatím si pamatuji jen věci o tobě a domácnosti, ne o blízkých." };
-  const result = rememberStatement(text);
-  if (result.outcome === "full")
-    return { code: "full", message: "Paměť je plná, neuložila jsem to. Napiš „Co si pamatuješ?“ a něco smaž." };
-  const { number, text: stored } = result.statement;
-  return result.outcome === "known" ? { code: "known", message: `Tohle už si pamatuji (${number}): „${stored}“` }
-    : { code: "added", message: `Pamatuji si (${number}): „${stored}“\nSmažeš to zprávou „Zapomeň ${number}“.` };
+  return null;
 }
 
-function forget(rest: string): MemoryReply {
-  const number = NUMBER.exec(foldText(rest).replace(/^(?:(?:na|prosim)[\s,]+)+/, "").replace(/[\s,]+prosim[\s.!]*$/, ""));
-  if (number) {
-    const statement = forgetStatement(Number(number[1]));
-    return statement ? { code: "forgotten", message: `Zapomněla jsem (${statement.number}): „${statement.text}“` }
-      : { code: "not_found", message: `Číslo ${number[1]} v paměti není.` };
+function stored(result: ConfirmResult, number?: number): MemoryReply {
+  if (result.outcome === "not_found") return { code: "not_found", message: `Návrh číslo ${number} nemám. ` + HOW };
+  if (result.outcome === "full")
+    return { code: "full", message: "Paměť je plná, neuložila jsem to. Napiš „Co si pamatuješ?“ a něco smaž." };
+  const { statement } = result;
+  return result.outcome === "known" ? { code: "known", message: `Tohle už si pamatuji (${statement.number}): „${statement.text}“` }
+    : { code: "added", message: `Pamatuji si (${statement.number}): „${statement.text}“\nSmažeš to zprávou „Zapomeň ${statement.number}“.` };
+}
+
+function remember(rest: string, { ask }: MemoryCommandOptions): MemoryReply {
+  const text = rest.replace(/\s+/g, " ").trim();
+  const chosen = NUMBER.exec(foldText(text));
+  if (chosen) {
+    const number = Number(chosen[1]), proposal = ask && listProposals().find(item => item.number === number);
+    return proposal ? asked(`Mám si zapamatovat (${number}): „${proposal.text}“?`) : stored(confirmProposal(number), number);
   }
+  if (text && !POINTS_ELSEWHERE.test(foldText(text)) && ONLY_NUMBERS.test(foldText(text))) return { code: "incomplete", message: DIGITS };
+  if (POINTS_ELSEWHERE.test(foldText(text)))
+    return { code: "incomplete", message: "Ukládám jen to, co mi sám napíšeš. " + HOW };
+  return refusal(text) ?? (ask ? asked(`Mám si zapamatovat: „${text}“?`) : stored(rememberStatement(text)));
+}
+
+function forget(rest: string, { ask }: MemoryCommandOptions): MemoryReply {
+  const chosen = NUMBER.exec(foldText(rest));
+  if (chosen) {
+    const number = Number(chosen[1]);
+    const target = ask && [...listMemory(), ...listProposals()].find(item => item.number === number);
+    if (target) return asked(`Mám zapomenout (${number}): „${target.text}“?`);
+    const statement = forgetStatement(number);
+    if (statement) return { code: "forgotten", message: `Zapomněla jsem (${number}): „${statement.text}“` };
+    return rejectProposal(number) ? { code: "rejected", message: `Dobře, návrh ${number} si neuložím a znovu ho nenabídnu.` }
+      : { code: "not_found", message: `Číslo ${number} v paměti není.` };
+  }
+  if (/\d|\p{L}{3,}/u.test(rest) && !POINTS_ELSEWHERE.test(foldText(rest)) && ONLY_NUMBERS.test(foldText(rest))) return { code: "incomplete", message: DIGITS };
   const statements = listMemory();
   if (!statements.length) return { code: "empty", message: "V paměti nic nemám." };
   const found = matching(statements, rest.replace(/^(?:že|ze|na)\s+/iu, ""));
@@ -109,7 +139,7 @@ function forget(rest: string): MemoryReply {
 }
 
 /** null when the message is not a memory command. */
-export function handleMemoryCommand(message: string): MemoryReply | null {
+export function handleMemoryCommand(message: string, options: MemoryCommandOptions = {}): MemoryReply | null {
   const text = message.normalize("NFC").trim();
   const folded = foldText(text);
   const start = START.exec(folded)![0].length;
@@ -124,5 +154,6 @@ export function handleMemoryCommand(message: string): MemoryReply | null {
   const verb = REMEMBER.exec(command) ?? FORGET.exec(command);
   if (!verb) return null;
   const rest = text.slice(start + verb[0].length).replace(/^[\s,:.!–-]+/u, "");
-  return FORGET.test(command) ? forget(rest) : remember(rest.replace(/^pros[ií]m(?:[\s,:]+|$)/iu, "").replace(/^(?:že|ze)(?:[\s,:]+|$)/iu, ""));
+  return FORGET.test(command) ? forget(rest, options)
+    : remember(rest.replace(/^pros[ií]m(?:[\s,:]+|$)/iu, "").replace(/^(?:že|ze)(?:[\s,:]+|$)/iu, ""), options);
 }

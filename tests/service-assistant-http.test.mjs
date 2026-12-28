@@ -125,7 +125,7 @@ test("service route refuses when disabled, unauthenticated, from a browser or vi
     process.env.NODE_ENV="production";process.env.AI_EXECUTIVE_AUTH_ENABLED="true";
     for(const payload of [{},{message:""},{message:"   "},{message:"a".repeat(2001)},{message:1},
       {message:"hi",actor:"bob"},{conversation:"c1"},
-      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"}])
+      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"},{message:"hi",transcript:"true"},{message:"hi",transcript:null}])
       assert.equal((await request(payload)).status,400,JSON.stringify(payload).slice(0,40));
     assert.equal(calls,0);
   }finally{globalThis.fetch=originalFetch;}
@@ -429,4 +429,48 @@ test("service route handles memory commands without the model and gives statemen
     process.env.AI_PROVIDER="openai";
     assert.equal((await request({message:"Zapamatuj si, že X"})).status,503);
   }finally{globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;}
+});
+
+test("service route offers a quote of the owner's message, hides it from the model and confirms transcripts",async t=>{
+  // The next hour: the tests above have used up most of the hourly limit.
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+3700000});
+  const f0=fixture();local();const sent=[];let said="NIC",fail=false,signal=null,during=null;
+  globalThis.fetch=async(_target,init)=>{const messages=JSON.parse(init.body).messages;sent.push(messages);
+    const proposing=!/BEGIN DATA JSON/.test(messages[0].content);
+    if(proposing&&fail)throw Error("timeout");if(proposing){signal=init.signal;during?.();}
+    return Response.json({choices:[{finish_reason:"stop",message:{content:proposing?said:"Answer"}}]});};
+  const ask=async(message,extra={})=>{const res=await request({message,conversation:"p1",...extra});assert.equal(res.status,200);return (await res.json()).message;};
+  const statement="Od ledna chodím v úterý plavat";
+  const flags=["AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED","AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED"];
+  try{
+    process.env[flags[0]]="true";said=statement;
+    assert.equal(await ask(statement),"Answer");assert.equal(sent.length,1,"proposals have their own flag");
+    process.env[flags[1]]="true";
+    fail=true;assert.equal(await ask(statement),"Answer");fail=false;
+    said="Vlastník plave každé úterý";assert.equal(await ask(statement),"Answer");
+    said=statement;const offered=await ask(statement);
+    const number=/^Answer\n\nMám si zapamatovat \((\d+)\): „Od ledna chodím v úterý plavat“\?/.exec(offered)[1];
+    assert.deepEqual(sent.at(-1).slice(1),[{role:"user",content:statement}],"only the last message");
+    assert.doesNotMatch(sent.at(-1)[0].content,/DATA|canary/);assert.ok(signal);
+    const count=sent.length;await ask("Co mám dnes?");
+    assert.equal(sent.length,count+1,"a question is never examined");
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)),/Mám si zapamatovat|BEGIN MEMORY/);
+    assert.match(await ask("Zapamatuj "+number),/^Pamatuji si/);
+    await ask("Co mám dnes?");assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n.*plavat/);
+    // A change of tasks during the second call does not cost the answer; a forgotten statement does.
+    const f=await import("../lib/owner-memory.ts");said="NIC";
+    during=()=>f0.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
+    assert.equal(await ask("Ráno piju čaj"),"Answer");
+    during=()=>f.forgetStatement(f.rememberStatement("mám rád hory").statement.number);
+    assert.equal((await request({message:"Ráno piju čaj",conversation:"p1"})).status,409);during=null;
+    // Voice: nothing changes before yes; typed text is unchanged.
+    const calls=sent.length,{listMemory}=await import("../lib/owner-memory.ts");
+    assert.match(await ask("Zapomeň "+number,{transcript:true}),/^Mám zapomenout/);assert.equal(listMemory().length,1);
+    assert.match(await ask("Ano."),/^Zapomněla jsem/);assert.equal(listMemory().length,0);
+    assert.match(await ask("Zapamatuj si, že rád plavu",{transcript:true}),/^Mám si zapamatovat/);
+    await ask("Co mám dnes?");await ask("ano");assert.equal(listMemory().length,0);
+    const alone=await (await request({message:"Zapamatuj si, že rád plavu",transcript:true})).json();
+    assert.match(alone.message,/Napiš mi to/);assert.equal(listMemory().length,0);
+    assert.equal(sent.length,calls+2);
+  }finally{globalThis.fetch=originalFetch;for(const flag of flags)delete process.env[flag];}
 });
