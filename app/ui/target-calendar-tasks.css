@@ -1,0 +1,28 @@
+/* #573: suggestions from the calendar (My Plan) and the manual "Create task" (Calendar). */
+.lumiSuggestions{display:grid;gap:10px;min-width:0}
+.stagingMyPlanPreview .lumiSuggestions h2,.lumiSuggestions h2{margin:0;font-size:1.25rem;font-weight:600}
+.lumiSuggestions>ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+/* Two classes: the global `article:last-child` removes the border. */
+.lumiSuggestions .lumiSuggestionCard{display:grid;gap:6px;min-width:0;padding:12px 14px;border:1px dashed var(--v1-proposal-stroke);
+  border-radius:16px;background:var(--v1-proposal-surface);color:var(--v1-on-proposal)}
+html[data-theme="night"] .lumiSuggestions .lumiSuggestionCard{background:var(--v2-proposal-gradient)}
+.lumiSuggestionCard :is(p,h3){margin:0;overflow-wrap:anywhere}
+.lumiSuggestionCard h3{color:inherit;font-size:1.0625rem;font-weight:600;line-height:1.35;letter-spacing:normal;text-transform:none}
+.lumiSuggestionBadge{font-size:0.8125rem;font-weight:600}
+.lumiSuggestionFacts,.lumiSuggestionCard details{font-size:0.875rem;line-height:1.45}
+.lumiSuggestionCard summary{display:inline-flex;align-items:center;min-height:44px;padding-inline-end:14px;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px}
+.lumiSuggestionCard summary:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;border-radius:8px}
+.lumiSuggestionActions,.lumiSuggestionChoice{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lumiSuggestionChoice>span{flex:1 1 100%;font-size:0.875rem}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .lumiSuggestionActions .lumiSuggestionAccept{font-weight:600;border-color:var(--v1-proposal-stroke)}
+.lumiSuggestionsMore{justify-self:start}
+.calendarTaskOutcome{scroll-margin-block:84px calc(154px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border:1px solid var(--line);
+  border-radius:12px;background:var(--surface-raised);color:var(--text);font-size:0.9375rem}
+.calendarTaskOutcome>span{flex:1 1 12rem;min-width:0;overflow-wrap:anywhere}
+.calendarTaskOutcome:focus-visible,.calendarTaskOutcome button:focus-visible,.calendarEventTask button:focus-visible{
+  outline:3px solid var(--focus-ring);outline-offset:2px}
+.calendarTaskOutcome button,.calendarView .calendarEventTask button{min-height:44px;min-width:44px;padding:8px 14px;font:inherit;
+  border:1px solid var(--control-border);border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer}
+.calendarEventTask{display:grid;gap:8px;justify-items:start}
+.calendarEventTask p{margin:0;font-size:0.875rem;color:var(--muted);overflow-wrap:anywhere}

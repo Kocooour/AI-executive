@@ -733,14 +733,22 @@ Lumi never rewrites. When enabled, the target chat offers the read tools to the
 instance owner only, and so does the local service assistant below if it is enabled:
 its token then also gives access to connector data.
 
-### Calendar task decisions: rollback after first use (issue #573)
+### Calendar task decisions: activation and rollback after first use (issue #573)
 
-No schema upgrade and no operator step: the feature is default-off and stores its decisions in the
-`r3:calendar-task:v1:` metadata namespace of schema v28. While that namespace is empty, older code keeps
+**Operator env change BEFORE the first deploy with the #573 UI (owner-approved env change):** the flag belongs to
+`personal-v1`, so without it the profile is partial and `deploy-safe.sh` stops in pre-flight before backup or service
+stop. Set this line exactly once in the root-owned `/etc/ai-executive/ai-executive.env`:
+
+```dotenv
+AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED=true
+```
+
+There is no schema upgrade: decisions are stored in the `r3:calendar-task:v1:` metadata namespace of schema v28. While that namespace is empty, older code keeps
 working with the same target store. After the first accepted or dismissed event, code from before #573 rejects the
 unknown namespace in preflight and target reads and writes fail closed. Rolling the code back past #573 then
 also means restoring the target backup taken before that first use. Never delete the rows by hand.
 Turning the flag off is always safe and hides the feature without touching any data.
+The profile check then reports a partial profile until the flag is on again or the profile changes.
 
 ## Local service assistant (optional, default-off)
 

@@ -3,12 +3,13 @@
 /** R3-slice/UI-03b: gated staging My Plan. Never the legacy task view.
  * Status controls require an independent SERVER opt-in. No offline queue,
  * optimistic status, persistent task cache or production UI integration. */
-import {useEffect,useMemo,useRef,useState} from "react";
+import {Fragment,useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {myPlanTitleCount,myPlanDeadlineTone} from "../../lib/v2-my-plan-presentation";
 import {TargetWhenAction} from "./target-row-actions";
 import type {WhenChoice} from "./target-when-popover";
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
+import {CalendarSuggestionBlock,useCalendarSuggestions} from "./target-calendar-tasks";
 import {fetchSomedayTasks,type SomedayTaskRow} from "../../lib/target-planning-client";
 import type {DeferCalendar} from "../../lib/target-defer-suggestion";
 import {deferCalendarFromFeed,type DeferCalendarFeed} from "../../lib/target-defer-calendar";
@@ -151,7 +152,7 @@ function appleTouchWebKit():boolean{
     (navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
 }
 export function TargetStagingMyPlanPreview({
-  statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,
+  statusWriteEnabled=false,whenWriteEnabled=false,embedded=false,onRefusal,planningRead=false,calendarFeed,calendarTasks=false,
   language="cs",areaFilter:controlledFilter,onOpenTask,openTaskLabel,titleAccentHost,dateHost,
 }:{
   /** R3-FE-4a: embedded only; opens the authorized task detail in the main app. */
@@ -165,6 +166,8 @@ export function TargetStagingMyPlanPreview({
   statusWriteEnabled?:boolean;whenWriteEnabled?:boolean;
   /** v28: ✦ suggestion and Someday group reads (default off). */
   planningRead?:boolean;calendarFeed?:DeferCalendarFeed;
+  /** #573: task suggestions from the calendar (default off). */
+  calendarTasks?:boolean;
   /** R3-FE-2: rendered inside the main app (its <main>/<h1> own the page). */
   embedded?:boolean;
   /** R3-FE-2: called when a read or write ended signed-out (401/403). */
@@ -388,6 +391,9 @@ export function TargetStagingMyPlanPreview({
     });
     return()=>controller.abort();
   },[planningRead,whenWriteEnabled,readyPage]);
+  // #573: suggestions belong to today's plan and create private tasks, so not to another day or to Shared.
+  const suggestionsShown=calendarTasks&&embedded&&areaFilter!=="shared"&&date!==null&&date===localMyPlanDate();
+  const suggestions=useCalendarSuggestions(suggestionsShown&&(calendarFeed?.sourceCount??0)>0,readyPage!==null,readyPage,calendarFeed?.events);
   // The completed row stays briefly visible beside its Undo, then leaves.
   useEffect(()=>{
     if(action.kind==="committed"&&action.status==="completed"&&lingerCandidate.current){
@@ -1141,11 +1147,12 @@ export function TargetStagingMyPlanPreview({
         ["tomorrow",(followToday?copy.dayTomorrowPrefix:copy.dayNextPrefix)+nextHumanDate(date,copy.locale),state.page.tomorrow.tasks],
         ["undated",copy.dayUndated,state.page.undated.tasks],
       ] as const).map(([key,label,tasks])=>
-        <PlanDay key={key} groupKey={key} copy={copy} label={label} date={date} tasks={tasks}
+        <Fragment key={key}><PlanDay groupKey={key} copy={copy} label={label} date={date} tasks={tasks}
           language={language} planningRead={planningRead} calendar={calendar} linger={linger}
           canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
           canWhenDate={canWhenDate} onChoose={chooseWhen}
-          onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>)}
+          onOpenTask={embedded?onOpenTask:undefined} openLabel={openTaskLabel}/>
+          {key==="today"&&suggestionsShown&&<CalendarSuggestionBlock state={suggestions} language={language}/>}</Fragment>)}
       {state.page.hasMore&&
         <button disabled={moreBusy||anyPending} type="button" onClick={()=>{void more();}}>
           {moreBusy?copy.moreBusy:copy.more}

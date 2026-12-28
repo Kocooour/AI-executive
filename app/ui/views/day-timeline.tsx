@@ -46,8 +46,10 @@ interface Entry extends TimelineSource {
   minutes?: number;
 }
 
-export function DayTimeline({ app, mode, empty, day, dayEvents, eventsOnly = false }: {
+export function DayTimeline({ app, mode, empty, day, dayEvents, eventsOnly = false, eventAction }: {
   app: LumiApp; mode: "today" | "calendar"; empty?: ReactNode; day?: string; dayEvents?: CalendarEvent[]; eventsOnly?:boolean;
+  /** Replaces the legacy event actions in the target-only Calendar; `onAct` closes the panel. */
+  eventAction?: (event: CalendarEvent, onAct?: () => void) => ReactNode;
 }) {
   const { applyDayPlanAction, activeWorkspaceId, writeWorkspaceId, busyCalendarDayEvents, calendarDayEvents, calendarDayEventsAll, calendarEvents, calendarEventTasks, calendarTimezone, calendarToday, createCalendarEventTask,
     dayPlanBusy, dayPlanNow, todayTimelineTaskIds, inspect, isCalendarEventHidden, items, language, notificationState, todayTasks, tr, unhideCalendarEvent, visibleDayPlan, calendarEventNeedsQuestion, effectiveBusyCalendarEvents } = app;
@@ -185,6 +187,7 @@ export function DayTimeline({ app, mode, empty, day, dayEvents, eventsOnly = fal
             <p className="dayTimelineNote">{event.allDay ? `${tr("allDay")} · ${display?.detail}` : display?.detail} · {tr("calendarReadOnlyEvent")}</p>
             {!eventsOnly && <CalendarEventActions app={app} event={event}
               linkedTask={fetchedLinkedTasks ? dayLinkedTasks.get(event.id) ?? null : undefined} />}
+            {eventAction?.(event, () => close(true))}
             {!eventsOnly && !calendarEventNeedsQuestion(event) && (
               <button type="button" data-event-create-task={event.id} disabled={app.legacyWritesDisabled} title={app.legacyReadOnlyHint} onClick={() => void createCalendarEventTask(event)}>{tr("calEventCreateTask")}</button>
             )}

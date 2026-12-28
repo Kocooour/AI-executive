@@ -11,11 +11,16 @@ import { zonedDateTimeToIso } from "../../../lib/local-dates";
 import type { CalendarEvent } from "../types";
 import { CalendarEventActions, CalendarEventNotice } from "./calendar-event-actions";
 import type { LumiApp } from "../use-lumi-app";
+import { CalendarEventTaskAction, CalendarEventTaskOutcome, useCalendarEventTasks } from "../target-calendar-tasks";
 import { DayTimeline } from "./day-timeline";
 
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
 
-export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; eventsOnly?:boolean }) {
+export function CalendarView({ app, eventsOnly = false, eventTasks = false, openTasks = false }: {
+  app: LumiApp; eventsOnly?:boolean;
+  /** #573: the target-only Calendar can turn an event into a private task and open that task. */
+  eventTasks?:boolean; openTasks?:boolean;
+}) {
   const { calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
     calendarScope, calendarScopeSelection, connectedScope, authState, calendarToday, calendarLoadSucceededVersion, getCalendarLoadGeneration,
     language, loadCalendar, setCalendarStatus, setSettingsSection, setView, tr, view } = app;
@@ -99,6 +104,15 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     return () => controller.abort();
   }, [dayKey, dayRange?.from, dayRange?.to, calendarScope]);
   const selectedDayRead = dayRead?.key === dayKey ? dayRead : null;
+  // #573: whole UTC days around the loaded feed (a day back, 14 ahead), so the range changes once a day.
+  const feedDay = Date.parse(`${calendarToday}T00:00:00Z`);
+  const taskState = useCalendarEventTasks(eventTasks && view === "Calendar" && calendarSources.length > 0,
+    remoteDay ? dayRange : { from: feedDay - 2 * 86_400_000, to: feedDay + 16 * 86_400_000 },
+    remoteDay ? selectedDayRead : calendarEvents,
+    // The row still shows the old event: read the calendar again as well.
+    () => refreshCalendar());
+  const eventAction = eventTasks ? (event: CalendarEvent, onAct?: () => void) =>
+    <CalendarEventTaskAction state={taskState} eventId={event.id} language={language} canOpen={openTasks} onAct={onAct} /> : undefined;
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
     if (!previewCalendar) {
@@ -151,7 +165,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
         <span>{timing}</span><strong>{event.title}</strong><small>{event.busy ? tr("busy") : tr("freeTime")}{continuation ? ` · ${continuation}` : ""}{durationText}</small>
       </button>
       {isOpen && <section className="calendarEventInspector" aria-label={`${tr("calendarEventDetails")}: ${event.title}`}>
-        <strong>{tr("calendarEvent")}</strong><p>{event.allDay ? `${tr("allDay")} · ${display.detail}` : display.detail}</p>{continuation && <p>{continuation}</p>}<p>{tr("calendarReadOnlyEvent")}</p>{!eventsOnly && <button type="button" data-event-create-task={event.id} disabled={app.legacyWritesDisabled} title={app.legacyReadOnlyHint} onClick={() => void createCalendarEventTask(event)}>{tr("calEventCreateTask")}</button>}<button type="button" onClick={() => setOpenEventId(null)}>{tr("calendarCloseEvent")}</button>
+        <strong>{tr("calendarEvent")}</strong><p>{event.allDay ? `${tr("allDay")} · ${display.detail}` : display.detail}</p>{continuation && <p>{continuation}</p>}<p>{tr("calendarReadOnlyEvent")}</p>{!eventsOnly && <button type="button" data-event-create-task={event.id} disabled={app.legacyWritesDisabled} title={app.legacyReadOnlyHint} onClick={() => void createCalendarEventTask(event)}>{tr("calEventCreateTask")}</button>}{eventAction?.(event)}<button type="button" onClick={() => setOpenEventId(null)}>{tr("calendarCloseEvent")}</button>
       </section>}
       {!eventsOnly && <CalendarEventActions app={app} event={event} />}
     </article>;
@@ -184,6 +198,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
       {source.label} · {source.lastSuccessAt ? `${tr("lastSync")} ${new Date(source.lastSuccessAt).toLocaleString(language === "cs" ? "cs-CZ" : "en-GB")}` : tr("capacityUnknown")}
     </p>)}
     {!eventsOnly&&<CalendarEventNotice app={app} />}
+    {eventTasks && <CalendarEventTaskOutcome state={taskState} language={language} />}
     {mobileDayMode ? (
       <section className="mobileCalendarDay" aria-labelledby="mobile-calendar-day-heading">
         <MobileCalendarDateStrip selectedDay={shownDay} today={calendarToday} language={language}
@@ -210,7 +225,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
             {language === "cs" ? "Načítám události vybraného dne…" : "Loading selected day's events…"}
           </p>
         ) : (
-          <DayTimeline key={`${calendarScope}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly}
+          <DayTimeline key={`${calendarScope}:${shownDay}`} app={app} mode="calendar" day={shownDay} eventsOnly={eventsOnly} eventAction={eventAction}
             dayEvents={remoteDay ? selectedDayRead?.events : undefined}
             empty={shownDay !== calendarToday
               ? <p className="attentionEmpty">{language === "cs" ? "Žádné události v dostupných datech pro vybraný den; úplnost není zaručena." : "No events in available data for this day; completeness is not guaranteed."}</p>
@@ -224,7 +239,7 @@ export function CalendarView({ app, eventsOnly = false }: { app: LumiApp; events
     ) : (
       <>
         <section className="calendarOverview" aria-labelledby="calendar-today-title"><h3 id="calendar-today-title">{tr("calendarTodayOverview")}</h3>
-          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly}
+          <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly} eventAction={eventAction}
             empty={emptyToday ?? (sourceState ? <p className="attentionEmpty">{tr("capacityUnknown")}</p> : null)} />
           {calendarFresh && !failed && shownFreeWindows.length > 0 && <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) => `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
           {!eventsOnly && dayPlanStatus && <p role="status">{dayPlanStatus}</p>}</section>

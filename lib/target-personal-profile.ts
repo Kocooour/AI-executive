@@ -11,12 +11,13 @@
  * main title search, private note Areas chooser + private note create, private task create,
  * C-3a Inbox and C-3b suggestions (first-deploy consent grant requires the
  * separate fence and owner-approved, verified deploy-safe.sh migration),
- * E-3 task attention and notification settings/push (VAPID optional). */
+ * E-3 task attention and notification settings/push (VAPID optional), tasks from calendar events (#573). */
 export const TARGET_PERSONAL_V1_PROFILE=[
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_WRITE_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_C3B_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_NOTES_ENABLED",
@@ -68,7 +69,6 @@ export const TARGET_PERSONAL_V1_PROFILE=[
 /** Flags deliberately NOT part of the profile, each with the reason. */
 export const TARGET_PERSONAL_V1_EXCLUDED:readonly {readonly flag:string;readonly reason:string}[]=[
   {flag:"AI_EXECUTIVE_TARGET_STAGING_GLOBAL_INDEX_CLIENT_PREVIEW_ENABLED",reason:"Client preview page, not the main app."},
-  {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED",reason:"Task suggestions from the calendar have no UI yet (#573, part B turns them on)."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_COMBINED_ENABLED",reason:"Combined index feeds only the preview page; the main app uses per-kind indexes."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_TASKS_ENABLED",reason:"Task index is not consumed by the main app UI; tasks come from My Plan."},
 

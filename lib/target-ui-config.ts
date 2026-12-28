@@ -150,16 +150,20 @@ export function targetUiConfig(env:TargetUiEnv):TargetUiConfig|null {
 
 /** v28 (#529): the When popover's ✦ read and the project circle are SEPARATE default-off gates so the
  * main config contract stays unchanged. Rendering permission is never an ACL grant. */
-export type TargetPlanningUi={deferLoad:boolean;projectComplete:boolean};
+/** #573: `calendarTasks` offers tasks from calendar events in My Plan and in the Calendar. */
+export type TargetPlanningUi={deferLoad:boolean;projectComplete:boolean;calendarTasks:boolean};
 export function targetPlanningUiConfig(env:TargetUiEnv):TargetPlanningUi{
   const config=targetUiConfig(env);
-  if(!config)return {deferLoad:false,projectComplete:false};
+  if(!config)return {deferLoad:false,projectComplete:false,calendarTasks:false};
   return {
     deferLoad:config.myPlan.whenWrite&&env["AI_EXECUTIVE_TARGET_STAGING_HTTP_DEFER_LOAD_ENABLED"]==="true",
     projectComplete:config.scopes.projects&&
       env["AI_EXECUTIVE_TARGET_UI_PROJECT_COMPLETE_ENABLED"]==="true"&&
       env["AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED"]==="true"&&
       env["AI_EXECUTIVE_TARGET_STAGING_HTTP_PROJECT_STATUS_WRITE_ENABLED"]==="true",
+    calendarTasks:config.myPlan.enabled&&
+      env["AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED"]==="true"&&
+      env["AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED"]==="true",
   };
 }
 

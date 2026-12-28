@@ -50,7 +50,7 @@ test("C-1: source capacity merges overlapping busy intervals, clips to workday a
 test("C-1: only target Calendar uses raw source capacity; legacy and partial profiles keep old values", () => {
   const root = readFileSync(new URL("../app/ui/lumi-app-root.tsx", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../app/ui/views/calendar-view.tsx", import.meta.url), "utf8");
-  assert.match(root, /<CalendarView app=\{app\} eventsOnly=\{shellNavigation\.personalV1\} \/>/);
+  assert.match(root, /<CalendarView app=\{app\} eventsOnly=\{shellNavigation\.personalV1\}\s+eventTasks=\{shellNavigation\.personalV1 && Boolean\(targetPlanning\?\.calendarTasks\)\} openTasks=\{detailGates\.task\} \/>/);
   assert.match(ui, /const sourceCapacity = eventsOnly \? calendarSourceCapacity\(/);
   assert.match(ui, /calendarEvents\.filter\(\(event\) => connectedScope \|\| event\.workspaceId === calendarScope\)/);
   assert.match(ui, /const shownFreeHours = sourceCapacity\?\.freeHours \?\? freeHours/);

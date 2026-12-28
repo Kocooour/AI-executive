@@ -103,6 +103,8 @@ test("only the runtime (and its server route) reference the session endpoint; no
   scan("app");
   assert.deepEqual(users.sort(),[
     "app/ui/target-data-provider.tsx","app/ui/target-data-status.tsx","app/ui/target-my-plan.tsx",
+    // #573: tasks from calendar events in My Plan and in the target-only Calendar.
+    "app/ui/target-calendar-tasks.tsx",
     // C-2: lazily loaded Home and Upcoming share the runtime, never legacy storage.
     "app/ui/target-overview.tsx",
     // E-1: private task attention is mounted only under the verified target Home.

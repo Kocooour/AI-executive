@@ -3,21 +3,13 @@
  * (no network). The owner's calendars are one set: the legacy workspace a calendar was added to
  * does not matter here.
  */
-import {listCalendarSources} from "./calendar";
+import {listAllCalendarEvents,listCalendarSources} from "./calendar";
 import type {CalendarEvent} from "./calendar";
 import {SUGGESTION_FRESH_MS} from "./calendar-task-suggestions";
-import {getDatabase} from "./server-store";
 
-const MAX_EVENTS=5000;
-const MAX_RANGE_MS=120*86_400_000;
-
-export function readCalendarTaskEvents(from:number,to:number):CalendarEvent[]{
-  if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>MAX_RANGE_MS)
-    throw new Error("Invalid calendar range");
-  return getDatabase().prepare(`SELECT payload FROM calendar_events
-    WHERE end_at > ? AND start_at < ? ORDER BY start_at,id LIMIT ?`).all(from,to,MAX_EVENTS)
-    .map(row=>JSON.parse(String((row as {payload:string}).payload)) as CalendarEvent);
-}
+/** Every connected calendar's copy of an event, unlike the merged feed for display: the digest of any copy
+ * which was displayed must be found again. */
+export const readCalendarTaskEvents=(from:number,to:number):CalendarEvent[]=>listAllCalendarEvents(from,to);
 export type CalendarTaskSources={labels:Map<string,string>;fresh:Set<string>;connected:boolean;stale:boolean};
 /** Which calendars were read recently enough to suggest from. */
 export function readCalendarTaskSources(now:number):CalendarTaskSources{
