@@ -225,8 +225,12 @@ export function loadToolGateway() {
           const action = JSON.stringify([name, Object.entries(args).sort(([a], [b]) => a < b ? -1 : 1)]);
           if (writes && written.has(action)) return { content: "already_done" };
           if (writes && confirmWrites) {
-            const pending = Object.entries(args).map(([key, value]) =>
-              `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ") || tool.name;
+            const shown = Object.entries(args).map(([key, value]) =>
+              `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ");
+            // The arguments alone say what would happen, unless another write tool takes the same ones.
+            const ambiguous = Array.from(tools.values()).some(other =>
+              other.connector.writes && other.tool !== external?.tool && other.tool.validate(args));
+            const pending = !shown ? tool.name : ambiguous ? `${tool.name} (${shown})` : shown;
             // The user confirms only what can be shown whole.
             if (pending.length > MAX_RECEIPT_CHARACTERS || /[\p{Cc}\p{Cf}]/u.test(pending)) return reject("invalid_arguments");
             written.add(action);

@@ -148,6 +148,17 @@ test("the answer about an action comes from its receipt, never from the model", 
     process.env.AI_EXECUTIVE_TOOL_WRITES = "1";
     assert.equal(writer.calls.length, before + 2);
   });
+  await t.test("a spoken action is shown as it would run", async scope => {
+    const text = { type: "object", additionalProperties: false, properties: { note: { type: "string" } }, required: ["note"] };
+    const tool = name => ({ ...readTool(name), permission: "write", argumentsSchema: text });
+    const { gateway } = await writeFixture(scope, { offered: ["switch", "other"], connector: { tools: [tool("act.switch"), tool("act.other")] } });
+    const signal = AbortSignal.timeout(5_000);
+    const session = await gateway.openRequest(request(), { signal, expired: () => signal.aborted }, [], ["Přepni to."], true);
+    scope.after(() => session.close());
+    assert.deepEqual(await session.call("act__other", { note: "do 2026-12-30 **vše**" }, 30),
+      { content: "waiting_for_confirmation", pending: "act.other (note: do 2026-12-30 **vše**)" });
+    assert.equal((await session.call("act__other", { note: "x\u202ey" }, 30)).receipt, "Povel se neprovedl.");
+  });
   await t.test("other questions keep the read-only prompt", async scope => {
     const result = await ask(scope, "Co je nového?", say("Nic."));
     assert.equal(result.message, "Nic.");

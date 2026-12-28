@@ -232,7 +232,7 @@ export async function POST(request:Request):Promise<Response>{
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
     if(result.pending&&conversation!==undefined)spokenActions.awaitYes(scope,conversation,{calls:result.pending,question:message});
     const reply=result.pending&&conversation===undefined?"Z hlasové zprávy tohle neudělám. Napiš mi to prosím."
-      :withTools?withoutMarkdown(result.message):result.message;
+      :withTools&&!result.pending?withoutMarkdown(result.message):result.message;
     const offer=signal.aborted||Buffer.byteLength(reply)>MAX_REPLY_WITH_OFFER?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     if(conversation!==undefined)

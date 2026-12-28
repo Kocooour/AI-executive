@@ -403,7 +403,8 @@ export async function completeLocalOnlyWithTools(
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request, options);
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
-  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
+  // What waits for a yes is shown exactly as it would run.
+  return {ok: true, message: result.pending ? result.message : targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
     ...(result.pending ? {pending: result.pending} : {})};
 }
 
