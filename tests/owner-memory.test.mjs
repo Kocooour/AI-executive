@@ -46,22 +46,24 @@ test("a statement is stored verbatim only from a command at the start of the mes
 });
 
 test("other ways to ask for storing need a whole sentence after že",()=>{
-  for(const text of ["Nezapomeň, že parkuju ve druhém patře","Lumi, ulož si prosím, že mám rád jazz","Zapiš si, že kotel je v komoře","poznamenej si ze sním v osm"])
+  for(const text of ["Nezapomeň, že parkuju ve druhém patře","Lumi, ulož si prosím, že mám rád jazz","Zapiš si, že kotel je v komoře","poznamenej si ze sním v osm","Prosím tě, ulož si do paměti, že snídám v sedm"])
     assert.equal(code(text),"added",text);
-  assert.deepEqual(memory.listMemory().map(s=>s.text),["parkuju ve druhém patře","mám rád jazz","kotel je v komoře","sním v osm"]);
+  assert.deepEqual(memory.listMemory().map(s=>s.text),["parkuju ve druhém patře","mám rád jazz","kotel je v komoře","sním v osm","snídám v sedm"]);
   assert.equal(handleMemoryCommand("Nezapomeň, že rád plavu",{ask:true}).code,"confirm");
   assert.equal(code("Ulož si, že PIN je 1234"),"secret");
-  for(const text of ["Nezapomeň zavolat","Nezapomeň, že","Ulož si přílohu","Ulož soubor, že prý chybí","Zapiš si úkol koupit mléko","Nezapomněl jsem, že máme schůzku?"])
+  for(const text of ["Nezapomeň zavolat","Nezapomeň, že","Ulož si přílohu","Ulož soubor, že prý chybí","Zapiš si úkol koupit mléko","Nezapomněl jsem, že máme schůzku?","Nezapomeň, že zítra letím, v kolik to je?"])
     assert.equal(say(text),null,text);
-  assert.equal(memory.listMemory().length,4);
+  assert.equal(memory.listMemory().length,5);
 });
 
 test("the model's claim to have stored something is replaced by the truth",()=>{
   const truth="Do paměti jsem nic neuložila. Začni zprávu slovy „Zapamatuj si, že“ a uložím to.";
-  for(const text of ["Zapamatováno.","Dobře, uloženo!","Zapamatovala jsem si to.","Uložil jsem tuto informaci.","Jasně, zapamatuji si, že máš rád jazz.","Budu si to pamatovat.","To si zapamatuju.","Už jsem si to zapsala."])
+  for(const text of ["Zapamatováno.","Dobře, uloženo!","Zapamatovala jsem si to.","Uložil jsem tuto informaci.","Jasně, zapamatuji si, že máš rád jazz.","Budu si to pamatovat.","To si zapamatuju.","Uloženo do paměti.","**Zapamatováno.**","Dobře, zapamatováno 👍","Zapamatováno: piješ čaj.","Zapamatováno, ráno piješ čaj.","Uložila jsem do paměti, že piješ čaj.","Uložím to do paměti.","Ukládám si to.","Zapamatovala jsem si, že 5. 1. máš volno.","Už jsem si to zapsala."])
     assert.equal(withoutStoredClaim(text),truth,text);
   assert.equal(withoutStoredClaim("Zapamatováno. Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit"),"Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit\n\n"+truth);
-  for(const text of ["Pamatuji si, že piješ čaj.","Nic jsem si neuložila.","Nemohu si ukládat informace.","Když napíšeš „Zapamatuj si, že“, uložím si to.","Dnes máš 2 úkoly.\n- Zapsat děti","Kam jsi to zapsal, nevím.","Zapamatuj si je podle barvy."])
+  for(const text of ["Pamatuji si, že piješ čaj.","Nic jsem si neuložila.","Nemohu si ukládat informace.","Když napíšeš „Zapamatuj si, že“, uložím si to.","Dnes máš 2 úkoly.\n- Zapsat děti","Kam jsi to zapsal, nevím.","Zapamatuj si je podle barvy.",
+    // True answers that only mention storing.
+    "V kalendáři nemáš nic zapsáno.","Nic takového nemám zaznamenáno.","Na účtu máš 5 000 Kč uloženo.","Dnes máš:\n- Ověřit, že je vše uloženo\n2. Faktura za elektřinu – zapsáno\n- Zapíšu si kurz","Úkol „Zapíšu si jazykový kurz“ máš na zítra.","Nevím, jestli jsem to uložila.","Budu na to pamatovat při plánování."])
     assert.equal(withoutStoredClaim(text),text,text);
 });
 

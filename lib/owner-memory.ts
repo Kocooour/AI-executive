@@ -82,7 +82,7 @@ function transaction<T>(work: () => T): T {
 
 const memoryLines = (texts: readonly string[]) =>
   // A statement is one line; it only must not imitate the end of its block.
-  texts.map(text => "- " + text.replace(/\s+/g, " ").replace(/(begin|end) (?=memory)/gi, "$1-")).join("\n");
+  texts.map(text => "- " + text.replace(/\s+/g, " ").replace(/(begin|end)[^\p{L}\p{N}]+(?=memory)/giu, "$1-")).join("\n");
 const fits = (statements: readonly MemoryStatement[], text: string) =>
   Buffer.byteLength(memoryLines([...statements.map(item => item.text), text])) <= MAX_MEMORY_BYTES;
 
