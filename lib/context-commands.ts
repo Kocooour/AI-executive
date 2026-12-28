@@ -16,6 +16,9 @@ export class ContextCommandError extends Error {
   }
 }
 
+/** Owner memory (lib/owner-memory.ts) keeps its text out of history and command results. */
+export const ownerMemoryIdPrefix = "memory:";
+
 export const contextIdPattern = /^[A-Za-z0-9:_-]{1,240}$/;
 
 export function stableStringify(value: unknown): string {
@@ -89,6 +92,9 @@ export function runContextCommand<T extends object>(command: CommandRequest<T>):
       return { ...JSON.parse(prior.result_payload), replayed: true } as T & { replayed: boolean; changed: boolean; historyEventId: string | null };
     }
     const mutation = command.mutate();
+    if ([mutation.objectId, mutation.claimId].some((id) => id?.startsWith(ownerMemoryIdPrefix))) {
+      throw new ContextCommandError("Owner memory has its own commands", 409, "owner_memory");
+    }
     command.hooks?.afterMutate?.();
     const eventId = randomUUID();
     const objectType = mutation.objectType ?? (mutation.operation.startsWith("subject.") ? "subject"

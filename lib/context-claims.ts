@@ -495,6 +495,7 @@ export function listOwnerClaims(workspaceId: string, options: { includeArchived?
     throw new ContextClaimError("Project filter is invalid");
   }
   const rows = getDatabase().prepare(`SELECT * FROM context_claims WHERE workspace_id = ?
+    AND NOT (predicate = 'memory.statement' AND review_status = 'proposed')
     ${options.includeArchived ? "" : "AND archived_at IS NULL"} ORDER BY updated_at DESC LIMIT 500`)
     .all(workspaceId) as unknown as ClaimRow[];
   const evidence = activeEvidenceByClaim(workspaceId);

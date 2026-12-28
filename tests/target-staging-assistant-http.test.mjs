@@ -476,3 +476,39 @@ test("assistant offers gateway tools to the instance owner only and is unchanged
     connector.closeAllConnections();await new Promise(resolve=>connector.close(resolve));
   }
 });
+
+test("assistant memory is the instance owner's only and restarts the replayed transcript",async t=>{
+  // The next hour: the tests above have used up most of the hourly limit.
+  t.mock.timers.enable({apis:["Date"],now:Date.now()+3700000});
+  const f=fixture(),alice=owner();process.env.AI_PROVIDER="local";process.env.LOCAL_AI_BASE_URL="http://127.0.0.1:8765/v1";
+  const sent=[];globalThis.fetch=async(_target,init)=>{sent.push(JSON.parse(init.body).messages);
+    return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer"}}]});};
+  const says=content=>({messages:[{role:"user",content}]});
+  process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
+  const gateway=process.env.AI_EXECUTIVE_TOOL_GATEWAY;delete process.env.AI_EXECUTIVE_TOOL_GATEWAY;
+  try{
+    const saved=await request(alice,says("Zapamatuj si, že KANAREK zpívá"));
+    assert.equal(saved.status,200);assert.equal(saved.headers.get("x-lumi-assistant-restart"),"1");
+    const number=/\((\d+)\)/.exec((await saved.json()).message)[1];
+    const token=saved.headers.get(contextHeader);
+    assert.equal((await verify(alice,token)).status,204);assert.equal(sent.length,0);
+    const bob=login(f,"bob");
+    assert.equal((await request(bob,says("Co si pamatuješ?"))).status,200);
+    assert.equal(sent.length,1);assert.doesNotMatch(JSON.stringify(sent),/KANAREK|MEMORY/);
+    const answered=await request(alice,says("Kdo zpívá?"));
+    assert.equal(answered.status,200);assert.equal(answered.headers.get("x-lumi-assistant-restart"),null);assert.match(sent.at(-1)[0].content,/KANAREK/);
+    // A proposal travels beside the message and only for the owner.
+    process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED="true";
+    globalThis.fetch=async(_target,init)=>{const {messages}=JSON.parse(init.body);sent.push(messages);
+      return Response.json({choices:[{finish_reason:"stop",message:{content:/BEGIN DATA JSON/.test(messages[0].content)?"Answer":"Ráno piju čaj"}}]});};
+    const before=sent.length;
+    assert.deepEqual(await (await request(bob,says("Ráno piju čaj"))).json(),{message:"Answer"});assert.equal(sent.length,before+1);
+    const offered=await (await request(alice,says("Ráno piju čaj"))).json();
+    assert.equal(offered.message,"Answer");assert.match(offered.notice,/^Mám si zapamatovat \(\d+\): „Ráno piju čaj“\?/);
+    assert.equal((await request(alice,says("Zapomeň "+number))).status,200);
+    // Another open window may still show the old transcript: it is refused.
+    assert.equal((await verify(alice,token)).status,409);
+  }finally{globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;
+    delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED;
+    if(gateway!==undefined)process.env.AI_EXECUTIVE_TOOL_GATEWAY=gateway;}
+});

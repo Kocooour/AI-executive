@@ -148,6 +148,7 @@ export const serverErrorKeys: Record<string, string> = {
 // Server messages a user does not meet in normal use: requests the app never sends, broken or
 // tampered data, configuration errors, internal markers. They are shown as they are.
 export const developerOnly: ReadonlySet<string> = new Set([
+  "owner_memory_counter_invalid",
   "AI provider configuration is invalid",
   "Local model returned an incomplete response",
   // Internal tool gateway errors are caught before any user-visible response.

@@ -71,6 +71,7 @@ function TargetChat({app}:{app:LumiApp}){
       </div>}
       {!state.checking&&state.messages.map((m,i)=><div className={"assistantTurn "+m.role} key={i}>
         <div className={"msg "+m.role}>{m.content}</div>
+        {m.notice&&<div className={"msg "+m.role}>{m.notice}</div>}
       </div>)}
       {(state.busy||state.checking)&&<p className="assistantThinking" role="status">{tr("working")}</p>}
       {error&&<p role="status">{error}</p>}

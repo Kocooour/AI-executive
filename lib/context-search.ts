@@ -157,7 +157,8 @@ export function contextSearchClaimSql(actor: ContextSearchActor) {
     "FROM context_claims c",
     "JOIN context_subjects s ON s.id = c.subject_id AND s.workspace_id = c.workspace_id",
     "LEFT JOIN context_subjects t ON t.id = c.target_subject_id AND t.workspace_id = c.workspace_id",
-    "WHERE c.workspace_id = ? AND c.archived_at IS NULL",
+    // The owner's memory (#582) is read only in the chat that manages it.
+    "WHERE c.workspace_id = ? AND c.archived_at IS NULL AND c.predicate <> 'memory.statement'",
     "AND (c.target_subject_id IS NULL OR t.id IS NOT NULL)", restrictions,
     "ORDER BY c.updated_at DESC, c.id ASC LIMIT ?",
   ].join(" ");
