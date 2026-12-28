@@ -6,8 +6,9 @@
  * whose SHA-256 is configured on the server. Browser, cookie and reverse-proxy
  * requests are refused, so the route is usable only by a process that talks to
  * the loopback listener directly. The only writes are the owner's own memory
- * commands and proposals (#582, separate flags). The caller sends one message,
- * says when it is a voice transcript (then a memory command waits for "ano"), and
+ * commands and proposals (#582, separate flags) and the write tools of the gateway
+ * (second switch). The caller sends one message, says when it is a voice transcript
+ * (then a memory command or an action waits for "ano"), and
  * may name its conversation; earlier messages of that conversation are
  * remembered only here, in memory. Without a name nothing is remembered. With the tool gateway on,
  * the owner gets the same read tools as in the browser chat.
@@ -22,7 +23,7 @@ import {
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
-import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
+import {completeLocalOnly,completeLocalOnlyWithTools,runConfirmedWrites,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage,type ToolUse} from "../../../../lib/server-ai-provider";
 import {directLoopbackRequest,serviceTokenMatches} from "../../../../lib/service-assistant-token";
 import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything} from "../../../../lib/service-assistant-history";
@@ -32,6 +33,7 @@ import {changesMemory,handleMemoryCommand,withoutStoredClaim} from "../../../../
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
+import {createVoiceConfirmation} from "../../../../lib/voice-confirmation";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import type {TargetStagingReadStore} from "../../../../lib/target-task-staging-reader";
 
@@ -55,6 +57,9 @@ const conversationId=/^[A-Za-z0-9._:-]{1,128}$/;
 const MAX_MESSAGE=2000;
 /** The caller accepts 8 KiB; a longer answer goes out without a proposal. */
 const MAX_REPLY_WITH_OFFER=7*1024;
+
+/** Actions heard in a transcript and shown to the owner, waiting for a yes. */
+const spokenActions=createVoiceConfirmation<{calls:readonly ToolUse[];question:string}>();
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
 
@@ -138,6 +143,16 @@ export async function POST(request:Request):Promise<Response>{
       audit("rejected","private_model_unavailable");
       return answer(503,"private_model_unavailable");
     }
+    // Any message uses up what waits in its conversation.
+    const heard=conversation===undefined?null:spokenActions.take(historyScope(store,first),conversation,message);
+    if(heard&&unchanged()){
+      if(ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation!,message);
+      const reply=heard==="late"?"Na potvrzení už je pozdě, nic jsem neprovedla. Řekni nebo napiš mi to prosím znovu."
+        :await runConfirmedWrites(heard.value.calls,heard.value.question,request);
+      rememberExchange(historyScope(store,first),conversation!,{question:message,answer:reply,at:new Date()},scopeNow);
+      audit("allowed",heard==="late"?"confirmed_late":"confirmed");
+      return Response.json({message:reply},{headers});
+    }
     if(!ownerMemoryEnabled())dropWaiting();
     if(ownerMemoryEnabled()&&unchanged()){
       dropExpiredProposals();
@@ -208,19 +223,21 @@ export async function POST(request:Request):Promise<Response>{
     const plainMessages=(content:string):LocalAIMessage[]=>addMemory<LocalAIMessage>([
       {role:"system",content:content+(ownerMemoryEnabled()?MEMORY_RULE:"")},...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
         [{role:"user",content:question},{role:"assistant",content:answer}]),question],known);
-    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request,
-        known.length?plainMessages(targetAssistantSystemPrompt(message,context,now,false,earlier)):undefined):
+    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request,{confirmWrites:transcript,
+        personal:known.length?plainMessages(targetAssistantSystemPrompt(message,context,now,false,earlier)):undefined}):
       await completeLocalOnly(plainMessages(system.content),signal);
     const after=release();
     // The receipt of a finished action is never withheld: a 409 would make the caller ask, and so act, again.
     if(after&&!(result.ok&&result.acted)){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     // A question answered from a connector is not something the owner says about themselves.
-    const found=result.toolCalls?.length?null:await findStatement(message,signal);
+    const found=result.toolCalls?.length||result.pending?null:await findStatement(message,signal);
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
-    const plain=withTools?withoutMarkdown(result.message):result.message;
-    const reply=ownerMemoryEnabled()&&!result.acted&&!result.toolCalls?.length?withoutStoredClaim(plain):plain;
+    if(result.pending&&conversation!==undefined)spokenActions.awaitYes(scope,conversation,{calls:result.pending,question:message});
+    const plain=result.pending&&conversation===undefined?"Z hlasové zprávy tohle neudělám. Napiš mi to prosím."
+      :withTools&&!result.pending?withoutMarkdown(result.message):result.message;
+    const reply=ownerMemoryEnabled()&&!result.acted&&!result.pending&&!result.toolCalls?.length?withoutStoredClaim(plain):plain;
     const offer=signal.aborted||Buffer.byteLength(reply)>MAX_REPLY_WITH_OFFER?null:offerStatement(found);
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     if(conversation!==undefined)

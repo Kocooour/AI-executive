@@ -163,8 +163,9 @@ function localFailureCode(error: unknown): string {
 }
 
 export type LocalOnlyResult =
-  /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context. */
-  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean}
+  /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context.
+   * `pending`: writes that wait for the user's yes, none of them made; the message asks for it. */
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean; pending?: readonly ToolUse[]}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -400,10 +401,11 @@ export async function completeServerAIWithTools(
  * used none and no connector covers the topic. So the memory never meets what a connector returned: on the real model
  * it replaced values from tools, and foreign text next to it could ask for it. */
 export async function completeLocalOnlyWithTools(
-  messages: readonly LocalToolMessage[], request: Request, personal?: readonly LocalAIMessage[],
+  messages: readonly LocalToolMessage[], request: Request,
+  { personal, ...options }: { confirmWrites?: boolean; personal?: readonly LocalAIMessage[] } = {},
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
-  const result = await runLocalToolLoop(messages, request);
+  const result = await runLocalToolLoop(messages, request, options);
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
   if (personal && result.general && !request.signal.aborted) {
     const second = await completeLocalOnly(personal, request.signal);
@@ -412,9 +414,34 @@ export async function completeLocalOnlyWithTools(
     if (second.ok && !inventsAmount(second.message, sources)) return second;
     if (request.signal.aborted) return {ok: false, code: "model_unavailable"};
   }
-  return {ok: true, message: targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted};
+  // What waits for a yes is shown exactly as it would run.
+  return {ok: true, message: result.pending ? result.message : targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
+    ...(result.pending ? {pending: result.pending} : {})};
 }
 
+/** Makes the writes the user has confirmed, exactly as they were shown and without the model. Returns the receipts. */
+export async function runConfirmedWrites(calls: readonly ToolUse[], question: string, request: Request): Promise<string> {
+  const { getStartupToolGateway, NOT_WRITTEN } = await import("./tool-gateway");
+  const signal = AbortSignal.any([AbortSignal.timeout(CONFIRMED_WRITES_TIMEOUT_MS), request.signal]);
+  const receipts: string[] = [];
+  let gateway: ToolGatewayRequest | null | undefined;
+  try {
+    gateway = await getStartupToolGateway()?.openRequest(request, { signal, expired: () => signal.aborted }, [], [question]);
+    for (const { name, arguments: text } of calls) {
+      const result = await gateway?.call(name, JSON.parse(text), Buffer.byteLength(text));
+      receipts.push(result?.receipt ?? NOT_WRITTEN);
+    }
+  } catch {
+    console.error("Confirmed writes failed");
+    // call() reports its own failures, so nothing was sent for the missing ones.
+    while (receipts.length < calls.length) receipts.push(NOT_WRITTEN);
+  } finally {
+    await gateway?.close().catch(() => undefined);
+  }
+  return receipts.join("\n");
+}
+
+const CONFIRMED_WRITES_TIMEOUT_MS = 40_000;
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
 // "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
 const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
@@ -432,8 +459,8 @@ const WRITE_ALLOWED = "Výjimka ze zákazu změn: když poslední dotaz přímo 
 async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
-  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; general?: boolean } | null> {
+  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean } = {},
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; general?: boolean; pending?: ToolUse[] } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -445,6 +472,7 @@ async function runLocalToolLoop(
   const receipts: string[] = [];
   // A write with wrong arguments. The model may still correct it, so it counts only when no other follows.
   let refused: string | null = null;
+  const pending: ToolUse[] = [], asks: string[] = [];
   const done = () => [...receipts, ...(refused ? [refused] : [])];
   try {
     const startedAt = performance.now();
@@ -462,7 +490,7 @@ async function runLocalToolLoop(
       // The previous question too, so that "A kdy se to stalo?" keeps the tools of its topic.
       const questions = initialMessages.flatMap(({ role, content }) => role === "user" && content ? [content] : []).slice(-2);
       gateway = (await getStartupToolGateway()?.openRequest(
-        request, { signal, expired }, options.proposalTools, questions)) ?? null;
+        request, { signal, expired }, options.proposalTools, questions, options.confirmWrites)) ?? null;
     }
 
     const messages: LocalToolMessage[] = [...initialMessages];
@@ -534,6 +562,10 @@ async function runLocalToolLoop(
         // Only the receipts say what was done. The model's own words are dropped even when it read some data:
         // it adds actions that never happened, and those cannot be told from the data.
         const rest = reads ? [ASK_SEPARATELY] : [];
+        if (pending.length) {
+          return { message: [...done(), `Mám provést tohle? ${asks.join("; ")}. Napiš „ano“, platí to 10 minut.`, ...rest].join("\n"),
+            proposals, toolCalls, pending };
+        }
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.
         if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
@@ -558,6 +590,11 @@ async function runLocalToolLoop(
         // Only calls that brought data: a refused or failed one is no source for an answer.
         const data = result?.content.startsWith("<external_tool_data") === true;
         if (data) reads++;
+        if (result?.pending) {
+          pending.push({ ...toolCall.function });
+          asks.push(result.pending);
+          refused = null;
+        }
         if (result?.receipt) {
           const correctable = result.content === "invalid_arguments";
           refused = correctable ? result.receipt : null;

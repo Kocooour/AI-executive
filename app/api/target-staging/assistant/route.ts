@@ -233,7 +233,7 @@ export async function POST(request:Request):Promise<Response>{
     const plainMessages=():LocalAIMessage[]=>addMemory<LocalAIMessage>([{role:"system",
       content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,false)+(withMemory?MEMORY_RULE:"")},...messages],known);
     const result=withTools
-      ?await completeLocalOnlyWithTools([system,...messages],request,known.length?plainMessages():undefined)
+      ?await completeLocalOnlyWithTools([system,...messages],request,{personal:known.length?plainMessages():undefined})
       :await completeLocalOnly(plainMessages(),request.signal);
     // A question answered from a connector is not something the owner says about themselves.
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
