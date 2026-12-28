@@ -122,6 +122,20 @@ test("cancel during final cookie verification clears checking state and ignores 
   chat.dispose();
 });
 
+test("a server notice is shown under the answer but never sent back",async()=>{
+  const sent=[];
+  const chat=createTargetChat({generation,current:()=>true,onRefusal:()=>{},
+    fetch:async(_,init)=>{
+      if(init.method==="GET")return new Response(null,{status:204});
+      sent.push(init.body);const {headers}=ok("x");
+      return Response.json({message:"reply",notice:"Mám si zapamatovat (3)?"},{headers});
+    }});
+  await chat.send("first");await chat.send("next");
+  assert.equal(chat.snapshot().messages[1].notice,"Mám si zapamatovat (3)?");
+  assert.deepEqual(JSON.parse(sent[1]).messages,[{role:"user",content:"first"},{role:"assistant",content:"reply"},{role:"user",content:"next"}]);
+  chat.dispose();
+});
+
 test("after a memory command the shown transcript is no longer sent back",async()=>{
   const sent=[];let restart=false;
   const chat=createTargetChat({generation,current:()=>true,onRefusal:()=>{},
