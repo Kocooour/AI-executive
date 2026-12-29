@@ -398,7 +398,7 @@ export async function completeServerAIWithTools(
 
 /** completeLocalOnly for the target chat with the tools of an enabled gateway. No proposals. */
 export async function completeLocalOnlyWithTools(
-  messages: readonly LocalToolMessage[], request: Request, options: { confirmWrites?: boolean } = {},
+  messages: readonly LocalToolMessage[], request: Request, options: { confirmWrites?: boolean; readOnly?: boolean } = {},
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request, options);
@@ -448,7 +448,7 @@ const WRITE_ALLOWED = "Výjimka ze zákazu změn: když poslední dotaz přímo 
 async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
-  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean } = {},
+  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean; readOnly?: boolean } = {},
 ): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[] } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
@@ -479,7 +479,7 @@ async function runLocalToolLoop(
       // The previous question too, so that "A kdy se to stalo?" keeps the tools of its topic.
       const questions = initialMessages.flatMap(({ role, content }) => role === "user" && content ? [content] : []).slice(-2);
       gateway = (await getStartupToolGateway()?.openRequest(
-        request, { signal, expired }, options.proposalTools, questions, options.confirmWrites)) ?? null;
+        request, { signal, expired }, options.proposalTools, questions, options.confirmWrites, options.readOnly)) ?? null;
     }
 
     const messages: LocalToolMessage[] = [...initialMessages];
@@ -487,7 +487,7 @@ async function runLocalToolLoop(
     const question = initialMessages.at(-1)?.content ?? "";
     const current = [...initialMessages.filter(({ role }) => role === "system"), ...initialMessages.slice(-1)];
     const writeTopic = gateway?.writeTopic === true;
-    if (writeTopic && messages[0]?.role === "system") {
+    if (writeTopic && !options.readOnly && messages[0]?.role === "system") {
       messages[0] = { role: "system", content: `${messages[0].content}\n${WRITE_ALLOWED}` };
     }
     let reads = 0;
@@ -558,7 +558,9 @@ async function runLocalToolLoop(
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.
         if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
-          return { message: [NOTHING_DONE, ...rest].join(" "), proposals, toolCalls };
+          // A read-only question may just share its topic with an action ("Svítí světla?"), so what was read stays.
+          const read = options.readOnly && reads && !invented ? [message] : rest;
+          return { message: [NOTHING_DONE, ...read].join(" "), proposals, toolCalls };
         }
         return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
       }
