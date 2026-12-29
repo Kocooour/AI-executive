@@ -124,7 +124,7 @@ test("a write runs only when the message names its arguments", async t => {
 });
 
 test("several arguments must be named together", async t => {
-  const connector = { offerWhen: ["zapni", "vypni", "vypnout", "přines"], tools: [{ ...readTool("act.switch"), permission: "write",
+  const connector = { dailyLimit: 100, offerWhen: ["zapni", "vypni", "vypnout", "přines"], tools: [{ ...readTool("act.switch"), permission: "write",
     argumentsSchema: { type: "object", additionalProperties: false, required: ["place", "state"], properties: {
       place: { type: "string", enum: ["Shed", "Attic", "Cave"] }, state: { type: "string", enum: ["on", "off"] } } },
     namedBy: { place: { Shed: ["kůln*"], Attic: ["půd*"], Cave: ["jeskyn*"] }, state: { on: ["zapn*"], off: ["vypn*"] } } }] };
@@ -155,10 +155,12 @@ test("several arguments must be named together", async t => {
     ["Vypni v kůlně, ne na půdě.", "Shed off"],
     ["Vypni v kůlně kromě půdy", ""],
     ["Nevypínej v kůlně a na půdě, vypni v jeskyni.", "Cave off"],
+    ["Nezapni v kůlně, zapni na půdě.", "Attic on"],
+    ["Nemůžeš vypnout v kůlně?", "Shed off"],
     ["Nezapomeň vypnout v kůlně.", "Shed off"],
     ["vypni v kůlně zapni rádio", ""],
   ]) assert.equal(await allowed(question), expected, question);
-  assert.equal(writer.calls.length, 20);
+  assert.equal(writer.calls.length, 22);
 });
 
 test("a part of a place is not mistaken for the whole", async t => {

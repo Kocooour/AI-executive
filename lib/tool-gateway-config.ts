@@ -187,8 +187,8 @@ export function offersConnector(connector: Connector, questions: readonly string
 
 const CLAUSE_END = /[,;.!?&+\n–—]+|(?<![\p{L}\p{N}])(?:a|i|ale|pak|potom|nebo)(?![\p{L}\p{N}])/u;
 
-/** "…, ne na půdě", "kromě půdy", "nezhasínej na půdě". "Nezapomeň …" and "Nemůžeš …?" still ask for it. */
-const EXCLUDES = /(?<![\p{L}\p{N}])(?:ne|nikoliv?|krome|mimo|bez|misto|nech(?:ej|te|ejte)?|ne\p{L}+[eu]j(?:te)?)(?![\p{L}\p{N}])/u;
+/** "…, ne na půdě", "kromě půdy", "nechci na půdě". "Nezapomeň …" and "Nemůžeš …?" still ask for it. */
+const EXCLUDES = /(?<![\p{L}\p{N}])(?:ne|nikoliv?|krome|mimo|bez|misto|(?!nezapom|nemuz|nemoh|nej|neco|nek)ne\p{L}+)(?![\p{L}\p{N}])/u;
 
 /** "Přepni to v kůlně a na půdě." has two parts, each may be a request of its own. */
 export function messageParts(question: string): string[] {
