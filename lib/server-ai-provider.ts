@@ -602,8 +602,8 @@ async function runLocalToolLoop(
           return { message: [NOTHING_DONE, ...read].join(" "), proposals, toolCalls };
         }
         const unverified = invented || announced || unreachable;
-        // Nothing may cover up a tool that failed.
-        if (general && !unverified && !seen.size) {
+        // Nothing may cover up a tool that failed or a refused action.
+        if (general && !unverified && !seen.size && !REFUSAL.test(message)) {
           if (withMemory === undefined) withMemory = await personalAnswer().catch(() => null);
           if (withMemory) return { message: withMemory.message, proposals, toolCalls };
         }
