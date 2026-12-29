@@ -164,8 +164,9 @@ function localFailureCode(error: unknown): string {
 
 export type LocalOnlyResult =
   /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context.
-   * `pending`: writes that wait for the user's yes, none of them made; the message asks for it. */
-  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean; pending?: readonly ToolUse[]}
+   * `pending`: writes that wait for the user's yes, none of them made; the message asks for it,
+   * `pendingText` only says what they are. */
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean; pending?: readonly ToolUse[]; pendingText?: string}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -405,7 +406,7 @@ export async function completeLocalOnlyWithTools(
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
   // What waits for a yes is shown exactly as it would run.
   return {ok: true, message: result.pending ? result.message : targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
-    ...(result.pending ? {pending: result.pending} : {})};
+    ...(result.pending ? {pending: result.pending, pendingText: result.pendingText} : {})};
 }
 
 /** Makes the writes the user has confirmed, exactly as they were shown and without the model. Returns the receipts. */
@@ -449,7 +450,7 @@ async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean; readOnly?: boolean } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[] } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[]; pendingText?: string } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -553,7 +554,7 @@ async function runLocalToolLoop(
         const rest = reads ? [ASK_SEPARATELY] : [];
         if (pending.length) {
           return { message: [...done(), `Mám provést tohle? ${asks.join("; ")}. Napiš „ano“, platí to 10 minut.`, ...rest].join("\n"),
-            proposals, toolCalls, pending };
+            proposals, toolCalls, pending, pendingText: asks.join("; ") };
         }
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.

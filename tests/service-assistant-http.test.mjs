@@ -320,6 +320,32 @@ test("service route offers the gateway's read tools for the owner and returns pl
       await request({message:"ano"},NEXT_DIRECT);
     }
     assert.deepEqual(calls,[]);
+    // A planned action is only described, then made once and only at its time.
+    calls.length=0;
+    const send=async body=>{const response=await request(body,NEXT_DIRECT);return {status:response.status,...await response.json()};};
+    const runAt=Date.now()+60*60000,prepared=await send({message:"Zapiš to.",prepareFor:runAt});
+    assert.deepEqual([prepared.status,typeof prepared.message,calls.length],[200,"string",0]);
+    assert.match(prepared.action,/^[0-9a-f-]{36}$/);assert.doesNotMatch(prepared.message,/ano/);
+    const real=Date.now,when=async(at,body)=>{Date.now=()=>at;try{return await send(body);}finally{Date.now=real;}};
+    const run={action:prepared.action};
+    assert.equal((await send(run)).status,409);
+    assert.equal((await when(runAt+6*60000,run)).status,409);
+    await send({message:"ano"});assert.deepEqual(calls,[]);
+    process.env.AI_EXECUTIVE_TOOL_WRITES="0";
+    const other=await send({message:"Zapiš to.",prepareFor:runAt});assert.equal(other.action,undefined);
+    process.env.AI_EXECUTIVE_TOOL_WRITES="1";
+    assert.deepEqual(await when(runAt+1000,run),{status:200,message:"CONNECTOR-DATA-CANARY"});assert.deepEqual(calls,["write_item"]);
+    assert.equal((await when(runAt+2000,run)).status,409);assert.equal(calls.length,1);
+    const dropped=await send({message:"Zapiš to.",prepareFor:runAt});
+    assert.deepEqual(await send({action:dropped.action,cancel:true}),{status:200,cancelled:true});
+    assert.equal((await when(runAt,{action:dropped.action})).status,409);assert.equal(calls.length,1);
+    // The switch is checked again when the time comes.
+    const off=await send({message:"Zapiš to.",prepareFor:runAt});process.env.AI_EXECUTIVE_TOOL_WRITES="0";
+    assert.equal((await when(runAt,{action:off.action})).message,"Povel se neprovedl.");process.env.AI_EXECUTIVE_TOOL_WRITES="1";
+    assert.equal(calls.length,1);
+    for(const bad of [{prepareFor:Date.now()-1},{prepareFor:Date.now()+8*86400000},{prepareFor:"x"},{prepareFor:runAt,readOnly:true},{prepareFor:runAt,conversation:"v1"}])
+      assert.equal((await send({message:"Zapiš to.",...bad})).status,400);
+    for(const bad of [{action:"x"},{action:prepared.action,message:"x"},{action:prepared.action,cancel:"1"}])assert.equal((await send(bad)).status,400);
     // Not even when a statement is forgotten meanwhile, which withholds every other answer.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");

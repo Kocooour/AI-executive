@@ -217,6 +217,12 @@ export function applySchema(database: DatabaseSync) {
       utc_day TEXT NOT NULL,
       calls INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS planned_actions (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL,
+      run_at INTEGER NOT NULL,
+      payload TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS security_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at INTEGER NOT NULL,
