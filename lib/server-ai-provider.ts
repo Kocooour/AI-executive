@@ -459,10 +459,10 @@ async function runLocalToolLoop(
   const toolCalls: ToolUse[] = [];
   // What the write tools did. Once there is one, no failure may hide it from the user.
   const receipts: string[] = [];
-  // A write with wrong arguments. The model may still correct it, so it counts only when no other follows.
-  let refused: string | null = null;
+  // Writes with wrong arguments. The model may still correct one, see `corrected`.
+  let refused: { receipt: string; round: number }[] = [];
   const pending: ToolUse[] = [], asks: string[] = [];
-  const done = () => [...receipts, ...(refused ? [refused] : [])];
+  const done = () => [...receipts, ...new Set(refused.map(({ receipt }) => receipt))];
   try {
     const startedAt = performance.now();
     const maxToolCalls = 4;
@@ -573,6 +573,11 @@ async function runLocalToolLoop(
       diagnostic = "invalid_tool_calls";
       const calls = parseToolCalls(choice.message.tool_calls, maxToolCalls, seen);
       messages.push({ role: "assistant", content: null, tool_calls: calls.map(call => call.toolCall) });
+      // A later write corrects the refused one only when the message asks for a single thing. Otherwise it may
+      // be the next request, and the user has to learn that the refused one was not done.
+      const corrected = () => {
+        if (gateway?.singleRequest) refused = refused.filter(earlier => earlier.round === round);
+      };
       for (const { toolCall, args, argumentBytes } of calls) {
         if (!local() || expired()) throw new Error("local_tool_request_closed");
         const result = await gateway?.call(toolCall.function.name, args, argumentBytes);
@@ -583,12 +588,15 @@ async function runLocalToolLoop(
         if (result?.pending) {
           pending.push({ ...toolCall.function });
           asks.push(result.pending);
-          refused = null;
+          corrected();
         }
         if (result?.receipt) {
-          const correctable = result.content === "invalid_arguments";
-          refused = correctable ? result.receipt : null;
-          if (!correctable) receipts.push(result.receipt);
+          if (result.content === "invalid_arguments") {
+            refused.push({ receipt: result.receipt, round });
+          } else {
+            corrected();
+            receipts.push(result.receipt);
+          }
         }
         if (result?.proposal || result?.receipt || data) toolCalls.push({ ...toolCall.function });
         messages.push({ role: "tool", tool_call_id: toolCall.id, content: result?.content ?? "tool_unavailable" });

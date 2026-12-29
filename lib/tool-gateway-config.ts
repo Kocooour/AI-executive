@@ -21,7 +21,7 @@ interface ToolConfig {
   maxResultBytes: number;
   description?: string;
   resultFields?: string[];
-  namedBy?: Record<string, Record<string, string[]>>;
+  namedBy?: Record<string, Record<string, string[] | { all: string[][]; none?: string[] }>>;
 }
 
 interface ConnectorConfig {
@@ -44,14 +44,17 @@ export interface RegisteredTool {
   validate: ValidateFunction;
 }
 
+/** The message has a word of every pattern in `all` and no word of `none`. */
+interface ArgumentName { all: RegExp[]; none?: RegExp }
+
 export interface ConnectorTool extends RegisteredTool {
   mcpName: string;
   connectorId: string;
   maxResultBytes: number;
   /** Object keys kept in JSON results at every level. Without it results stay whole. */
   resultFields?: ReadonlySet<string>;
-  /** For an argument and its value, the words of which the user's message must contain one. */
-  namedBy?: ReadonlyMap<string, ReadonlyMap<string, RegExp>>;
+  /** For an argument and its value, how the user's message must name it. */
+  namedBy?: ReadonlyMap<string, ReadonlyMap<string, ArgumentName>>;
 }
 
 export interface Connector {
@@ -71,6 +74,12 @@ export interface Connector {
 const words = {
   type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
   items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
+};
+const argumentName = {
+  anyOf: [words, {
+    type: "object", additionalProperties: false, required: ["all"],
+    properties: { all: { type: "array", minItems: 1, maxItems: 8, items: words }, none: words },
+  }],
 };
 const ajv = new Ajv({ ownProperties: true });
 const validateConfig = ajv.compile({
@@ -115,7 +124,7 @@ const validateConfig = ajv.compile({
                 },
                 namedBy: {
                   type: "object", minProperties: 1,
-                  additionalProperties: { type: "object", minProperties: 1, additionalProperties: words },
+                  additionalProperties: { type: "object", minProperties: 1, additionalProperties: argumentName },
                 },
               },
             },
@@ -176,11 +185,44 @@ export function offersConnector(connector: Connector, questions: readonly string
   return !offerWhen || relevant.some(question => offerWhen.test(plainText(question)));
 }
 
-/** The model replaces a name it does not know with a similar one from the list. The message itself decides. */
-export function namesArguments(tool: ConnectorTool, args: Record<string, unknown>, question: string): boolean {
+const CLAUSE_END = /[,;.!?&+\n–—]+|(?<![\p{L}\p{N}])(?:a|i|ale|pak|potom|nebo)(?![\p{L}\p{N}])/u;
+
+/** "Přepni to v kůlně a na půdě." has two parts, each may be a request of its own. */
+export function messageParts(question: string): string[] {
+  return plainText(question).split(CLAUSE_END).map(part => part.trim()).filter(Boolean);
+}
+
+/**
+ * The model replaces a name it does not know with a similar one from the list. The message itself decides.
+ * Several arguments must be named together, so that two requests in one message cannot be mixed up.
+ */
+export function namesArguments(
+  { offerWhen }: Pick<Connector, "offerWhen">, tool: ConnectorTool, args: Record<string, unknown>, question: string,
+): boolean {
   const text = plainText(question);
-  return Array.from(tool.namedBy ?? []).every(([argument, values]) =>
-    values.get(String(args[argument]))?.test(text) === true);
+  const named = Array.from(tool.namedBy ?? [], ([argument, values]) =>
+    ({ names: Array.from(values.values()), wanted: values.get(String(args[argument])) }));
+  const matches = (part: string, { all }: ArgumentName) => all.every(word => word.test(part));
+  // A word of a narrower or a different target counts wherever it stands: "Přepni to v kůlně, jen lampu."
+  if (named.some(({ wanted }) => !wanted || wanted.none?.test(text))) return false;
+  if (named.length < 2) return named.every(({ wanted }) => matches(text, wanted!));
+
+  const everywhere = (pattern: RegExp) => new RegExp(pattern.source, "gu");
+  const mentions = (part: string, names: readonly ArgumentName[]) => names.some(name => matches(part, name));
+  const without = (part: string, { all }: ArgumentName) => all.reduce((rest, word) => rest.replace(everywhere(word), " "), part);
+  const requests = (part: string) => offerWhen ? new Set(part.match(everywhere(offerWhen))).size : 0;
+  // Without punctuation or a conjunction, two requests in one part cannot be told apart.
+  const mixed = (part: string) => requests(part) > 1 ||
+    named.filter(({ names, wanted }) => mentions(without(part, wanted!), names)).length > 1;
+  const parts = messageParts(question);
+  return parts.some((part, index) => !mixed(part) && named.every(({ names, wanted }) => {
+    if (mentions(part, names)) return matches(part, wanted!);
+    // "… a na půdě" only continues a request next to it. Between two different ones it is unclear which.
+    if (requests(part)) return false;
+    const neighbours = [parts.slice(0, index).reverse(), parts.slice(index + 1)]
+      .flatMap(side => side.find(requests) ?? []).filter(neighbour => mentions(neighbour, names));
+    return neighbours.length > 0 && neighbours.every(neighbour => matches(neighbour, wanted!) && !mixed(neighbour));
+  }));
 }
 
 /** A listed argument must be required and every value needs its words, so that nothing slips through unchecked. */
@@ -191,7 +233,10 @@ function namedByPatterns({ namedBy, permission, argumentsSchema }: ToolConfig): 
     const allowed: unknown = argumentsSchema.properties?.[argument]?.enum;
     const named = Object.keys(values);
     if (!argumentsSchema.required?.includes(argument) || !Array.isArray(allowed) || allowed.length !== named.length || !allowed.every(value => named.includes(value))) invalidConfiguration();
-    return [argument, new Map(Object.entries(values).map(([value, terms]) => [value, wordPattern(terms)]))];
+    return [argument, new Map(Object.entries(values).map(([value, name]) => {
+      const { all, none } = Array.isArray(name) ? { all: [name], none: undefined } : name;
+      return [value, { all: all.map(wordPattern), none: none && wordPattern(none) }];
+    }))];
   }));
 }
 

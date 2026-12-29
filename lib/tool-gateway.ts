@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordSecurityEvent } from "./security-audit";
 import { getDatabase } from "./server-store";
 import {
-  loadConnectorConfig, namesArguments, offersConnector, registerTool, toolGatewayEnabled, toolWritesEnabled,
+  loadConnectorConfig, messageParts, namesArguments, offersConnector, registerTool, toolGatewayEnabled, toolWritesEnabled,
   type Connector, type ProposalTool, type RegisteredTool,
 } from "./tool-gateway-config";
 import { ConnectorCredentialError, createConnectorCredentials } from "./tool-gateway-credentials";
@@ -27,6 +27,8 @@ export interface ToolGatewayRequest {
   readonly topic: "available" | "unavailable" | null;
   /** The last question asks for an action of a configured write connector, whether or not it answers. */
   readonly writeTopic: boolean;
+  /** The last question has only one part, so a later write corrects the refused one and is no other request. */
+  readonly singleRequest: boolean;
   modelTools(): ReturnType<typeof toolDescription>[];
   call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult>;
   close(): Promise<void>;
@@ -185,6 +187,7 @@ export function loadToolGateway() {
       const available = new Set(Array.from(tools.values(), ({ connector }) => connector));
       return {
         topic: !onTopic.length ? null : onTopic.some(connector => available.has(connector)) ? "available" : "unavailable",
+        singleRequest: messageParts(questions.at(-1) ?? "").length < 2,
         writeTopic: onTopic.some(connector => connector.writes),
         modelTools() {
           if (!active() || attempts >= MAX_TOOL_CALLS) return [];
@@ -215,7 +218,7 @@ export function loadToolGateway() {
           attempts++;
           if (busy || !tool || ((proposal || writes) && receivedExternalData) || (writes && !toolWritesEnabled())) return reject("tool_unavailable");
           if (argumentBytes > MAX_TOOL_ARGUMENT_BYTES || !tool.validate(args)) return reject("invalid_arguments");
-          if (writes && external && !namesArguments(external.tool, args, questions.at(-1) ?? "")) return reject("invalid_arguments", NOT_NAMED);
+          if (writes && external && !namesArguments(external.connector, external.tool, args, questions.at(-1) ?? "")) return reject("invalid_arguments", NOT_NAMED);
 
           if (proposal) {
             report("proposed");
