@@ -498,7 +498,7 @@ async function runLocalToolLoop(
     let reads = 0;
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
-    const ask = async (asked: readonly LocalToolMessage[], tools: ReturnType<ToolGatewayRequest["modelTools"]>, round: number) => {
+    const ask = async (asked: readonly LocalToolMessage[], tools: ReturnType<ToolGatewayRequest["modelTools"]>, round: number, limit = signal) => {
       if (!local() || expired()) throw new Error("local_tool_request_closed");
       const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
@@ -510,7 +510,7 @@ async function runLocalToolLoop(
           ...(tools.length ? { tools } : {}),
           temperature: 0, max_tokens: 1200, chat_template_kwargs: { enable_thinking: false },
         }),
-        signal,
+        signal: limit,
         redirect: "error",
         cache: "no-store",
       });
@@ -527,25 +527,28 @@ async function runLocalToolLoop(
     };
     const spokeOfTool = (message: string, tools: ReturnType<ToolGatewayRequest["modelTools"]>) =>
       WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name));
-    /** An answer given with the memory, null when the model wants a tool or the amount has no source. */
+    /** An answer given with the memory, null when the model wants a tool, has no data or the amount has no source. */
     const personalAnswer = async (): Promise<{ message: string; certain: boolean } | null> => {
       const personal = options.personal!, tools = gateway?.modelTools() ?? [];
       try {
-        const choice = await ask(personal, tools, 0);
+        // Half of the time stays for the conversation without the memory.
+        const choice = await ask(personal, tools, 0, AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(timeoutMs / 2))]));
         const message = choice.finish_reason === "stop" && !choice.message.tool_calls?.length && typeof choice.message.content === "string"
           ? choice.message.content.replace(THINK_BLOCK, "").trim() : "";
         if (!message || THINK_TAG.test(message) || spokeOfTool(message, tools) ||
+            (tools.length && (CLAIMS_MISSING.test(message) || message.endsWith(":"))) ||
             inventsAmount(message, [...personal.filter(({ role }) => role === "system"), ...personal.slice(-1)])) return null;
         // "Na jídlo zbývá 5 000 Kč" may be a budget from the memory: with any amount the tools are asked first.
-        return { message, certain: !tools.length || !(inventsAmount(message, []) || CLAIMS_MISSING.test(message) || message.endsWith(":")) };
+        return { message, certain: !tools.length || !inventsAmount(message, []) };
       } catch {
         if (!local() || expired()) throw new Error("local_tool_request_closed");
         return null; // the conversation without the memory still answers
       }
     };
-    // A connector's topic and a follow-up on what a tool returned belong to the tools.
+    // A connector's topic and a follow-up on it or on what a tool returned belong to the tools. The web chat keeps no tool messages.
     const lastTurn = initialMessages.slice(0, -1).map(({ role }) => role).lastIndexOf("user");
-    const followsTool = lastTurn >= 0 && initialMessages.slice(lastTurn).some(({ role }) => role === "tool");
+    const followsTool = gateway?.followsTopic === true ||
+      lastTurn >= 0 && initialMessages.slice(lastTurn).some(({ role }) => role === "tool");
     const general = options.personal !== undefined && !gateway?.topic;
     let withMemory: Awaited<ReturnType<typeof personalAnswer>> | undefined;
     if (general && !followsTool) {
@@ -599,7 +602,8 @@ async function runLocalToolLoop(
           return { message: [NOTHING_DONE, ...read].join(" "), proposals, toolCalls };
         }
         const unverified = invented || announced || unreachable;
-        if (general && !unverified && !toolCalls.length) {
+        // Nothing may cover up a tool that failed.
+        if (general && !unverified && !seen.size) {
           if (withMemory === undefined) withMemory = await personalAnswer().catch(() => null);
           if (withMemory) return { message: withMemory.message, proposals, toolCalls };
         }

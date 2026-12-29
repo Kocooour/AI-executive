@@ -159,7 +159,10 @@ function claims(part: string): boolean {
 /** Replaces such a sentence with the truth; the rest of the answer stays. Not for an answer about a
  * finished action or from a connector, which may quote somebody. */
 export function withoutStoredClaim(answer: string): string {
-  const parts = answer.split(/(?<=[.!?…])(?<!\d\.(?=\s+[\p{Ll}\d]))(?=\s)|(?=\n)/u); // not inside "5. 1."
+  // Not inside "5. 1." or a quotation: a draft for somebody else stays whole.
+  let at = 0;
+  const parts = answer.replace(/[„“"][^„“”"]*[“”"]/gu, quoted => "x".repeat(quoted.length - 1) + (/[.!?…]./u.exec(quoted.slice(-2))?.[0][0] ?? "x"))
+    .split(/(?<=[.!?…])(?<!\d\.(?=\s+[\p{Ll}\d]))(?=\s)|(?=\n)/u).map(part => answer.slice(at, at += part.length));
   const kept = parts.filter(part => !claims(part));
   return kept.length === parts.length ? answer :
     [kept.join("").trim(), "Do paměti jsem nic neuložila. Začni zprávu slovy „Zapamatuj si, že“ a uložím to."].filter(Boolean).join("\n\n");

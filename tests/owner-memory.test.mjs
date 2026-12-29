@@ -63,7 +63,8 @@ test("the model's claim to have stored something is replaced by the truth",()=>{
   assert.equal(withoutStoredClaim("Zapamatováno. Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit"),"Dnes máš 2 úkoly:\n- Koupit svíčky\n- Uklidit\n\n"+truth);
   for(const text of ["Pamatuji si, že piješ čaj.","Nic jsem si neuložila.","Nemohu si ukládat informace.","Když napíšeš „Zapamatuj si, že“, uložím si to.","Dnes máš 2 úkoly.\n- Zapsat děti","Kam jsi to zapsal, nevím.","Zapamatuj si je podle barvy.",
     // True answers that only mention storing.
-    "V kalendáři nemáš nic zapsáno.","Nic takového nemám zaznamenáno.","Na účtu máš 5 000 Kč uloženo.","Dnes máš:\n- Ověřit, že je vše uloženo\n2. Faktura za elektřinu – zapsáno\n- Zapíšu si kurz","Úkol „Zapíšu si jazykový kurz“ máš na zítra.","Nevím, jestli jsem to uložila.","Budu na to pamatovat při plánování."])
+    "V kalendáři nemáš nic zapsáno.","Nic takového nemám zaznamenáno.","Na účtu máš 5 000 Kč uloženo.","Dnes máš:\n- Ověřit, že je vše uloženo\n2. Faktura za elektřinu – zapsáno\n- Zapíšu si kurz","Úkol „Zapíšu si jazykový kurz“ máš na zítra.","Nevím, jestli jsem to uložila.","Budu na to pamatovat při plánování.",
+    "Můžeš poslat: „Ahoj, schůzku jsem si zapsal. Přijdu v pět.“","Řekl: „Hotovo.“ Schůzka je v pět."])
     assert.equal(withoutStoredClaim(text),text,text);
 });
 

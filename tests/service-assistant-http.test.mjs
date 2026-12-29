@@ -254,7 +254,7 @@ test("service route offers the gateway's read tools for the owner and returns pl
         if(String(target).startsWith(connectorUrl))return passthrough(target,init);
         const content=answers[sent++];
         if(content===undefined)return new Response(null,{status:500});
-        return Response.json({choices:[content===null
+        return Response.json({choices:[content===null||content.arguments
           ?{finish_reason:"tool_calls",message:{role:"assistant",content,tool_calls:[{id:"n1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}
           :{finish_reason:"stop",message:{role:"assistant",content}}]});
       };
@@ -331,8 +331,8 @@ test("service route offers the gateway's read tools for the owner and returns pl
         if(String(target).startsWith(connectorUrl))return passthrough(target,init);
         sent.push(JSON.parse(init.body));const content=answers.shift();
         if(content===undefined)return new Response(null,{status:500});
-        return Response.json({choices:[content===null
-          ?{finish_reason:"tool_calls",message:{role:"assistant",content,tool_calls:[{id:"m1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}
+        return Response.json({choices:[content===null||content.arguments
+          ?{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:[{id:"m1",type:"function",function:{name:"demo__read_items",arguments:content?.arguments??"{}"}}]}}
           :{finish_reason:"stop",message:{role:"assistant",content}}]});
       };
       try{return [(await (await request({message,conversation:"m9"},NEXT_DIRECT)).json()).message,sent.map(body=>/MEMORY/.test(JSON.stringify(body)))
@@ -349,6 +349,10 @@ test("service route offers the gateway's read tools for the owner and returns pl
     calls.length=0;
     assert.deepEqual(await remembered("Kolik piju?",null,"Nevím."),["Nevím.",[true,false],[false,false]]);
     assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    // A follow-up on that topic: "no data" from the memory does not replace the answer, and neither does anything after a failed tool.
+    assert.deepEqual(await remembered("A Osudy?","Hašek.","Autor není k dispozici."),["Hašek.",[false,true],[true,true]]);
+    assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    assert.deepEqual(await remembered("A pak?",{arguments:"{\"x\":1}"},"Nezjistila jsem to.","Čaj."),["Nezjistila jsem to.",[false,false],[true,true]]);
     assert.deepEqual(calls,[]);
     globalThis.fetch=async(target,init)=>{
       if(String(target).startsWith(connectorUrl))return passthrough(target,init);
