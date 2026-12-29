@@ -4,7 +4,7 @@ import type { LumiApp } from "../use-lumi-app";
 import { localizeServerError } from "../../../lib/server-errors";
 import { pluralText } from "../../../lib/plural";
 
-// Settings → Calendars → iCloud (read-only CalDAV). The Apple ID and the app-specific password live only in this
+// Settings → Calendars → iCloud (CalDAV). The Apple ID and the app-specific password live only in this
 // component's state while a form is open: they are never written to local storage, IndexedDB or a draft, and the password
 // is cleared as soon as it has been sent. The server answers with a masked Apple ID, states and opaque calendar ids only.
 
@@ -15,6 +15,8 @@ interface AccountState {
   status: "ready" | "pending" | "stale" | "syncing" | "error" | "auth_failed";
   lastSuccessAt: number | null;
   lastError: string;
+  /** The one calendar Lumi may add events to; absent while the server does not allow it at all. */
+  writeCalendar?: string | null;
   calendars: ConnectedCalendar[];
 }
 type Mode = "idle" | "choose" | "password" | "edit";
@@ -138,6 +140,11 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
     return tr("icloudRefreshed");
   });
 
+  const chooseWriteCalendar = (calendar: string | null) => run("icloudWriteSaving", async () => {
+    await post({ action: "write-calendar", calendar });
+    return tr("icloudWriteSaved");
+  });
+
   const disconnect = async () => {
     if (!account) return;
     const confirmed = await askConfirm({ title: tr("icloudDisconnectTitle"), message: tr("icloudDisconnectConfirm").replace("{label}", () => account.label), confirmLabel: tr("disconnect"), danger: true });
@@ -194,10 +201,10 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
     <div className="icloudCalendar" aria-busy={busy}>
       <div className="sectionHeading">
         <div>
-          <h2>{tr("icloudTitle")}</h2>
-          <p>{tr("icloudInfo")}</p>
+          <h2>{tr(account?.writeCalendar === undefined ? "icloudTitle" : "icloudTitleWrites")}</h2>
+          <p>{tr(account?.writeCalendar === undefined ? "icloudInfo" : "icloudInfoWrites")}</p>
         </div>
-        <span className={`installStatus ${account && account.status !== "auth_failed" ? "installed" : ""}`}>{account ? tr("readOnly") : tr("notConnected")}</span>
+        <span className={`installStatus ${account && account.status !== "auth_failed" ? "installed" : ""}`}>{account ? tr(account.writeCalendar && account.status !== "auth_failed" ? "icloudAdds" : "readOnly") : tr("notConnected")}</span>
       </div>
       {loaded && !account && (
         <div className="icloudForm">
@@ -249,6 +256,17 @@ export function ICloudCalendarSettings({ app }: { app: LumiApp }) {
               </div>
             ))}
           </div>
+          {mode === "idle" && account.writeCalendar !== undefined && (
+            <div className="icloudForm">
+              <label>
+                {tr("icloudWriteTo")}
+                <select value={account.writeCalendar ?? ""} disabled={busy} onChange={(event) => chooseWriteCalendar(event.target.value || null)}>
+                  <option value="">{tr("icloudWriteNowhere")}</option>
+                  {account.calendars.map((calendar) => <option key={calendar.sourceId} value={calendar.id}>{calendar.label}</option>)}
+                </select>
+              </label>
+            </div>
+          )}
           {mode === "password" && (
             <div className="icloudForm">
               <p className="settingsHint">

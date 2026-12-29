@@ -19,6 +19,7 @@ import {
   storeICloudAccount,
   storedCredentials,
 } from "../../../../lib/icloud-calendar";
+import { chooseWriteCalendar } from "../../../../lib/service-events";
 import { enforceRateLimit, HttpInputError, readJsonBody, requireSameOrigin } from "../../../../lib/http-security";
 import { recordSecurityEvent } from "../../../../lib/security-audit";
 import { developerOnly, serverErrorKeys } from "../../../../lib/server-errors";
@@ -26,12 +27,12 @@ import { developerOnly, serverErrorKeys } from "../../../../lib/server-errors";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// The owner's iCloud calendar over CalDAV, read-only. Owner session only (the integration API token is not a session).
+// The owner's iCloud calendar over CalDAV. Here it is only read; `write-calendar` chooses where the service assistant may add events. Owner session only (the integration API token is not a session).
 // Responses never contain the Apple ID, the password or an iCloud address, and are never cached.
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
 
 const appleActions = new Set(["discover", "connect", "update-password", "calendars", "select"]);
-const knownActions = new Set([...appleActions, "refresh", "disconnect"]);
+const knownActions = new Set([...appleActions, "refresh", "disconnect", "write-calendar"]);
 
 // Only messages written in this code base are returned; anything else becomes a fixed text.
 function safeMessage(error: unknown) {
@@ -121,6 +122,11 @@ export async function POST(request: Request) {
       try { await refreshCalDavAccount(String(account.id)); }
       catch (error) { return json({ account: getICloudAccountState(), error: safeMessage(error), code: error instanceof CalDavAuthError ? "auth" : undefined }, 502); }
       recordSecurityEvent(request, "calendar.icloud.refresh", "allowed", { provider: "icloud" });
+      return json({ account: getICloudAccountState() });
+    }
+    if (action === "write-calendar") {
+      chooseWriteCalendar(body.calendar);
+      recordSecurityEvent(request, "calendar.icloud.write-calendar", "allowed", { provider: "icloud" });
       return json({ account: getICloudAccountState() });
     }
     if (action === "disconnect") {

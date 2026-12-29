@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomBytes, scryptSync } from "node:crypto";
 import test, { after, beforeEach } from "node:test";
 
-// iCloud calendar over CalDAV (read-only). Everything runs against a fake iCloud transport: no network.
+// iCloud calendar over CalDAV. Everything runs against a fake iCloud transport: no network.
 const dataDir = mkdtempSync(path.join(os.tmpdir(), "lumi-caldav-"));
 process.env.AI_EXECUTIVE_DATA_DIR = dataDir;
 process.env.AI_EXECUTIVE_AUTH_ENABLED = "true";
@@ -66,7 +66,7 @@ function writer({ d = "d", c = "c", defaultDav = false } = {}) {
 
 function fakeICloud({ appleId = APPLE_ID, password = PASSWORD, style = {}, home = homeEvents, work = workEvents, hook } = {}) {
   const log = [];
-  const state = { expected: `Basic ${Buffer.from(`${appleId}:${password}`).toString("base64")}`, home, work };
+  const state = { expected: `Basic ${Buffer.from(`${appleId}:${password}`).toString("base64")}`, home, work, put: new Map() };
   const w = writer(style);
   const { D, C } = w;
   const ok = (body) => ({ status: 207, location: null, body });
@@ -93,6 +93,11 @@ function fakeICloud({ appleId = APPLE_ID, password = PASSWORD, style = {}, home 
     }
     if (request.method === "PROPFIND" && url === `https://caldav.icloud.com/${DSID}/principal/`) {
       return ok(w.multistatus(w.response(`/${DSID}/principal/`, `<${C("calendar-home-set")}><${D("href")}>https://p42-caldav.icloud.com:443/${DSID}/calendars/</${D("href")}></${C("calendar-home-set")}>`)));
+    }
+    if (request.method === "PUT") {
+      const seen = state.put.has(url);
+      if (!seen) state.put.set(url, request);
+      return { status: seen ? 412 : 201, location: null, body: "" };
     }
     if (request.method === "PROPFIND" && url === HOME) return ok(calendarsXml());
     if (request.method === "REPORT" && url === `${HOME}home/`) return ok(report(state.home()));
@@ -453,6 +458,74 @@ test("select changes calendars and workspaces; a calendar that moves is fetched 
   await post({ action: "select", calendars: [{ id: work.id, workspaceId: "personal" }] });
   assert.equal(calendar.listCalendarEvents("work", now - day, now + 30 * day).length, 0);
   assert.equal((await post({ action: "select", calendars: [] })).status, 400);
+});
+
+test("a new event goes only to the chosen calendar, once, and never replaces anything", async () => {
+  resetCalDav();
+  let put = null;
+  const fake = fakeICloud({ hook: (request) => request.method === "PUT" && put ? put(request) : null });
+  calendar.setCalDavOptionsForTests(fake.options);
+  const { calendars } = JSON.parse((await post({ action: "discover", appleId: APPLE_ID, appPassword: PASSWORD })).text);
+  await post({ action: "connect", appleId: APPLE_ID, appPassword: PASSWORD, calendars: calendars.map(({ id }) => ({ id, workspaceId: "personal" })) });
+  const events = await import("../lib/service-events.ts");
+  const start = Date.parse(`${new Date(Date.now() + day).toISOString().slice(0, 10)}T09:30:00Z`);
+  const event = { title: "Zubař; kontrola, " + "ž".repeat(60), allDay: false, start, end: start + 60 * 60_000 };
+  const choose = (id) => post({ action: "write-calendar", calendar: id });
+  // Off: the state says nothing about writing and nothing can be chosen.
+  assert.equal("writeCalendar" in (await getState()).account, false);
+  assert.equal((await choose(calendars[1].id)).status, 400);
+  process.env.AI_EXECUTIVE_SERVICE_EVENTS_ENABLED = "true";
+  try {
+    assert.equal((await getState()).account.writeCalendar, null);
+    assert.equal(events.prepareEvent(event), null, "no calendar is chosen");
+    assert.equal((await choose("somewhere-else")).status, 400);
+    assert.equal(JSON.parse((await choose(calendars[1].id)).text).account.writeCalendar, calendars[1].id);
+    const { value, shown, note } = events.prepareEvent(event);
+    assert.match(shown, /^přidat do kalendáře „Práce“ událost „Zubař; kontrola/);
+    assert.match(note, /^Kryje se s „Týdenní porada“ \(/);
+    assert.equal(events.prepareEvent({ ...event, start: start + 4 * 60 * 60_000, end: start + 5 * 60 * 60_000 }).note, "");
+    // The first answer is lost after iCloud has stored the event: the repeat finds it there.
+    let lost = 0;
+    put = (request) => { if (lost++) return null; fake.state.put.set(request.url.toString(), request); throw new Error("connection lost"); };
+    assert.match(await events.addOwnerEvent(value, () => false), /^Událost jsem nepřidala/);
+    assert.match(await events.addOwnerEvent(value, () => true), /^Přidala jsem do kalendáře „Práce“/);
+    assert.deepEqual([lost, [...fake.state.put.keys()]], [2, [`${HOME}work/${value.uid}.ics`]]);
+    const [request] = fake.state.put.values();
+    assert.equal(request.headers["If-None-Match"], "*");
+    assert.ok(request.body.split("\r\n").every((line) => Buffer.byteLength(line) <= 75));
+    assert.doesNotMatch(request.body, /ATTENDEE|ORGANIZER|VALARM|RRULE/);
+    const [parsed] = await calendar.parseCalendar("s", "personal", request.body);
+    assert.deepEqual([parsed.title, parsed.start, parsed.end, parsed.allDay], [event.title, new Date(event.start).toISOString(), new Date(event.end).toISOString(), false]);
+    const whole = events.prepareEvent({ title: "Výlet", allDay: true, day: new Date(start).toISOString().slice(0, 10) }).value;
+    assert.match(events.eventCalendar(whole), new RegExp(`DTSTART;VALUE=DATE:${tomorrow}\r\nDTEND;VALUE=DATE:${inTwoDays}\r\n`));
+    // A refusal is certain, a silent server is not; neither is taken for success.
+    put = () => ({ status: 403, location: null, body: "" });
+    assert.match(await events.addOwnerEvent(whole, () => true), /^Událost jsem nepřidala/);
+    put = () => ({ status: 503, location: null, body: "" });
+    assert.match(await events.addOwnerEvent(whole, () => true), /^Nevím/);
+    put = () => ({ status: 307, location: "https://elsewhere.example/x.ics", body: "" });
+    assert.match(await events.addOwnerEvent(whole, () => true), /^Událost jsem nepřidala/);
+    // Nothing was sent: the event is over, or the application data was restored since.
+    put = () => assert.fail("sent");
+    assert.equal(await events.addOwnerEvent({ ...value, event: { ...event, start: Date.now() - 1000 } }, () => true), events.EVENT_OVER);
+    assert.match(await events.addOwnerEvent({ ...whole, restore: whole.restore + 1 }, () => true), /^Událost jsem nepřidala/);
+    assert.match(events.prepareEvent({ ...event, start: start + 100 * day, end: start + 100 * day + 60_000 }).note, /nezkontrolovala/);
+    // Another choice, or none, since the event was shown.
+    put = null;
+    const before = fake.state.put.size;
+    await choose(calendars[0].id);
+    assert.match(await events.addOwnerEvent(whole, () => true), /^Událost jsem nepřidala/);
+    await choose(null);
+    assert.match(await events.addOwnerEvent(whole, () => true), /^Událost jsem nepřidala/);
+    assert.equal(fake.state.put.size, before);
+    // A calendar connected again has to be chosen again.
+    await choose(calendars[1].id);
+    await post({ action: "select", calendars: [{ id: calendars[0].id, workspaceId: "personal" }] });
+    await post({ action: "select", calendars: calendars.map(({ id }) => ({ id, workspaceId: "personal" })) });
+    assert.equal((await getState()).account.writeCalendar, null);
+    const { getDatabase } = await import("../lib/server-store.ts");
+    assert.equal(getDatabase().prepare("SELECT 1 FROM metadata WHERE key = 'calendar_write_source'").get(), undefined, "a restore cannot bring it back");
+  } finally { delete process.env.AI_EXECUTIVE_SERVICE_EVENTS_ENABLED; }
 });
 
 test("disconnect removes the account, its calendars and their events in one transaction, and leaves ICS sources alone", async () => {
