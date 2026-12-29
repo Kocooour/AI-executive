@@ -164,6 +164,7 @@ test("the answer about an action comes from its receipt, never from the model", 
     for (const [replies, expected] of [
       [[use(0), say("Je zapnuto.")], `${NOTHING} Je zapnuto.`],
       [[use(1), say("Přepnula jsem to.")], NOTHING],
+      [[say("Podle plánu je zapnuto.")], `${NOTHING} Podle plánu je zapnuto.`],
     ]) {
       const requests = mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
       const result = await completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: "Přepni to." }],

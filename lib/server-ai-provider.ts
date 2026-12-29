@@ -558,8 +558,9 @@ async function runLocalToolLoop(
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.
         if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
-          // A read-only question may just share its topic with an action ("Svítí světla?"), so what was read stays.
-          const read = options.readOnly && reads && !invented ? [message] : rest;
+          // A read-only question may just share its topic with an action ("Svítí světla?"), so its answer stays,
+          // unless nothing was read and the model talks about what it did.
+          const read = options.readOnly && !invented && (reads || !/(?<!\p{L})jsem(?!\p{L})/iu.test(message)) ? [message] : rest;
           return { message: [NOTHING_DONE, ...read].join(" "), proposals, toolCalls };
         }
         return { message: invented || announced || unreachable ? UNVERIFIED : message, proposals, toolCalls };
