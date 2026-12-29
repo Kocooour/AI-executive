@@ -125,7 +125,7 @@ test("service route refuses when disabled, unauthenticated, from a browser or vi
     process.env.NODE_ENV="production";process.env.AI_EXECUTIVE_AUTH_ENABLED="true";
     for(const payload of [{},{message:""},{message:"   "},{message:"a".repeat(2001)},{message:1},
       {message:"hi",actor:"bob"},{conversation:"c1"},
-      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"},{message:"hi",transcript:"true"},{message:"hi",transcript:null}])
+      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"},{message:"hi",transcript:"true"},{message:"hi",transcript:null},{message:"hi",readOnly:"true"},{message:"hi",readOnly:true,conversation:"c1"}])
       assert.equal((await request(payload)).status,400,JSON.stringify(payload).slice(0,40));
     assert.equal(calls,0);
   }finally{globalThis.fetch=originalFetch;}
@@ -312,6 +312,14 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.equal(alone.message,"Z hlasové zprávy tohle neudělám. Napiš mi to prosím.");
     assert.deepEqual(calls,["write_item"]);
     assert.equal(await say("Zapiš to."),"CONNECTOR-DATA-CANARY");assert.equal(calls.length,2);
+    // A read-only request never reaches a write tool, not even with a yes afterwards.
+    calls.length=0;
+    for(const more of [{},{transcript:true}]){
+      const reply=await(await request({message:"Zapiš to.",readOnly:true,...more},NEXT_DIRECT)).json();
+      assert.match(reply.message,/^Nic jsem teď neprovedla/);
+      await request({message:"ano"},NEXT_DIRECT);
+    }
+    assert.deepEqual(calls,[]);
     // Not even when a statement is forgotten meanwhile, which withholds every other answer.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");
@@ -463,6 +471,12 @@ test("service route handles memory commands without the model and gives statemen
     await ask("Co k snídani?");
     assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n\[\{"said":"[\d-]+","text":"ráno piju čaj"\}\]\nEND MEMORY JSON/);
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
+    // Read-only: commands change nothing and the model is not asked to pick a statement.
+    const asked=sent.length;
+    const readOnly=async message=>(await(await request({message,readOnly:true})).json()).message;
+    for(const message of ["Zapamatuj si, že rád plavu","Zapomeň "+number])
+      assert.equal(await readOnly(message),"Tady jen čtu, nic jsem neprovedla ani neuložila.");
+    assert.match(await readOnly("Co si pamatuješ?"),/ráno piju čaj/);assert.equal(sent.length,asked);
     // Forgetting during an answer withholds it, and ends the remembered conversation.
     const {forgetStatement}=await import("../lib/owner-memory.ts");
     onModel=()=>forgetStatement(Number(number));

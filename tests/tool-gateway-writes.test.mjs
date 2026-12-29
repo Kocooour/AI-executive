@@ -159,6 +159,23 @@ test("the answer about an action comes from its receipt, never from the model", 
       { content: "waiting_for_confirmation", pending: "act.other (note: do 2026-12-30 **vše**)" });
     assert.equal((await session.call("act__other", { note: "x\u202ey" }, 30)).receipt, "Povel se neprovedl.");
   });
+  await t.test("a read-only request leaves the write connector out but keeps what was read", async scope => {
+    const before = writer.requests();
+    for (const [replies, expected] of [
+      [[use(0), say("Je zapnuto.")], `${NOTHING} Je zapnuto.`],
+      [[use(1), say("Přepnula jsem to.")], NOTHING],
+      [[say("Podle plánu je zapnuto.")], `${NOTHING} Podle plánu je zapnuto.`],
+    ]) {
+      const requests = mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
+      const result = await completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: "Přepni to." }],
+        request(), { readOnly: true });
+      assert.equal(result.message, expected);
+      assert.equal(result.pending, undefined);
+      assert.equal(requests[0].messages[0].content, "Zadání.");
+      assert.deepEqual(requests[0].tools.map(tool => tool.function.name), ["demo__read_items"]);
+    }
+    assert.equal(writer.requests(), before);
+  });
   await t.test("other questions keep the read-only prompt", async scope => {
     const result = await ask(scope, "Co je nového?", say("Nic."));
     assert.equal(result.message, "Nic.");

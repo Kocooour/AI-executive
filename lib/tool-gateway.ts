@@ -137,6 +137,8 @@ export function loadToolGateway() {
       questions: readonly string[] = [],
       /** Check the writes the model asks for, but do not make them. */
       confirmWrites = false,
+      /** Leave the write connectors out entirely; `writeTopic` still says that an action was asked for. */
+      readOnly = false,
     ): Promise<ToolGatewayRequest | null> {
       const withinBudget = () => !budget.signal.aborted && !budget.expired();
       if (!toolGatewayEnabled() || !withinBudget()) return null;
@@ -154,7 +156,7 @@ export function loadToolGateway() {
       }
 
       const connections: McpConnection[] = [];
-      await Promise.all(connectors.filter(connector => connector.tools.length && offersConnector(connector, questions)).map(async connector => {
+      await Promise.all(connectors.filter(connector => !(readOnly && connector.writes) && connector.tools.length && offersConnector(connector, questions)).map(async connector => {
         const startedAt = performance.now();
         const connection = createMcpConnection(connector, credentials.get(connector)!, budget.signal);
         connections.push(connection);
