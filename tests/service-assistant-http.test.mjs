@@ -345,14 +345,30 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.equal(calls.length,1);
     // A part of what was asked for is not planned as if it were all.
     const single=globalThis.fetch;
+    for(const order of [["{}",'{"x":1}'],['{"x":1}',"{}"]]){
     globalThis.fetch=async(target,init)=>{
       if(String(target).startsWith(connectorUrl))return passthrough(target,init);
       if(JSON.parse(init.body).messages.at(-1).role==="tool")return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Hotovo."}}]});
-      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:["{}",'{"x":1}'].map((args,i)=>
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:order.map((args,i)=>
         ({id:"p"+i,type:"function",function:{name:"act__write_item",arguments:args}}))}}]});
     };
     const part=await send({message:"Zapiš to.",prepareFor:runAt});globalThis.fetch=single;
     assert.equal(part.action,undefined);assert.match(part.message,/nic není naplánované/);assert.equal(calls.length,1);
+    }
+    // The model took longer than what was left until the time.
+    globalThis.fetch=async(target,init)=>{if(!String(target).startsWith(connectorUrl)){const now=real();Date.now=()=>now+13000;}return single(target,init);};
+    const slow=await send({message:"Zapiš to.",prepareFor:real()+10000});globalThis.fetch=single;Date.now=real;
+    assert.deepEqual(slow,{status:409,error:"action_time_passed"});
+    // The owner loses access while the connector is being reached: nothing is sent.
+    for(const revoke of [()=>f.db.prepare("UPDATE identities SET revocation_epoch=revocation_epoch+1 WHERE id='alice'").run(),
+      ()=>{process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION="00000000-0000-4000-8000-000000000000";}]){
+      const generation=process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION;
+      const late=await send({message:"Zapiš to.",prepareFor:runAt});assert.ok(late.action);
+      globalThis.fetch=async(target,init)=>{if(String(init?.body).includes("tools/list"))revoke();return single(target,init);};
+      const refused=await when(runAt,{action:late.action});globalThis.fetch=single;
+      process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION=generation;
+      assert.deepEqual(refused,{status:200,message:"Povel se neprovedl."});assert.equal(calls.length,1);
+    }
     // Those of an ended scope neither count nor stay.
     const {prepareAction,takeAction,MAX_WAITING_ACTIONS}=await import("../lib/planned-actions.ts");
     for(let i=0;i<MAX_WAITING_ACTIONS;i++)assert.ok(prepareAction("old",{calls:[],question:"x"},runAt));

@@ -144,13 +144,16 @@ export async function POST(request:Request):Promise<Response>{
     process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY===stagingDirectory&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION===expectedRestoreGeneration&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID===ownerUserId;
-  const scopeNow=()=>{
+  const liveNow=()=>{
     if(!unchanged())return null;
     try{
       const live=readTargetAssistantWitnessLive(store,{ownerUserId});
-      return live.ok===false?null:historyScope(store,live);
+      return live.ok===false?null:live;
     }catch{return null;}
   };
+  const scopeNow=()=>{const live=liveNow();return live&&historyScope(store,live);};
+  /** Asked again right before each confirmed or planned write. */
+  const mayStillWrite=(allowed:Live)=>()=>{const live=liveNow();return live!==null&&actionScope(store,live)===actionScope(store,allowed);};
   try{
     // Before anything can refuse the request, so that a refused one forgets too.
     if(remembersAnything())forgetStale(scopeNow(),new Date());
@@ -170,7 +173,7 @@ export async function POST(request:Request):Promise<Response>{
       }
       const action=unchanged()?takeAction(actionScope(store,live),planned.action):null;
       if(!action){audit("rejected","action_not_runnable");return answer(409,"action_not_runnable");}
-      const message=await runConfirmedWrites(action.calls,action.question,request);
+      const message=await runConfirmedWrites(action.calls,action.question,request,mayStillWrite(live));
       audit("allowed","action_run");
       return Response.json({message},{headers});
     }
@@ -187,7 +190,7 @@ export async function POST(request:Request):Promise<Response>{
     if(heard&&unchanged()){
       if(ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation!,message);
       const reply=heard==="late"?"Na potvrzení už je pozdě, nic jsem neprovedla. Řekni nebo napiš mi to prosím znovu."
-        :await runConfirmedWrites(heard.value.calls,heard.value.question,request);
+        :await runConfirmedWrites(heard.value.calls,heard.value.question,request,mayStillWrite(first));
       rememberExchange(historyScope(store,first),conversation!,{question:message,answer:reply,at:new Date()},scopeNow);
       audit("allowed",heard==="late"?"confirmed_late":"confirmed");
       return Response.json({message:reply},{headers});
@@ -277,6 +280,8 @@ export async function POST(request:Request):Promise<Response>{
     if(prepareFor!==undefined){
       // Whoever says yes to a part would believe that all of it is planned.
       if(result.incomplete){audit("allowed","action_incomplete");return Response.json({message:PREPARE_ONE},{headers});}
+      // The model may have taken longer than what was left: nobody should be asked to confirm a time that has passed.
+      if(result.pending&&!validActionTime(prepareFor,Date.now())){audit("rejected","action_time_passed");return answer(409,"action_time_passed");}
       const action=result.pending&&unchanged()?prepareAction(actionScope(store,first),{calls:result.pending,question:message},prepareFor):null;
       audit(action||!result.pending?"allowed":"rejected",action?"action_prepared":result.pending?"action_limit":"nothing_to_prepare");
       if(result.pending&&!action)return answer(409,"too_many_actions");
