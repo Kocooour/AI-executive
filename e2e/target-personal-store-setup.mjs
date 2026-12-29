@@ -88,9 +88,11 @@ for (const width of ["390", "1280"]) {
 const db = new DatabaseSync(stage.databasePath);
 try {
   db.exec("PRAGMA foreign_keys=ON; PRAGMA busy_timeout=3000");
-  // Only the opt-in personal acceptance profile needs its server-side civil day
-  // to match Playwright. E-1, push and Inbox fixtures retain bootstrap defaults.
-  if(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E==="true")
+  // The opt-in personal and C-3b acceptance profiles compare the server-side civil
+  // day with Playwright's, which differs from UTC around midnight. E-1, push and the
+  // other Inbox fixtures retain bootstrap defaults.
+  if(process.env.LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E==="true"||
+     process.env.LUMI_TARGET_INBOX_C3B_E2E==="true")
     db.prepare("UPDATE personal_notification_settings SET time_zone=? WHERE user_id=?")
       .run(PERSONAL_ACCEPTANCE_TIME_ZONE,owner);
   const workspace = db.prepare("SELECT id FROM workspaces WHERE kind='personal' AND owner_user_id=?").get(owner);
