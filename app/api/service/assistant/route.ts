@@ -57,6 +57,7 @@ const enabled=()=>FLAGS.every(flag=>process.env[flag]==="true");
 const answer=(status:number,error:string)=>Response.json({error},{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NOTHING_WRITTEN="Tady jen čtu, nic jsem neprovedla ani neuložila.";
+const PREPARE_ONE="Všechno najednou se mi připravit nepodařilo, takže nic není naplánované. Napiš mi to prosím po jednom.";
 const actor=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const conversationId=/^[A-Za-z0-9._:-]{1,128}$/;
 const MAX_MESSAGE=2000;
@@ -111,7 +112,8 @@ const historyScope=(store:TargetStagingReadStore,live:Live)=>JSON.stringify(
   [store.stagingDirectory,store.expectedRestoreGeneration,live.actorUserId,live.authEpoch,memoryEpoch(),
     ...[live.myPlanAreas,live.globalAreas].map(areas=>areas.map(a=>[a.areaId,a.areaKind,a.access,a.policyRevision]))]);
 
-/** A planned action outlives a changed task or a forgotten statement, not a lost owner, a restore or a sign-out everywhere. */
+/** A planned action outlives a changed task or a forgotten statement, not a revoked owner or a restore. An ordinary
+ * sign-out in the browser leaves it alone, as it leaves the conversations of this service. */
 const actionScope=(store:TargetStagingReadStore,live:Live)=>JSON.stringify([store.expectedRestoreGeneration,live.actorUserId,live.authEpoch]);
 
 export async function POST(request:Request):Promise<Response>{
@@ -153,11 +155,12 @@ export async function POST(request:Request):Promise<Response>{
     // Before anything can refuse the request, so that a refused one forgets too.
     if(remembersAnything())forgetStale(scopeNow(),new Date());
     if(request.url.includes("?"))throw new HttpInputError("Invalid request");
-    const limited=enforceRateLimit(request,"target-staging-service-assistant",60,3600000);
-    if(limited){audit("rejected","rate_limit");return Response.json({error:"Too many requests"},{
-      status:429,headers:{...headers,"retry-after":String(limited.retryAfter)}});}
     const body=await readJsonBody(request,8*1024,{strictUtf8:true});
     const planned=parseAction(body);
+    // A planned action lives five minutes, so questions asked meanwhile must not use up its turn.
+    const limited=enforceRateLimit(request,planned?"target-staging-service-action":"target-staging-service-assistant",60,3600000);
+    if(limited){audit("rejected","rate_limit");return Response.json({error:"Too many requests"},{
+      status:429,headers:{...headers,"retry-after":String(limited.retryAfter)}});}
     if(planned){
       const live=readTargetAssistantWitnessLive(store,{ownerUserId});
       if(live.ok===false){audit("failed","owner_unavailable");return answer(503,"Staging unavailable");}
@@ -272,6 +275,8 @@ export async function POST(request:Request):Promise<Response>{
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
     if(prepareFor!==undefined){
+      // Whoever says yes to a part would believe that all of it is planned.
+      if(result.incomplete){audit("allowed","action_incomplete");return Response.json({message:PREPARE_ONE},{headers});}
       const action=result.pending&&unchanged()?prepareAction(actionScope(store,first),{calls:result.pending,question:message},prepareFor):null;
       audit(action||!result.pending?"allowed":"rejected",action?"action_prepared":result.pending?"action_limit":"nothing_to_prepare");
       if(result.pending&&!action)return answer(409,"too_many_actions");

@@ -259,10 +259,12 @@ test("a legacy JSON backup is listed as such and restores records and links only
 
   resetTables(replaced.filter((name) => !scope.storeTables.includes(name)), "D");
   const contextBefore = dumpAll(replaced.filter((name) => !scope.storeTables.includes(name)));
+  store.getDatabase().prepare("INSERT INTO planned_actions (id, scope, run_at, payload) VALUES ('legacy-run', 's', 1, '{}')").run();
   store.restoreBackup(legacyName);
   assert.deepEqual(store.readSnapshot().entities.map((entity) => entity.id).sort(), ["task:legacy", "workspace:personal"]);
   assert.deepEqual(dumpAll(replaced.filter((name) => !scope.storeTables.includes(name) && name !== "note_revisions")),
     Object.fromEntries(Object.entries(contextBefore).filter(([table]) => table !== "note_revisions")), "context and history are not touched");
+  assert.equal(store.getDatabase().prepare("SELECT COUNT(*) AS n FROM planned_actions").get().n, 0, "an action planned before the restore never runs");
   assert.ok(store.listBackups().some((backup) => backup.label === "before-restore" && backup.format === "full"));
 });
 

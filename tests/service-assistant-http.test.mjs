@@ -343,6 +343,22 @@ test("service route offers the gateway's read tools for the owner and returns pl
     const off=await send({message:"Zapiš to.",prepareFor:runAt});process.env.AI_EXECUTIVE_TOOL_WRITES="0";
     assert.equal((await when(runAt,{action:off.action})).message,"Povel se neprovedl.");process.env.AI_EXECUTIVE_TOOL_WRITES="1";
     assert.equal(calls.length,1);
+    // A part of what was asked for is not planned as if it were all.
+    const single=globalThis.fetch;
+    globalThis.fetch=async(target,init)=>{
+      if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+      if(JSON.parse(init.body).messages.at(-1).role==="tool")return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Hotovo."}}]});
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:["{}",'{"x":1}'].map((args,i)=>
+        ({id:"p"+i,type:"function",function:{name:"act__write_item",arguments:args}}))}}]});
+    };
+    const part=await send({message:"Zapiš to.",prepareFor:runAt});globalThis.fetch=single;
+    assert.equal(part.action,undefined);assert.match(part.message,/nic není naplánované/);assert.equal(calls.length,1);
+    // Those of an ended scope neither count nor stay.
+    const {prepareAction,takeAction,MAX_WAITING_ACTIONS}=await import("../lib/planned-actions.ts");
+    for(let i=0;i<MAX_WAITING_ACTIONS;i++)assert.ok(prepareAction("old",{calls:[],question:"x"},runAt));
+    assert.equal(prepareAction("old",{calls:[],question:"x"},runAt),null);
+    const fresh=prepareAction("new",{calls:[],question:"x"},runAt);
+    assert.equal(takeAction("old",fresh,runAt),null);
     for(const bad of [{prepareFor:Date.now()-1},{prepareFor:Date.now()+8*86400000},{prepareFor:"x"},{prepareFor:runAt,readOnly:true},{prepareFor:runAt,conversation:"v1"}])
       assert.equal((await send({message:"Zapiš to.",...bad})).status,400);
     for(const bad of [{action:"x"},{action:prepared.action,message:"x"},{action:prepared.action,cancel:"1"}])assert.equal((await send(bad)).status,400);

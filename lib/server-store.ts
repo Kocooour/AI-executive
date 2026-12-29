@@ -718,6 +718,8 @@ export function currentRestoreKind(): RestoreKind | undefined {
 // Inside the same transaction as replacing the backup's owner data. The origin
 // is bound to this number, so a later non-backup bump cannot inherit it.
 function bumpRestoreGeneration(database: DatabaseSync) {
+  // An action planned before the restore must not run after it, whichever kind of backup it was.
+  database.exec("DELETE FROM planned_actions");
   const generation = readRestoreGeneration(database) + 1;
   database.prepare(`INSERT INTO metadata (key, value) VALUES ('restoreGeneration', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(generation));
