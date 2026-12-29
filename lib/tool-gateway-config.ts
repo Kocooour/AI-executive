@@ -187,6 +187,9 @@ export function offersConnector(connector: Connector, questions: readonly string
 
 const CLAUSE_END = /[,;.!?&+\n–—]+|(?<![\p{L}\p{N}])(?:a|i|ale|pak|potom|nebo)(?![\p{L}\p{N}])/u;
 
+/** "…, ne na půdě", "kromě půdy", "nezhasínej na půdě". "Nezapomeň …" and "Nemůžeš …?" still ask for it. */
+const EXCLUDES = /(?<![\p{L}\p{N}])(?:ne|nikoliv?|krome|mimo|bez|misto|nech(?:ej|te|ejte)?|ne\p{L}+[eu]j(?:te)?)(?![\p{L}\p{N}])/u;
+
 /** "Přepni to v kůlně a na půdě." has two parts, each may be a request of its own. */
 export function messageParts(question: string): string[] {
   return plainText(question).split(CLAUSE_END).map(part => part.trim()).filter(Boolean);
@@ -205,22 +208,27 @@ export function namesArguments(
   const matches = (part: string, { all }: ArgumentName) => all.every(word => word.test(part));
   // A word of a narrower or a different target counts wherever it stands: "Přepni to v kůlně, jen lampu."
   if (named.some(({ wanted }) => !wanted || wanted.none?.test(text))) return false;
-  if (named.length < 2) return named.every(({ wanted }) => matches(text, wanted!));
+  const parts = messageParts(question);
+  const excludes = (part: string) => EXCLUDES.test(part);
+  if (named.length < 2) {
+    const asked = parts.some(excludes) ? parts.filter(part => !excludes(part)).join(", ") : text;
+    return named.every(({ wanted }) => matches(asked, wanted!));
+  }
 
   const everywhere = (pattern: RegExp) => new RegExp(pattern.source, "gu");
   const mentions = (part: string, names: readonly ArgumentName[]) => names.some(name => matches(part, name));
   const without = (part: string, { all }: ArgumentName) => all.reduce((rest, word) => rest.replace(everywhere(word), " "), part);
   const requests = (part: string) => offerWhen ? new Set(part.match(everywhere(offerWhen))).size : 0;
   // Without punctuation or a conjunction, two requests in one part cannot be told apart.
-  const mixed = (part: string) => requests(part) > 1 ||
+  const mixed = (part: string) => excludes(part) || requests(part) > 1 ||
     named.filter(({ names, wanted }) => mentions(without(part, wanted!), names)).length > 1;
-  const parts = messageParts(question);
   return parts.some((part, index) => !mixed(part) && named.every(({ names, wanted }) => {
     if (mentions(part, names)) return matches(part, wanted!);
     // "… a na půdě" only continues a request next to it. Between two different ones it is unclear which.
     if (requests(part)) return false;
     const neighbours = [parts.slice(0, index).reverse(), parts.slice(index + 1)]
-      .flatMap(side => side.find(requests) ?? []).filter(neighbour => mentions(neighbour, names));
+      .flatMap(side => side.find(part => excludes(part) || requests(part)) ?? [])
+      .filter(neighbour => excludes(neighbour) || mentions(neighbour, names));
     return neighbours.length > 0 && neighbours.every(neighbour => matches(neighbour, wanted!) && !mixed(neighbour));
   }));
 }

@@ -109,6 +109,8 @@ test("a write runs only when the message names its arguments", async t => {
   assert.equal(writer.calls.length, 0);
   assert.equal(await go("prepni to v KULNE", "Shed"), "Přepnuto: Shed.");
   assert.equal(await go("Přepni to na půdě", "Attic"), "Přepnuto: Attic.");
+  assert.match(await go("Přepni to v kůlně, ne na půdě.", "Attic"), /nepoznám/);
+  assert.equal(await go("Přepni to v kůlně, ne na půdě.", "Shed"), "Přepnuto: Shed.");
   // Only the last message counts.
   const session = await ask("Přepni to v kůlně.", "Přepni to.");
   assert.match((await session.call("act__switch", { place: "Shed" }, 20)).receipt, /nepoznám/);
@@ -150,9 +152,13 @@ test("several arguments must be named together", async t => {
     // Unclear, so only the clear part is done.
     ["Vypni v kůlně a na půdě a zapni v jeskyni.", "Shed off, Cave on"],
     ["zapni v kůlně vypni na půdě", ""],
+    ["Vypni v kůlně, ne na půdě.", "Shed off"],
+    ["Vypni v kůlně kromě půdy", ""],
+    ["Nevypínej v kůlně a na půdě, vypni v jeskyni.", "Cave off"],
+    ["Nezapomeň vypnout v kůlně.", "Shed off"],
     ["vypni v kůlně zapni rádio", ""],
   ]) assert.equal(await allowed(question), expected, question);
-  assert.equal(writer.calls.length, 17);
+  assert.equal(writer.calls.length, 20);
 });
 
 test("a part of a place is not mistaken for the whole", async t => {
