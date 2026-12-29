@@ -397,23 +397,16 @@ export async function completeServerAIWithTools(
 }
 
 /** completeLocalOnly for the target chat with the tools of an enabled gateway. No proposals.
- * `personal` is the same question with the owner's memory. It is asked without tools, and only when the first answer
- * used none and no connector covers the topic. So the memory never meets what a connector returned: on the real model
- * it replaced values from tools, and foreign text next to it could ask for it. */
+ * `personal` is the same conversation with the owner's memory. With it the model only answers or shows that it wants
+ * a tool; the tools themselves run in the conversation without the memory. On the real model the memory replaced values
+ * from tools, and text from a connector next to it could ask for it. */
 export async function completeLocalOnlyWithTools(
   messages: readonly LocalToolMessage[], request: Request,
-  { personal, ...options }: { confirmWrites?: boolean; personal?: readonly LocalAIMessage[] } = {},
+  options: { confirmWrites?: boolean; readOnly?: boolean; personal?: readonly LocalToolMessage[] } = {},
 ): Promise<LocalOnlyResult> {
   if (!privateLocalModelConfigured()) return {ok: false, code: "private_model_unavailable"};
   const result = await runLocalToolLoop(messages, request, options);
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
-  if (personal && result.general && !request.signal.aborted) {
-    const second = await completeLocalOnly(personal, request.signal);
-    const sources = [...personal.filter(({ role }) => role === "system"), ...personal.slice(-1)];
-    // Any failure keeps the first answer. An amount must be in the memory, the data or the question.
-    if (second.ok && !inventsAmount(second.message, sources)) return second;
-    if (request.signal.aborted) return {ok: false, code: "model_unavailable"};
-  }
   // What waits for a yes is shown exactly as it would run.
   return {ok: true, message: result.pending ? result.message : targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
     ...(result.pending ? {pending: result.pending} : {})};
@@ -459,8 +452,9 @@ const WRITE_ALLOWED = "Výjimka ze zákazu změn: když poslední dotaz přímo 
 async function runLocalToolLoop(
   initialMessages: readonly LocalToolMessage[],
   request: Request,
-  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; general?: boolean; pending?: ToolUse[] } | null> {
+  options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean; readOnly?: boolean;
+    personal?: readonly LocalToolMessage[] } = {},
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[] } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -490,7 +484,7 @@ async function runLocalToolLoop(
       // The previous question too, so that "A kdy se to stalo?" keeps the tools of its topic.
       const questions = initialMessages.flatMap(({ role, content }) => role === "user" && content ? [content] : []).slice(-2);
       gateway = (await getStartupToolGateway()?.openRequest(
-        request, { signal, expired }, options.proposalTools, questions, options.confirmWrites)) ?? null;
+        request, { signal, expired }, options.proposalTools, questions, options.confirmWrites, options.readOnly)) ?? null;
     }
 
     const messages: LocalToolMessage[] = [...initialMessages];
@@ -498,23 +492,21 @@ async function runLocalToolLoop(
     const question = initialMessages.at(-1)?.content ?? "";
     const current = [...initialMessages.filter(({ role }) => role === "system"), ...initialMessages.slice(-1)];
     const writeTopic = gateway?.writeTopic === true;
-    if (writeTopic && messages[0]?.role === "system") {
+    if (writeTopic && !options.readOnly && messages[0]?.role === "system") {
       messages[0] = { role: "system", content: `${messages[0].content}\n${WRITE_ALLOWED}` };
     }
     let reads = 0;
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
-    for (let round = 0; round <= maxToolCalls; round++) {
-      diagnostic = "request_failed";
+    const ask = async (asked: readonly LocalToolMessage[], tools: ReturnType<ToolGatewayRequest["modelTools"]>, round: number) => {
       if (!local() || expired()) throw new Error("local_tool_request_closed");
-      const tools = gateway?.modelTools() ?? [];
       const response = await fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           model: process.env.LOCAL_AI_MODEL?.trim() || "default_model",
           // Without tools on offer, calls made for earlier answers would only confuse the model.
-          messages: tools.length || round ? messages : messages.filter(({ role, content }) => role !== "tool" && content !== null),
+          messages: tools.length || round ? asked : asked.filter(({ role, content }) => role !== "tool" && content !== null),
           ...(tools.length ? { tools } : {}),
           temperature: 0, max_tokens: 1200, chat_template_kwargs: { enable_thinking: false },
         }),
@@ -531,6 +523,39 @@ async function runLocalToolLoop(
       if (!local() || expired()) throw new Error("local_tool_request_closed");
       const choice = Array.isArray(data?.choices) && data.choices.length === 1 ? data.choices[0] : null;
       if (choice?.message?.role !== "assistant") throw new Error("invalid_local_tool_response");
+      return choice;
+    };
+    const spokeOfTool = (message: string, tools: ReturnType<ToolGatewayRequest["modelTools"]>) =>
+      WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name));
+    /** An answer given with the memory, null when the model wants a tool or the amount has no source. */
+    const personalAnswer = async (): Promise<{ message: string; certain: boolean } | null> => {
+      const personal = options.personal!, tools = gateway?.modelTools() ?? [];
+      try {
+        const choice = await ask(personal, tools, 0);
+        const message = choice.finish_reason === "stop" && !choice.message.tool_calls?.length && typeof choice.message.content === "string"
+          ? choice.message.content.replace(THINK_BLOCK, "").trim() : "";
+        if (!message || THINK_TAG.test(message) || spokeOfTool(message, tools) ||
+            inventsAmount(message, [...personal.filter(({ role }) => role === "system"), ...personal.slice(-1)])) return null;
+        // "Na jídlo zbývá 5 000 Kč" may be a budget from the memory: with any amount the tools are asked first.
+        return { message, certain: !tools.length || !(inventsAmount(message, []) || CLAIMS_MISSING.test(message) || message.endsWith(":")) };
+      } catch {
+        if (!local() || expired()) throw new Error("local_tool_request_closed");
+        return null; // the conversation without the memory still answers
+      }
+    };
+    // A connector's topic and a follow-up on what a tool returned belong to the tools.
+    const lastTurn = initialMessages.slice(0, -1).map(({ role }) => role).lastIndexOf("user");
+    const followsTool = lastTurn >= 0 && initialMessages.slice(lastTurn).some(({ role }) => role === "tool");
+    const general = options.personal !== undefined && !gateway?.topic;
+    let withMemory: Awaited<ReturnType<typeof personalAnswer>> | undefined;
+    if (general && !followsTool) {
+      withMemory = await personalAnswer();
+      if (withMemory?.certain) return { message: withMemory.message, proposals, toolCalls };
+    }
+    for (let round = 0; round <= maxToolCalls; round++) {
+      diagnostic = "request_failed";
+      const tools = gateway?.modelTools() ?? [];
+      const choice = await ask(messages, tools, round);
       if (choice.finish_reason === "stop") {
         const { content, tool_calls } = choice.message;
         if (tool_calls != null && (!Array.isArray(tool_calls) || tool_calls.length > 0)) {
@@ -552,8 +577,7 @@ async function runLocalToolLoop(
         // The model sometimes writes about a tool, or makes up an amount, instead of calling one. Ask once
         // more, on top of the usual rounds, and keep this answer in case the second attempt fails.
         if (round === 0 && firstAnswer === null && tools.length && !unreachable &&
-            (unread || CLAIMS_MISSING.test(message) || WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name)) ||
-              inventsAmount(message, current))) {
+            (unread || CLAIMS_MISSING.test(message) || spokeOfTool(message, tools) || inventsAmount(message, current))) {
           firstAnswer = writeTopic ? NOTHING_DONE : invented || unread ? UNVERIFIED : message;
           messages.push({ role: "assistant", content: message }, { role: "user", content: USE_TOOL });
           round--;
@@ -569,11 +593,17 @@ async function runLocalToolLoop(
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.
         if (writeTopic && !(REFUSAL.test(message) && !/(?<!\p{L})jsem(?!\p{L})/iu.test(message))) {
-          return { message: [NOTHING_DONE, ...rest].join(" "), proposals, toolCalls };
+          // A read-only question may just share its topic with an action ("Svítí světla?"), so its answer stays,
+          // unless nothing was read and the model talks about what it did.
+          const read = options.readOnly && !invented && (reads || !/(?<!\p{L})jsem(?!\p{L})/iu.test(message)) ? [message] : rest;
+          return { message: [NOTHING_DONE, ...read].join(" "), proposals, toolCalls };
         }
         const unverified = invented || announced || unreachable;
-        return { message: unverified ? UNVERIFIED : message, proposals, toolCalls,
-          general: !unverified && !toolCalls.length && !gateway?.topic };
+        if (general && !unverified && !toolCalls.length) {
+          if (withMemory === undefined) withMemory = await personalAnswer().catch(() => null);
+          if (withMemory) return { message: withMemory.message, proposals, toolCalls };
+        }
+        return { message: unverified ? UNVERIFIED : message, proposals, toolCalls };
       }
       if (choice.finish_reason !== "tool_calls" || round === maxToolCalls ||
           (choice.message.content != null && typeof choice.message.content !== "string")) {

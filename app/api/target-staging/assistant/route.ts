@@ -229,12 +229,11 @@ export async function POST(request:Request):Promise<Response>{
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
     const known=withMemory?listMemory():[];
-    // The same question without tools, and with the owner's memory while it is on.
-    const plainMessages=():LocalAIMessage[]=>addMemory<LocalAIMessage>([{role:"system",
-      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,false)+(withMemory?MEMORY_RULE:"")},...messages],known);
+    // The same conversation with the owner's memory while it is on.
+    const personal=addMemory<LocalAIMessage>([{role:"system",content:system.content+MEMORY_RULE},...messages],known);
     const result=withTools
-      ?await completeLocalOnlyWithTools([system,...messages],request,{personal:known.length?plainMessages():undefined})
-      :await completeLocalOnly(plainMessages(),request.signal);
+      ?await completeLocalOnlyWithTools([system,...messages],request,{personal:known.length?personal:undefined})
+      :await completeLocalOnly(withMemory?personal:[system,...messages],request.signal);
     // A question answered from a connector is not something the owner says about themselves.
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
       await findStatement(messages[messages.length-1].content,request.signal):null;

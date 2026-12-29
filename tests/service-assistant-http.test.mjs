@@ -125,7 +125,7 @@ test("service route refuses when disabled, unauthenticated, from a browser or vi
     process.env.NODE_ENV="production";process.env.AI_EXECUTIVE_AUTH_ENABLED="true";
     for(const payload of [{},{message:""},{message:"   "},{message:"a".repeat(2001)},{message:1},
       {message:"hi",actor:"bob"},{conversation:"c1"},
-      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"},{message:"hi",transcript:"true"},{message:"hi",transcript:null}])
+      ...["","a b","ž","a/b","c".repeat(129),1,null,["c1"],{},"c1\n"].map(conversation=>({message:"hi",conversation})),{messages:[{role:"user",content:"hi"}]},{message:"a\0b"},{message:"hi",transcript:"true"},{message:"hi",transcript:null},{message:"hi",readOnly:"true"},{message:"hi",readOnly:true,conversation:"c1"}])
       assert.equal((await request(payload)).status,400,JSON.stringify(payload).slice(0,40));
     assert.equal(calls,0);
   }finally{globalThis.fetch=originalFetch;}
@@ -312,11 +312,19 @@ test("service route offers the gateway's read tools for the owner and returns pl
     assert.equal(alone.message,"Z hlasové zprávy tohle neudělám. Napiš mi to prosím.");
     assert.deepEqual(calls,["write_item"]);
     assert.equal(await say("Zapiš to."),"CONNECTOR-DATA-CANARY");assert.equal(calls.length,2);
+    // A read-only request never reaches a write tool, not even with a yes afterwards.
+    calls.length=0;
+    for(const more of [{},{transcript:true}]){
+      const reply=await(await request({message:"Zapiš to.",readOnly:true,...more},NEXT_DIRECT)).json();
+      assert.match(reply.message,/^Nic jsem teď neprovedla/);
+      await request({message:"ano"},NEXT_DIRECT);
+    }
+    assert.deepEqual(calls,[]);
     // Not even when a statement is forgotten meanwhile, which withholds every other answer.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");
     const stored=await(await request({message:"Zapamatuj si, že ráno piju čaj"},NEXT_DIRECT)).json();
-    // The memory never meets tools or what a connector returned: it is asked about separately, only without them.
+    // With the memory the model only answers. Tools run, and their results are read, only without it.
     const remembered=async(message,...answers)=>{
       const sent=[],errors=console.error;console.error=()=>{};
       globalThis.fetch=async(target,init)=>{
@@ -333,10 +341,15 @@ test("service route offers the gateway's read tools for the owner and returns pl
     };
     race=()=>{};
     assert.deepEqual(await remembered("Kolik bylo měsíc zpět?",null,"Mýdlo."),["Mýdlo.",[false,false],[true,true]]);
+    // A follow-up on a tool's topic starts without the memory too, and gets it only after an answer without a tool.
+    assert.deepEqual(await remembered("A co ráno piju?","Nevím.","Čaj."),["Čaj.",[false,true],[true,true]]);
+    assert.deepEqual(await remembered("Co ráno piju?","Čaj."),["Čaj.",[true],[false]]);
+    assert.deepEqual(await remembered("Co mám koupit?","Čaj za 90 Kč.","Nevím."),["Nevím.",[true,false],[false,false]],"an amount needs a source");
+    // A call the model asks for next to the memory is not made.
+    calls.length=0;
+    assert.deepEqual(await remembered("Kolik piju?",null,"Nevím."),["Nevím.",[true,false],[false,false]]);
     assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
-    assert.deepEqual((await remembered("Děkuji ti.","Není zač."))[0],"Není zač.","a failed second answer keeps the first");
-    assert.deepEqual(await remembered("Co ráno piju?","Nevím.","Čaj."),["Čaj.",[false,true],[false,false]]);
-    assert.deepEqual((await remembered("Co mám koupit?","Nevím.","Čaj za 90 Kč."))[0],"Nevím.","an amount needs a source");
+    assert.deepEqual(calls,[]);
     globalThis.fetch=async(target,init)=>{
       if(String(target).startsWith(connectorUrl))return passthrough(target,init);
       if(JSON.parse(init.body).messages.at(-1).role==="tool"){
@@ -495,6 +508,12 @@ test("service route handles memory commands without the model and gives statemen
     assert.match(sent.at(-1).at(-2).content,/^BEGIN MEMORY .*\n- ráno piju čaj\nEND MEMORY\n/);
     assert.deepEqual(sent.at(-1).at(-1),{role:"user",content:"Moje barva je zelená"});
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
+    // Read-only: commands change nothing and the model is not asked to pick a statement.
+    const asked=sent.length;
+    const readOnly=async message=>(await(await request({message,readOnly:true})).json()).message;
+    for(const message of ["Zapamatuj si, že rád plavu","Zapomeň "+number])
+      assert.equal(await readOnly(message),"Tady jen čtu, nic jsem neprovedla ani neuložila.");
+    assert.match(await readOnly("Co si pamatuješ?"),/ráno piju čaj/);assert.equal(sent.length,asked);
     // Forgetting during an answer withholds it, and ends the remembered conversation.
     const {forgetStatement}=await import("../lib/owner-memory.ts");
     onModel=()=>forgetStatement(Number(number));

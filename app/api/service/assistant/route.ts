@@ -11,7 +11,8 @@
  * (then a memory command or an action waits for "ano"), and
  * may name its conversation; earlier messages of that conversation are
  * remembered only here, in memory. Without a name nothing is remembered. With the tool gateway on,
- * the owner gets the same read tools as in the browser chat.
+ * the owner gets the same read tools as in the browser chat. A request the caller makes on its own, such as
+ * a scheduled one, is marked readOnly: nothing is written, proposed or remembered, whatever the message says.
  */
 import path from "node:path";
 import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../lib/http-security";
@@ -23,7 +24,7 @@ import {
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
-import {completeLocalOnly,completeLocalOnlyWithTools,runConfirmedWrites,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage,type ToolUse} from "../../../../lib/server-ai-provider";
+import {completeLocalOnly,completeLocalOnlyWithTools,runConfirmedWrites,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage,type LocalToolMessage,type ToolUse} from "../../../../lib/server-ai-provider";
 import {directLoopbackRequest,serviceTokenMatches} from "../../../../lib/service-assistant-token";
 import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything} from "../../../../lib/service-assistant-history";
@@ -52,6 +53,7 @@ const FLAGS=[
 const enabled=()=>FLAGS.every(flag=>process.env[flag]==="true");
 const answer=(status:number,error:string)=>Response.json({error},{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const NOTHING_WRITTEN="Tady jen čtu, nic jsem neprovedla ani neuložila.";
 const actor=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const conversationId=/^[A-Za-z0-9._:-]{1,128}$/;
 const MAX_MESSAGE=2000;
@@ -63,17 +65,19 @@ const spokenActions=createVoiceConfirmation<{calls:readonly ToolUse[];question:s
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
 
-function parseBody(body:unknown):{message:string;conversation?:string;transcript:boolean}{
+function parseBody(body:unknown):{message:string;conversation?:string;transcript:boolean;readOnly:boolean}{
   if(!body||typeof body!=="object"||Array.isArray(body)||
-    Object.keys(body).some(key=>key!=="message"&&key!=="conversation"&&key!=="transcript"))
+    Object.keys(body).some(key=>key!=="message"&&key!=="conversation"&&key!=="transcript"&&key!=="readOnly"))
     throw new HttpInputError("Invalid request");
-  const {message,conversation,transcript=false}=body as {message?:unknown;conversation?:unknown;transcript?:unknown};
-  if(typeof transcript!=="boolean")throw new HttpInputError("Invalid request");
+  const {message,conversation,transcript=false,readOnly=false}=
+    body as {message?:unknown;conversation?:unknown;transcript?:unknown;readOnly?:unknown};
+  // A read-only request belongs to no conversation: a "yes" said there must never reach it, nor its answer the history.
+  if(typeof transcript!=="boolean"||typeof readOnly!=="boolean"||(readOnly&&"conversation" in body))throw new HttpInputError("Invalid request");
   if(typeof message!=="string"||!message.trim()||message.length>MAX_MESSAGE||message.includes("\0"))
     throw new HttpInputError("Invalid request");
-  if(!("conversation" in body))return {message,transcript};
+  if(!("conversation" in body))return {message,transcript,readOnly};
   if(typeof conversation!=="string"||!conversationId.test(conversation))throw new HttpInputError("Invalid request");
-  return {message,conversation,transcript};
+  return {message,conversation,transcript,readOnly};
 }
 const addDays=(date:string,n:number)=>new Date(Date.parse(date+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
 const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
@@ -136,7 +140,7 @@ export async function POST(request:Request):Promise<Response>{
     const limited=enforceRateLimit(request,"target-staging-service-assistant",60,3600000);
     if(limited){audit("rejected","rate_limit");return Response.json({error:"Too many requests"},{
       status:429,headers:{...headers,"retry-after":String(limited.retryAfter)}});}
-    const {message,conversation,transcript}=parseBody(await readJsonBody(request,8*1024,{strictUtf8:true}));
+    const {message,conversation,transcript,readOnly}=parseBody(await readJsonBody(request,8*1024,{strictUtf8:true}));
     const first=readTargetAssistantWitnessLive(store,{ownerUserId});
     if(first.ok===false){audit("failed","owner_unavailable");return answer(503,"Staging unavailable");}
     if(!privateLocalModelConfigured()){
@@ -154,7 +158,12 @@ export async function POST(request:Request):Promise<Response>{
       return Response.json({message:reply},{headers});
     }
     if(!ownerMemoryEnabled())dropWaiting();
-    if(ownerMemoryEnabled()&&unchanged()){
+    if(readOnly&&ownerMemoryEnabled()&&unchanged()){
+      const command=handleMemoryCommand(message,{ask:true});
+      if(command){audit("allowed","read_only");
+        return Response.json({message:command.code==="confirm"?NOTHING_WRITTEN:command.message},{headers});}
+    }
+    if(!readOnly&&ownerMemoryEnabled()&&unchanged()){
       dropExpiredProposals();
       const spoken=conversation===undefined?null:takeConfirmed(historyScope(store,first),conversation,message);
       let command=spoken===null?handleMemoryCommand(message,{ask:transcript}):handleMemoryCommand(spoken);
@@ -219,19 +228,22 @@ export async function POST(request:Request):Promise<Response>{
     if(before){audit("rejected","context_stale");return before;}
     const question:LocalAIMessage={role:"user",content:message};
     const known=ownerMemoryEnabled()?listMemory():[];
-    // The same question without tools, and with the owner's memory while it is on.
-    const plainMessages=(content:string):LocalAIMessage[]=>addMemory<LocalAIMessage>([
-      {role:"system",content:content+(ownerMemoryEnabled()?MEMORY_RULE:"")},...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
-        [{role:"user",content:question},{role:"assistant",content:answer}]),question],known);
-    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request,{confirmWrites:transcript,
-        personal:known.length?plainMessages(targetAssistantSystemPrompt(message,context,now,false,earlier)):undefined}):
-      await completeLocalOnly(plainMessages(system.content),signal);
+    // The same conversation with the owner's memory while it is on.
+    const personal=(messages:readonly LocalToolMessage[]):LocalToolMessage[]=>addMemory<LocalToolMessage>(
+      [{role:"system",content:system.content+MEMORY_RULE},...messages],known);
+    const conversationMessages=[...asMessages(earlier),question];
+    const plainMessages=[...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
+      [{role:"user",content:question},{role:"assistant",content:answer}]),question];
+    const result=withTools?await completeLocalOnlyWithTools([system,...conversationMessages],request,
+        {confirmWrites:transcript,readOnly,personal:known.length?personal(conversationMessages):undefined}):
+      await completeLocalOnly(ownerMemoryEnabled()?addMemory<LocalAIMessage>(
+        [{role:"system",content:system.content+MEMORY_RULE},...plainMessages],known):[system,...plainMessages],signal);
     const after=release();
     // The receipt of a finished action is never withheld: a 409 would make the caller ask, and so act, again.
     if(after&&!(result.ok&&result.acted)){audit("rejected","context_stale");return after;}
     if(result.ok===false){audit("failed",result.code);return answer(503,result.code);}
     // A question answered from a connector is not something the owner says about themselves.
-    const found=result.toolCalls?.length||result.pending?null:await findStatement(message,signal);
+    const found=readOnly||result.toolCalls?.length||result.pending?null:await findStatement(message,signal);
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
     if(result.pending&&conversation!==undefined)spokenActions.awaitYes(scope,conversation,{calls:result.pending,question:message});
