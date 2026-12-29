@@ -6,8 +6,8 @@
  * whose SHA-256 is configured on the server. Browser, cookie and reverse-proxy
  * requests are refused, so the route is usable only by a process that talks to
  * the loopback listener directly. The only writes are the owner's own memory
- * commands and proposals (#582, separate flags) and the write tools of the gateway
- * (second switch). The caller sends one message, says when it is a voice transcript
+ * commands and proposals (#582, separate flags), the write tools of the gateway
+ * (second switch) and new private tasks (own switch, always after "ano"). The caller sends one message, says when it is a voice transcript
  * (then a memory command or an action waits for "ano"), and
  * may name its conversation; earlier messages of that conversation are
  * remembered only here, in memory. Without a name nothing is remembered. With the tool gateway on,
@@ -16,6 +16,7 @@
  * With prepareFor (a time in ms) the actions the message asks for are not made: the answer describes them and carries
  * an ID in `action`. A request with that ID alone makes them, once and only at that time; with cancel it drops them.
  */
+import {randomUUID} from "node:crypto";
 import path from "node:path";
 import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../lib/http-security";
 import {getAuthState} from "../../../../lib/auth";
@@ -26,7 +27,7 @@ import {
   readStagingAttentionInChild,readStagingGlobalProjectPageInChild,
 } from "../../../../lib/target-staging-read-process";
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
-import {completeLocalOnly,completeLocalOnlyWithTools,runConfirmedWrites,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage,type ToolUse} from "../../../../lib/server-ai-provider";
+import {completeLocalOnly,completeLocalOnlyWithTools,runConfirmedWrites,privateLocalModelConfigured,localCalendarHint,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {directLoopbackRequest,serviceTokenMatches} from "../../../../lib/service-assistant-token";
 import {relativeDatesHint} from "../../../../lib/relative-dates";
 import {asMessages,forgetStale,recallExchanges,rememberExchange,remembersAnything} from "../../../../lib/service-assistant-history";
@@ -36,7 +37,9 @@ import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-co
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
-import {cancelAction,prepareAction,takeAction,validActionTime} from "../../../../lib/planned-actions";
+import {cancelAction,prepareAction,takeAction,validActionTime,type PlannedAction} from "../../../../lib/planned-actions";
+import {describeTask,readTaskCommand} from "../../../../lib/service-task-command";
+import {addOwnerTask,serviceTasksEnabled} from "../../../../lib/service-tasks";
 import {createVoiceConfirmation} from "../../../../lib/voice-confirmation";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import type {TargetStagingReadStore} from "../../../../lib/target-task-staging-reader";
@@ -64,8 +67,8 @@ const MAX_MESSAGE=2000;
 /** The caller accepts 8 KiB; a longer answer goes out without a proposal. */
 const MAX_REPLY_WITH_OFFER=7*1024;
 
-/** Actions heard in a transcript and shown to the owner, waiting for a yes. */
-const spokenActions=createVoiceConfirmation<{calls:readonly ToolUse[];question:string}>();
+/** Actions heard in a transcript and new tasks, shown to the owner and waiting for a yes. */
+const spokenActions=createVoiceConfirmation<PlannedAction>();
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
 
@@ -144,6 +147,8 @@ export async function POST(request:Request):Promise<Response>{
     process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY===stagingDirectory&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION===expectedRestoreGeneration&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID===ownerUserId;
+  const run=(action:PlannedAction,allowed:Live)=>"task" in action?addOwnerTask({...store,ownerUserId},action.task,mayStillWrite(allowed))
+    :runConfirmedWrites(action.calls,action.question,request,mayStillWrite(allowed));
   const liveNow=()=>{
     if(!unchanged())return null;
     try{
@@ -173,7 +178,7 @@ export async function POST(request:Request):Promise<Response>{
       }
       const action=unchanged()?takeAction(actionScope(store,live),planned.action):null;
       if(!action){audit("rejected","action_not_runnable");return answer(409,"action_not_runnable");}
-      const message=await runConfirmedWrites(action.calls,action.question,request,mayStillWrite(live));
+      const message=await run(action,live);
       audit("allowed","action_run");
       return Response.json({message},{headers});
     }
@@ -190,12 +195,29 @@ export async function POST(request:Request):Promise<Response>{
     if(heard&&unchanged()){
       if(ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation!,message);
       const reply=heard==="late"?"Na potvrzení už je pozdě, nic jsem neprovedla. Řekni nebo napiš mi to prosím znovu."
-        :await runConfirmedWrites(heard.value.calls,heard.value.question,request,mayStillWrite(first));
+        :await run(heard.value,first);
       rememberExchange(historyScope(store,first),conversation!,{question:message,answer:reply,at:new Date()},scopeNow);
       audit("allowed",heard==="late"?"confirmed_late":"confirmed");
       return Response.json({message:reply},{headers});
     }
     if(!ownerMemoryEnabled())dropWaiting();
+    const wanted=serviceTasksEnabled()&&unchanged()?readTaskCommand(message,localDate(new Date())):null;
+    if(wanted){
+      const reply=(code:string,text:string,action?:string)=>{audit("allowed",code);
+        return Response.json({message:text,...(action?{action}:{})},{headers});};
+      if(reads)return reply("read_only",NOTHING_WRITTEN);
+      if(conversation!==undefined&&ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation,message);
+      if("say" in wanted)return reply("task_unclear",wanted.say);
+      const task={...wanted.task,taskId:randomUUID()},shown=`přidat ${describeTask(task)}`;
+      if(prepareFor!==undefined){
+        const action=prepareAction(actionScope(store,first),{task},prepareFor);
+        if(!action){audit("rejected","action_limit");return answer(409,"too_many_actions");}
+        return reply("action_prepared",wanted.note?`${shown} (${wanted.note})`:shown,action);
+      }
+      if(conversation===undefined)return reply("task_unclear","Úkol přidávám jen v rozhovoru, kde ho můžeš potvrdit.");
+      spokenActions.awaitYes(historyScope(store,first),conversation,{task});
+      return reply("task_shown",[`Mám ${shown}?`,wanted.note,"Napiš „ano“, platí to 10 minut."].filter(Boolean).join(" "));
+    }
     if(readOnly&&ownerMemoryEnabled()&&unchanged()){
       const command=handleMemoryCommand(message,{ask:true});
       if(command){audit("allowed","read_only");

@@ -131,6 +131,72 @@ test("service route refuses when disabled, unauthenticated, from a browser or vi
   }finally{globalThis.fetch=originalFetch;}
 });
 
+test("a new task is saved only after a yes, once, and never by a read-only request",{timeout:120000},async()=>{
+  const {db,stage}=fixture();local();
+  globalThis.fetch=async()=>{throw Error("must not fetch");};
+  const own=()=>db.prepare("SELECT id,title,area_id,project_id,due_on,triage_state,when_on FROM tasks LEFT JOIN personal_task_plans ON task_id=id WHERE id NOT IN ('p-alice','p-bob')").all().map(row=>({...row}));
+  // An address of its own, so that it does not use up the hourly limit of the other tests.
+  const send=async body=>{const response=await request(body,{...NEXT_DIRECT,"x-forwarded-for":"127.0.0.2"});return {status:response.status,...await response.json()};};
+  const say=async(message,more={})=>(await send({message,conversation:"t1",...more})).message;
+  Object.assign(process.env,{AI_EXECUTIVE_SERVICE_TASKS_ENABLED:"true",AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED:"true"});
+  try{
+    assert.match(await say("Přidej úkol koupit filtr do 15. 1. 2099"),/^Mám přidat úkol „Koupit filtr“ s termínem na čtvrtek 15\. 1\. 2099\? Napiš „ano“/);
+    assert.deepEqual(own(),[]);
+    assert.match(await say("ano"),/^Přidala jsem úkol „Koupit filtr“ s termínem/);
+    assert.match(await say("Přidej úkol na 2. 1. 2099: zavolat mámě",{transcript:true}),/na pátek 2\. 1\. 2099/);
+    await say("ano");
+    const saved=own().sort((a,b)=>a.title<b.title?-1:1),row={area_id:stage.unassignedAreaId,project_id:null,triage_state:"processed"};
+    assert.deepEqual(saved.map(({id,...task})=>task),[{...row,title:"Koupit filtr",due_on:"2099-01-15",when_on:null},
+      {...row,title:"Zavolat mámě",due_on:null,when_on:"2099-01-02"}]);
+    // The same command again adds nothing, not even when the task is gone.
+    const {addOwnerTask}=await import("../lib/service-tasks.ts");
+    const config={stagingDirectory:stage.directory,expectedRestoreGeneration:stage.restoreGeneration,ownerUserId:"alice"};
+    const again={taskId:saved[0].id,title:"Koupit filtr",whenOn:null,dueOn:"2099-01-15"};
+    assert.match(await addOwnerTask(config,again,()=>true),/^Přidala jsem/);assert.equal(own().length,2);
+    const {deleteTargetTaskRowLocked,targetTaskDeleteReceiptKey}=await import("../lib/target-task-delete-writer.ts");
+    const {targetTaskWriteRevision}=await import("../lib/target-task-write-preflight.ts");
+    db.exec("BEGIN IMMEDIATE");
+    assert.ok(deleteTargetTaskRowLocked(db,"alice",{taskId:saved[0].id,expectedRevision:targetTaskWriteRevision(db,saved[0].id),
+      restoreGeneration:stage.restoreGeneration,receiptKey:targetTaskDeleteReceiptKey("alice",saved[0].id,saved[1].id),receiptDigest:"a".repeat(64)}));
+    db.exec("COMMIT");
+    await addOwnerTask(config,again,()=>true);assert.equal(own().length,1);
+    // Without a day it waits in the Inbox like any other new task.
+    await say("Přidej úkol koupit mléko");await say("ano");
+    assert.equal(own().find(({title})=>title==="Koupit mléko").triage_state,"unprocessed");
+    // Neither another message, another conversation nor a read-only request saves it.
+    await say("Přidej úkol koupit chleba");await send({message:"ano",conversation:"t2"}).catch(()=>{});
+    process.env.AI_PROVIDER="openai";await say("Počkej");process.env.AI_PROVIDER="local";
+    assert.match(await say("Přidej úkol"),/^Jaký úkol/);
+    assert.equal((await send({message:"Přidej úkol koupit chleba",readOnly:true})).message,"Tady jen čtu, nic jsem neprovedla ani neuložila.");
+    assert.match((await send({message:"Přidej úkol koupit chleba"})).message,/jen v rozhovoru/);
+    // It can be planned like any other action.
+    const runAt=Date.now()+60*60000,planned=await send({message:"Přidej úkol koupit chleba",prepareFor:runAt});
+    assert.equal(planned.message,"přidat úkol „Koupit chleba“ bez dne");assert.equal(own().length,2);
+    assert.match((await send({message:"Přidej úkol koupit chleba zítra v 8",prepareFor:runAt})).message,/ \(Hodinu si úkol nepamatuje/);
+    // Even a command that is only asked about uses up what waited: this "ano" must not forget the statement.
+    process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
+    try{
+      const {listMemory}=await import("../lib/owner-memory.ts");
+      const number=/\((\d+)\)/.exec(await say("Zapamatuj si, že mám rád kávu"))[1],kept=listMemory().length;
+      assert.match(await say("Zapomeň "+number,{transcript:true}),/^Mám zapomenout/);await say("Přidej úkol");
+      await say("ano");
+      assert.equal(listMemory().length,kept);
+      await say("Zapomeň "+number);assert.equal(listMemory().length,kept-1);
+    }finally{delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;}
+    // Without the right to write nothing is sent.
+    assert.match(await addOwnerTask(config,{taskId:crypto.randomUUID(),title:"Nic",whenOn:null,dueOn:null},()=>false),/^Úkol jsem nepřidala/);
+    // The switch is checked again when it is to be saved.
+    await say("Přidej úkol koupit sůl");process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED="false";
+    assert.match(await say("ano"),/^Úkol jsem nepřidala/);assert.equal(own().length,2);
+    process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED="true";
+    const clock=Date.now;Date.now=()=>runAt+1000;
+    let done;try{done=await send({action:planned.action});}finally{Date.now=clock;}
+    assert.equal(done.message,"Přidala jsem úkol „Koupit chleba“ bez dne.");assert.equal(own().length,3);
+    const {inspectIsolatedTargetStore}=await import("../lib/target-store-preflight.ts");
+    assert.deepEqual(inspectIsolatedTargetStore({stagingDirectory:stage.directory,expectedRestoreGeneration:stage.restoreGeneration,mode:"r2-model"}).issues,[]);
+  }finally{globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED;delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED;}
+});
+
 test("service route refuses nonlocal providers without a model call",async()=>{
   fixture();let calls=0;
   globalThis.fetch=async()=>{calls++;throw Error("must not fetch");};

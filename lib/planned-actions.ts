@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { getDatabase } from "./server-store";
 import type { ToolUse } from "./server-ai-provider";
+import type { OwnerTask } from "./service-task-command";
 
 const MINUTE = 60_000;
 export const MAX_AHEAD_MS = 7 * 24 * 60 * MINUTE;
@@ -10,7 +11,7 @@ export const MAX_AHEAD_MS = 7 * 24 * 60 * MINUTE;
 export const LATE_MS = 5 * MINUTE;
 export const MAX_WAITING_ACTIONS = 20;
 
-export type PlannedAction = { calls: readonly ToolUse[]; question: string };
+export type PlannedAction = { calls: readonly ToolUse[]; question: string } | { task: OwnerTask };
 
 export const validActionTime = (at: unknown, now: number): at is number =>
   typeof at === "number" && Number.isSafeInteger(at) && at > now && at <= now + MAX_AHEAD_MS;
