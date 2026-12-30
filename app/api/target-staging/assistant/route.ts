@@ -15,8 +15,8 @@ import {
 import {buildTargetAssistantContext,assistantAreaKey,assistantSnapshotMatches} from "../../../../lib/target-assistant-context";
 import {completeLocalOnly,completeLocalOnlyWithTools,privateLocalModelConfigured,type LocalAIMessage} from "../../../../lib/server-ai-provider";
 import {targetAssistantSystemPrompt} from "../../../../lib/target-assistant-prompt";
-import {dropExpiredProposals,listMemory,memoryPrompt,ownerMemoryEnabled,ownerMemoryEpoch} from "../../../../lib/owner-memory";
-import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-commands";
+import {dropExpiredProposals,listMemory,MEMORY_RULE,ownerMemoryEnabled,ownerMemoryEpoch,withMemory as addMemory} from "../../../../lib/owner-memory";
+import {changesMemory,handleMemoryCommand,withoutStoredClaim} from "../../../../lib/owner-memory-commands";
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
@@ -224,13 +224,16 @@ export async function POST(request:Request):Promise<Response>{
     const withTools=process.env.AI_EXECUTIVE_TOOL_GATEWAY==="1"&&live.actorUserId===ownerUserId;
     // Only the validated final user question resolves dates, never context data or replayed history.
     const system:LocalAIMessage={role:"system",
-      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)+(withMemory?memoryPrompt(listMemory()):"")};
+      content:targetAssistantSystemPrompt(messages[messages.length-1].content,context,now,withTools)};
     if(request.signal.aborted)return answer(503,"model_unavailable");
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
+    const known=withMemory?listMemory():[];
+    // The same conversation with the owner's memory while it is on.
+    const personal=addMemory<LocalAIMessage>([{role:"system",content:system.content+MEMORY_RULE},...messages],known);
     const result=withTools
-      ?await completeLocalOnlyWithTools([system,...messages],request)
-      :await completeLocalOnly([system,...messages],request.signal);
+      ?await completeLocalOnlyWithTools([system,...messages],request,{personal:known.length?personal:undefined})
+      :await completeLocalOnly(withMemory?personal:[system,...messages],request.signal);
     // A question answered from a connector is not something the owner says about themselves.
     const found=withMemory&&result.ok&&!result.toolCalls?.length?
       await findStatement(messages[messages.length-1].content,request.signal):null;
@@ -242,7 +245,7 @@ export async function POST(request:Request):Promise<Response>{
     if(offer)recordSecurityEvent(request,"target.assistant.memory","allowed",{code:"proposed"});
     audit("allowed","completed");
     // Apart from the message: the browser shows it but never sends it back to the model.
-    return Response.json({message:result.message,...(offer?{notice:offer}:{})},{headers:{...headers,[contextHeader]:witness}});
+    return Response.json({message:withMemory&&!result.acted&&!result.toolCalls?.length?withoutStoredClaim(result.message):result.message,...(offer?{notice:offer}:{})},{headers:{...headers,[contextHeader]:witness}});
   }catch(error){
     const status=error instanceof HttpInputError?error.status:503;
     audit(status<500?"rejected":"failed",status<500?"invalid_request":"internal_error");

@@ -10,8 +10,9 @@ export const changesMemory = (code: string): boolean => code === "added" || code
 /** `ask` = the message is a transcript of speech: say what would be done instead of doing it. */
 export type MemoryCommandOptions = { ask?: boolean };
 
-const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak|ano|jasne|ne)[\s,.!]+)?(?:lumi[\s,:.!]+)?(?:prosim[\s,]+)?/;
-const REMEMBER = /^(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])/u;
+const START = /^(?:(?:ahoj|cau|hej|hele|ok|dobre|jo|tak|ano|jasne|ne)[\s,.!]+)?(?:lumi[\s,:.!]+)?(?:prosim(?:\s+te)?[\s,]+)?/;
+/** The other verbs need "že": "ulož si přílohu" or "nezapomeň koupit mléko" is not about the memory. */
+const REMEMBER = /^(?:(?:za)?pamatuj(?:\s+si)?(?![\p{L}\p{N}])|(?:nezapomen(?:\s+si)?|(?:uloz|zapis|poznamenej|poznac)\s+si)(?:\s+do\s+pameti)?(?:[\s,]+prosim)?(?=[\s,]+ze[\s,]))/u;
 const FORGET = /^zapomen(?:\s+si)?(?![\p{L}\p{N}])/u;
 const LIST = /^(?:(?:(?:ukaz|vypis)\s+(?:mi[\s,]+)?)?co\s+(?:vsechno\s+)?si(?:\s+(?:o\s+mne|vsechno))?\s+pamatujes(?:\s+o\s+mne)?|(?:ukaz|vypis)\s+(?:mi\s+)?pamet|co\s+(?:vsechno\s+)?mas\s+v\s+pameti)(?:[\s,]+lumi)?(?:\s+pred\s+(\d{1,9}))?\s*[?.!]*$/;
 /** "13", "13, prosím", "návrh číslo 13 díky" */
@@ -139,6 +140,34 @@ function forget(rest: string, { ask }: MemoryCommandOptions): MemoryReply {
     : "Nic jsem nesmazala. Napiš „Zapomeň“ a číslo, čísla najdeš po zprávě „Co si pamatuješ?“." };
 }
 
+/** The model cannot store anything, yet it sometimes answers "Zapamatováno." Folded sentences. A participle counts
+ * only as the whole sentence: "V kalendáři nemáš nic zapsáno." is an answer. */
+const DONE = /^[\s*_]*(?:(?:dobre|ok|jasne|ano|super|rozumim|hotovo)[\s,.!]+)*(?:(?:mam|je)\s+to\s+)?(?:zapamatovano\s*[:,]|(?:zapamatova|uloze|zapsa|poznamena|zaznamena)no(?:\s+do\s+pameti)?[^\p{L}\p{N}]*$)/u;
+const CLAIMS = new RegExp("(?<!\\p{L})(?:" + [
+  "(?:zapamatoval|ulozil|zapsal|poznamenal|zaznamenal)a?\\s+jsem\\s+(?:si|to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj|do\\s+pameti)",
+  "jsem\\s+(?:si\\s+)?(?:(?:to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj)\\s+)*(?:zapamatoval|ulozil|zapsal|poznamenal|zaznamenal)a?",
+  "(?:zapamatuj[iu]|ukladam|ulozim|zapisu|poznamenam|zaznamenam)\\s+(?:si|(?:to\\s+)?do\\s+pameti)",
+  "si\\s+(?:(?:to|tohle|t(?:uto|u|ento|en)|informac\\p{L}*|udaj)\\s+)*(?:zapamatuj[iu]|ukladam|ulozim|zapisu|poznamenam|zaznamenam)",
+  "budu\\s+(?:(?:si|to|tohle)\\s+)*pamatovat",
+].join("|") + ")(?!\\p{L})", "u");
+function claims(part: string): boolean {
+  const folded = foldText(part);
+  if (folded.includes("zapamatuj si") || /(?<!\p{L})(?:jestli|zda)(?!\p{L})/u.test(folded)) return false;
+  // Quoted words and list items (a task called "Zapíšu si kurz") are not the model speaking about itself.
+  return DONE.test(folded) || (!/^\s*(?:[-*•]|\d+[.)])\s/u.test(part) && CLAIMS.test(folded.replace(/[„“"][^„“”"]*[“”"]/gu, "")));
+}
+/** Replaces such a sentence with the truth; the rest of the answer stays. Not for an answer about a
+ * finished action or from a connector, which may quote somebody. */
+export function withoutStoredClaim(answer: string): string {
+  // Not inside "5. 1." or a quotation: a draft for somebody else stays whole.
+  let at = 0;
+  const parts = answer.replace(/[„“"][^„“”"]*[“”"]/gu, quoted => "x".repeat(quoted.length - 1) + (/[.!?…]./u.exec(quoted.slice(-2))?.[0][0] ?? "x"))
+    .split(/(?<=[.!?…])(?<!\d\.(?=\s+[\p{Ll}\d]))(?=\s)|(?=\n)/u).map(part => answer.slice(at, at += part.length));
+  const kept = parts.filter(part => !claims(part));
+  return kept.length === parts.length ? answer :
+    [kept.join("").trim(), "Do paměti jsem nic neuložila. Začni zprávu slovy „Zapamatuj si, že“ a uložím to."].filter(Boolean).join("\n\n");
+}
+
 /** null when the message is not a memory command. */
 export function handleMemoryCommand(message: string, options: MemoryCommandOptions = {}): MemoryReply | null {
   const text = message.normalize("NFC").trim();
@@ -154,6 +183,8 @@ export function handleMemoryCommand(message: string, options: MemoryCommandOptio
   }
   const verb = REMEMBER.exec(command) ?? FORGET.exec(command);
   if (!verb) return null;
+  // "Nezapomeň, že zítra letím, v kolik to je?" asks; it is not a statement.
+  if (!/^(?:za)?pam|^zapom/.test(verb[0]) && /\?\s*$/.test(text)) return null;
   const rest = text.slice(start + verb[0].length).replace(/^[\s,:.!–-]+/u, "");
   return FORGET.test(command) ? forget(rest, options)
     : remember(rest.replace(/^pros[ií]m(?:[\s,:]+|$)/iu, "").replace(/^(?:že|ze)(?:[\s,:]+|$)/iu, ""), options);
