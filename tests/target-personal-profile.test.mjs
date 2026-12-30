@@ -17,6 +17,7 @@ import {targetPrivateProjectCreateUiEnabled,targetProjectTaskCreateUiEnabled}
 import {targetProjectTitleEditUiEnabled} from "../lib/target-project-title-edit-ui-gate.ts";
 import {targetNoteEditUiEnabled} from "../lib/target-note-edit-ui-gate.ts";
 
+import {ownerMemoryEnabled,ownerMemoryProposalsAllowed} from "../lib/owner-memory.ts";
 import {targetPushFlagsEnabled} from "../lib/target-push-process.ts";
 import {targetPushOwnsAttention,targetPushDeliveryConfigured} from "../lib/target-push-scheduler.ts";
 
@@ -167,6 +168,7 @@ test("removing any single profile flag turns at least one gate or route off (no 
     targetPrivateTaskCreateUiEnabled(e),targetPrivateProjectCreateUiEnabled(e),
     targetProjectTaskCreateUiEnabled(e),targetProjectTitleEditUiEnabled(e),targetNoteEditUiEnabled(e),
     targetHomeSummaryEnabled(e),targetInboxUiEnabled(e),targetAssistantUiEnabled(e),targetHomeAttentionEnabled(e),targetPushFlagsEnabled(e),
+    ownerMemoryEnabled(e),ownerMemoryProposalsAllowed(e),
     e.AI_EXECUTIVE_TARGET_STAGING_HTTP_C3B_ENABLED==="true" &&
       targetInboxUiEnabled(e)]);
   const base=gates(env);

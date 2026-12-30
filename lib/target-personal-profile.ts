@@ -11,7 +11,8 @@
  * main title search, private note Areas chooser + private note create, private task create,
  * C-3a Inbox and C-3b suggestions (first-deploy consent grant requires the
  * separate fence and owner-approved, verified deploy-safe.sh migration),
- * E-3 task attention and notification settings/push (VAPID optional), tasks from calendar events (#573). */
+ * E-3 task attention and notification settings/push (VAPID optional), tasks from calendar events (#573),
+ * owner memory with proposals to confirm (#582). */
 export const TARGET_PERSONAL_V1_PROFILE=[
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ASSISTANT_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_ATTENTION_ENABLED",
@@ -25,6 +26,8 @@ export const TARGET_PERSONAL_V1_PROFILE=[
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_HOME_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_INBOX_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_INBOX_WRITE_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED",
+  "AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_DAY_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_MY_PLAN_SLICE_ENABLED",
   "AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTES_CREATE_ENABLED",
@@ -72,8 +75,6 @@ export const TARGET_PERSONAL_V1_EXCLUDED:readonly {readonly flag:string;readonly
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_COMBINED_ENABLED",reason:"Combined index feeds only the preview page; the main app uses per-kind indexes."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_TASKS_ENABLED",reason:"Task index is not consumed by the main app UI; tasks come from My Plan."},
 
-  {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED",reason:"Owner memory stays off until its page and owner approval (#582)."},
-  {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED",reason:"Memory proposals stay off until measured on the real local model (#582)."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_EXPORT_ENABLED",reason:"The Markdown copy for a separate viewer needs its own directory and owner approval (#582)."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_NOTE_SYNC_ENABLED",reason:"Offline note sync is not part of the server-rendered daily loop."},
   {flag:"AI_EXECUTIVE_TARGET_STAGING_HTTP_RELATIONS_ENABLED",reason:"Relations/backlinks are not used by the listed UI."},

@@ -363,10 +363,8 @@ export default defineConfig({
       // iCloud calendar requests of the test instance go to the local mock server instead of iCloud. The server honours the
       // address only with both settings and only for an http:// loopback address (lib/caldav.ts, calDavTestOverride).
       ...(personalAcceptanceTest?{NEXT_PUBLIC_LUMI_E2E_QUEUE_WITNESS:"1"}:{}),
-      // #582 stays outside the personal profile; only its own opt-in scenario switches it on.
+      // The memory (#582) is part of the profile, its copy for a separate viewer is not.
       ...(personalAcceptanceTest&&process.env.LUMI_TARGET_MEMORY_E2E==="true"?{
-        AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED:"true",
-        AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED:"true",
         AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_EXPORT_ENABLED:"true",
         AI_EXECUTIVE_OWNER_MEMORY_EXPORT_DIR:path.join(runDir,"memory-export"),
       }:{}),

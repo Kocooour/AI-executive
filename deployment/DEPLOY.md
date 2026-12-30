@@ -734,6 +734,22 @@ Lumi never rewrites. When enabled, the target chat offers the read tools to the
 instance owner only, and so does the local service assistant below if it is enabled:
 its token then also gives access to connector data.
 
+### Owner memory: activation and rollback (issue #582)
+
+**Operator env change BEFORE the first deploy with this profile (owner-approved env change):** both flags belong to
+`personal-v1`, so without them the profile is partial and `deploy-safe.sh` stops in pre-flight before backup or service
+stop. Set these lines exactly once in the root-owned `/etc/ai-executive/ai-executive.env`:
+
+```dotenv
+AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED=true
+AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED=true
+```
+
+A caller of the local service assistant must already mark voice transcripts with `transcript: true`; otherwise a
+misheard command would be stored without a yes. To roll back, restore the previous env file and deploy the previous
+commit. Stored statements stay in the database and are not read. To delete them too, use Settings → Paměť →
+"Zapomenout všechno" before the rollback.
+
 ### Calendar task decisions: activation and rollback after first use (issue #573)
 
 **Operator env change BEFORE the first deploy with the #573 UI (owner-approved env change):** the flag belongs to
