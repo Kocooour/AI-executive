@@ -217,6 +217,12 @@ export function applySchema(database: DatabaseSync) {
       utc_day TEXT NOT NULL,
       calls INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS planned_actions (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL,
+      run_at INTEGER NOT NULL,
+      payload TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS security_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       created_at INTEGER NOT NULL,
@@ -712,6 +718,8 @@ export function currentRestoreKind(): RestoreKind | undefined {
 // Inside the same transaction as replacing the backup's owner data. The origin
 // is bound to this number, so a later non-backup bump cannot inherit it.
 function bumpRestoreGeneration(database: DatabaseSync) {
+  // An action planned before the restore must not run after it, whichever kind of backup it was.
+  database.exec("DELETE FROM planned_actions");
   const generation = readRestoreGeneration(database) + 1;
   database.prepare(`INSERT INTO metadata (key, value) VALUES ('restoreGeneration', ?)
     ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(String(generation));

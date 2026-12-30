@@ -139,15 +139,35 @@ test("the answer about an action comes from its receipt, never from the model", 
     assert.equal(result.message, "Mám provést tohle? count: 1; count: 2. Napiš „ano“, platí to 10 minut.");
     assert.deepEqual(result.pending.map(item => item.arguments), ['{"count":1}', '{"count":2}']);
     assert.ok(!result.acted);
+    assert.equal(result.incomplete, false);
     assert.equal(writer.calls.length, before);
-    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request()), "Přepnuto: 1.\nPřepnuto: 2.");
+    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request(), () => true), "Přepnuto: 1.\nPřepnuto: 2.");
     assert.equal(writer.calls.length, before + 2);
+    // The right to write may end between two of them. What was done keeps its receipt.
+    let allowed = 1;
+    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request(), () => allowed-- > 0), "Přepnuto: 1.\nPovel se neprovedl.");
+    assert.equal(writer.calls.length, before + 3);
     // The second switch still decides when the yes comes.
     delete process.env.AI_EXECUTIVE_TOOL_WRITES;
-    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request()), "Povel se neprovedl.\nPovel se neprovedl.");
+    assert.equal(await runConfirmedWrites(result.pending, "Přepni to.", request(), () => true), "Povel se neprovedl.\nPovel se neprovedl.");
     process.env.AI_EXECUTIVE_TOOL_WRITES = "1";
-    assert.equal(writer.calls.length, before + 2);
+    assert.equal(writer.calls.length, before + 3);
   });
+  for (const [name, rounds, incomplete] of [
+    ["refused last", [use(1, 9)], true], ["refused first", [use(9, 1)], true], ["one of two corrected", [use(9, 9), use(1)], true],
+    ["another tool that does not exist", [() => chat("tool_calls", { tool_calls:
+      [call("act__switch", "u1", '{"count":1}'), call("act__unknown", "u2", "{}")] })], true],
+    ["corrected later", [use(9, 1), use(2)], false], ["corrected at the second try", [use(9), use(9), use(1)], false],
+  ]) {
+    await t.test(`a plan knows what is missing: ${name}`, async scope => {
+      const replies = [...rounds, say("Hotovo.")];
+      mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
+      const result = await completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: "Přepni to." }],
+        request(), { confirmWrites: true });
+      assert.ok(result.pending.length);
+      assert.equal(result.incomplete, incomplete);
+    });
+  }
   await t.test("a spoken action is shown as it would run", async scope => {
     const text = { type: "object", additionalProperties: false, properties: { note: { type: "string" } }, required: ["note"] };
     const tool = name => ({ ...readTool(name), permission: "write", argumentsSchema: text });

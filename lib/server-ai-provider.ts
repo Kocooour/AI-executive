@@ -164,8 +164,9 @@ function localFailureCode(error: unknown): string {
 
 export type LocalOnlyResult =
   /** `acted`: a write tool was called and the message is only its receipt, with nothing from the context.
-   * `pending`: writes that wait for the user's yes, none of them made; the message asks for it. */
-  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean; pending?: readonly ToolUse[]}
+   * `pending`: writes that wait for the user's yes, none of them made; the message asks for it,
+   * `pendingText` only says what they are. `incomplete`: something else was asked for and is not among them. */
+  | {ok: true; message: string; toolCalls?: readonly ToolUse[]; acted?: boolean; pending?: readonly ToolUse[]; pendingText?: string; incomplete?: boolean}
   | {ok: false; code: "private_model_unavailable" | "model_unavailable"};
 
 /** Explicit opt-in; unlike legacy completeServerAI there is no default provider. */
@@ -409,11 +410,14 @@ export async function completeLocalOnlyWithTools(
   if (!result || (request.signal.aborted && !result.acted)) return {ok: false, code: "model_unavailable"};
   // What waits for a yes is shown exactly as it would run.
   return {ok: true, message: result.pending ? result.message : targetReply(result.message), toolCalls: result.toolCalls, acted: result.acted,
-    ...(result.pending ? {pending: result.pending} : {})};
+    ...(result.pending ? {pending: result.pending, pendingText: result.pendingText, incomplete: result.incomplete} : {})};
 }
 
-/** Makes the writes the user has confirmed, exactly as they were shown and without the model. Returns the receipts. */
-export async function runConfirmedWrites(calls: readonly ToolUse[], question: string, request: Request): Promise<string> {
+/** Makes the writes the user has confirmed, exactly as they were shown and without the model. Returns the receipts.
+ * `mayWrite` is asked before each of them: connecting and the earlier ones take time, and the right to write may end. */
+export async function runConfirmedWrites(
+  calls: readonly ToolUse[], question: string, request: Request, mayWrite: () => boolean,
+): Promise<string> {
   const { getStartupToolGateway, NOT_WRITTEN } = await import("./tool-gateway");
   const signal = AbortSignal.any([AbortSignal.timeout(CONFIRMED_WRITES_TIMEOUT_MS), request.signal]);
   const receipts: string[] = [];
@@ -421,7 +425,7 @@ export async function runConfirmedWrites(calls: readonly ToolUse[], question: st
   try {
     gateway = await getStartupToolGateway()?.openRequest(request, { signal, expired: () => signal.aborted }, [], [question]);
     for (const { name, arguments: text } of calls) {
-      const result = await gateway?.call(name, JSON.parse(text), Buffer.byteLength(text));
+      const result = mayWrite() ? await gateway?.call(name, JSON.parse(text), Buffer.byteLength(text)) : null;
       receipts.push(result?.receipt ?? NOT_WRITTEN);
     }
   } catch {
@@ -454,7 +458,7 @@ async function runLocalToolLoop(
   request: Request,
   options: { proposalTools?: readonly ProposalTool[]; timeoutMs?: number; confirmWrites?: boolean; readOnly?: boolean;
     personal?: readonly LocalToolMessage[] } = {},
-): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[] } | null> {
+): Promise<{ message: string; proposals: ToolProposal[]; toolCalls: ToolUse[]; acted?: boolean; pending?: ToolUse[]; pendingText?: string; incomplete?: boolean } | null> {
   const local = () => process.env.AI_PROVIDER?.trim().toLowerCase() === "local";
   const baseUrl = process.env.LOCAL_AI_BASE_URL!.trim().replace(/\/$/, "");
   let diagnostic = "request_failed";
@@ -467,6 +471,8 @@ async function runLocalToolLoop(
   // A write with wrong arguments. The model may still correct it, so it counts only when no other follows.
   let refused: string | null = null;
   const pending: ToolUse[] = [], asks: string[] = [];
+  // For planning every refused write counts, until the same tool is called right in a later round.
+  const unresolved: { name: string; round: number }[] = [];
   const done = () => [...receipts, ...(refused ? [refused] : [])];
   try {
     const startedAt = performance.now();
@@ -496,6 +502,7 @@ async function runLocalToolLoop(
       messages[0] = { role: "system", content: `${messages[0].content}\n${WRITE_ALLOWED}` };
     }
     let reads = 0;
+    let unanswered = false;   // a call that was neither a write nor brought any data
     const proposals: ToolProposal[] = [];
     const seen = new Set<string>();
     const ask = async (asked: readonly LocalToolMessage[], tools: ReturnType<ToolGatewayRequest["modelTools"]>, round: number, limit = signal) => {
@@ -591,7 +598,7 @@ async function runLocalToolLoop(
         const rest = reads ? [ASK_SEPARATELY] : [];
         if (pending.length) {
           return { message: [...done(), `Mám provést tohle? ${asks.join("; ")}. Napiš „ano“, platí to 10 minut.`, ...rest].join("\n"),
-            proposals, toolCalls, pending };
+            proposals, toolCalls, pending, pendingText: asks.join("; "), incomplete: receipts.length > 0 || unresolved.length > 0 || reads > 0 || unanswered };
         }
         if (receipts.length) return { message: [...done(), ...rest].join("\n"), proposals, toolCalls, acted: true };
         // "Neumím to, ale už jsem …" is not just a refusal.
@@ -624,13 +631,19 @@ async function runLocalToolLoop(
         // Only calls that brought data: a refused or failed one is no source for an answer.
         const data = result?.content.startsWith("<external_tool_data") === true;
         if (data) reads++;
+        if (!data && !result?.pending && !result?.receipt && !result?.proposal && result?.content !== "already_done") unanswered = true;
+        const correctable = result?.receipt !== undefined && result.content === "invalid_arguments";
+        if (result?.pending || correctable) {
+          const corrected = unresolved.findIndex(({ name, round: before }) => name === toolCall.function.name && before < round);
+          if (corrected >= 0) unresolved.splice(corrected, 1);
+          if (correctable) unresolved.push({ name: toolCall.function.name, round });
+        }
         if (result?.pending) {
           pending.push({ ...toolCall.function });
           asks.push(result.pending);
           refused = null;
         }
         if (result?.receipt) {
-          const correctable = result.content === "invalid_arguments";
           refused = correctable ? result.receipt : null;
           if (!correctable) receipts.push(result.receipt);
         }
