@@ -320,6 +320,64 @@ test("service route offers the gateway's read tools for the owner and returns pl
       await request({message:"ano"},NEXT_DIRECT);
     }
     assert.deepEqual(calls,[]);
+    // A planned action is only described, then made once and only at its time.
+    calls.length=0;
+    const send=async body=>{const response=await request(body,NEXT_DIRECT);return {status:response.status,...await response.json()};};
+    const runAt=Date.now()+60*60000,prepared=await send({message:"Zapiš to.",prepareFor:runAt});
+    assert.deepEqual([prepared.status,typeof prepared.message,calls.length],[200,"string",0]);
+    assert.match(prepared.action,/^[0-9a-f-]{36}$/);assert.doesNotMatch(prepared.message,/ano/);
+    const real=Date.now,when=async(at,body)=>{Date.now=()=>at;try{return await send(body);}finally{Date.now=real;}};
+    const run={action:prepared.action};
+    assert.equal((await send(run)).status,409);
+    assert.equal((await when(runAt+6*60000,run)).status,409);
+    await send({message:"ano"});assert.deepEqual(calls,[]);
+    process.env.AI_EXECUTIVE_TOOL_WRITES="0";
+    const other=await send({message:"Zapiš to.",prepareFor:runAt});assert.equal(other.action,undefined);
+    process.env.AI_EXECUTIVE_TOOL_WRITES="1";
+    assert.deepEqual(await when(runAt+1000,run),{status:200,message:"CONNECTOR-DATA-CANARY"});assert.deepEqual(calls,["write_item"]);
+    assert.equal((await when(runAt+2000,run)).status,409);assert.equal(calls.length,1);
+    const dropped=await send({message:"Zapiš to.",prepareFor:runAt});
+    assert.deepEqual(await send({action:dropped.action,cancel:true}),{status:200,cancelled:true});
+    assert.equal((await when(runAt,{action:dropped.action})).status,409);assert.equal(calls.length,1);
+    // The switch is checked again when the time comes.
+    const off=await send({message:"Zapiš to.",prepareFor:runAt});process.env.AI_EXECUTIVE_TOOL_WRITES="0";
+    assert.equal((await when(runAt,{action:off.action})).message,"Povel se neprovedl.");process.env.AI_EXECUTIVE_TOOL_WRITES="1";
+    assert.equal(calls.length,1);
+    // A part of what was asked for is not planned as if it were all.
+    const single=globalThis.fetch;
+    for(const order of [["{}",'{"x":1}'],['{"x":1}',"{}"]]){
+    globalThis.fetch=async(target,init)=>{
+      if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+      if(JSON.parse(init.body).messages.at(-1).role==="tool")return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Hotovo."}}]});
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:order.map((args,i)=>
+        ({id:"p"+i,type:"function",function:{name:"act__write_item",arguments:args}}))}}]});
+    };
+    const part=await send({message:"Zapiš to.",prepareFor:runAt});globalThis.fetch=single;
+    assert.equal(part.action,undefined);assert.match(part.message,/nic není naplánované/);assert.equal(calls.length,1);
+    }
+    // The model took longer than what was left until the time.
+    globalThis.fetch=async(target,init)=>{if(!String(target).startsWith(connectorUrl)){const now=real();Date.now=()=>now+13000;}return single(target,init);};
+    const slow=await send({message:"Zapiš to.",prepareFor:real()+10000});globalThis.fetch=single;Date.now=real;
+    assert.deepEqual(slow,{status:409,error:"action_time_passed"});
+    // The owner loses access while the connector is being reached: nothing is sent.
+    for(const revoke of [()=>f.db.prepare("UPDATE identities SET revocation_epoch=revocation_epoch+1 WHERE id='alice'").run(),
+      ()=>{process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION="00000000-0000-4000-8000-000000000000";}]){
+      const generation=process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION;
+      const late=await send({message:"Zapiš to.",prepareFor:runAt});assert.ok(late.action);
+      globalThis.fetch=async(target,init)=>{if(String(init?.body).includes("tools/list"))revoke();return single(target,init);};
+      const refused=await when(runAt,{action:late.action});globalThis.fetch=single;
+      process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION=generation;
+      assert.deepEqual(refused,{status:200,message:"Povel se neprovedl."});assert.equal(calls.length,1);
+    }
+    // Those of an ended scope neither count nor stay.
+    const {prepareAction,takeAction,MAX_WAITING_ACTIONS}=await import("../lib/planned-actions.ts");
+    for(let i=0;i<MAX_WAITING_ACTIONS;i++)assert.ok(prepareAction("old",{calls:[],question:"x"},runAt));
+    assert.equal(prepareAction("old",{calls:[],question:"x"},runAt),null);
+    const fresh=prepareAction("new",{calls:[],question:"x"},runAt);
+    assert.equal(takeAction("old",fresh,runAt),null);
+    for(const bad of [{prepareFor:Date.now()-1},{prepareFor:Date.now()+8*86400000},{prepareFor:"x"},{prepareFor:runAt,readOnly:true},{prepareFor:runAt,conversation:"v1"}])
+      assert.equal((await send({message:"Zapiš to.",...bad})).status,400);
+    for(const bad of [{action:"x"},{action:prepared.action,message:"x"},{action:prepared.action,cancel:"1"}])assert.equal((await send(bad)).status,400);
     // Not even when a statement is forgotten meanwhile, which withholds every other answer.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");

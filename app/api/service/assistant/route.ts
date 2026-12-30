@@ -13,6 +13,8 @@
  * remembered only here, in memory. Without a name nothing is remembered. With the tool gateway on,
  * the owner gets the same read tools as in the browser chat. A request the caller makes on its own, such as
  * a scheduled one, is marked readOnly: nothing is written, proposed or remembered, whatever the message says.
+ * With prepareFor (a time in ms) the actions the message asks for are not made: the answer describes them and carries
+ * an ID in `action`. A request with that ID alone makes them, once and only at that time; with cancel it drops them.
  */
 import path from "node:path";
 import {enforceRateLimit,HttpInputError,readJsonBody} from "../../../../lib/http-security";
@@ -34,6 +36,7 @@ import {changesMemory,handleMemoryCommand} from "../../../../lib/owner-memory-co
 import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-export";
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
+import {cancelAction,prepareAction,takeAction,validActionTime} from "../../../../lib/planned-actions";
 import {createVoiceConfirmation} from "../../../../lib/voice-confirmation";
 import {readTargetAssistantWitnessLive,type TargetAssistantLiveWitness} from "../../../../lib/target-staging-durable-session";
 import type {TargetStagingReadStore} from "../../../../lib/target-task-staging-reader";
@@ -54,6 +57,7 @@ const enabled=()=>FLAGS.every(flag=>process.env[flag]==="true");
 const answer=(status:number,error:string)=>Response.json({error},{status,headers});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const NOTHING_WRITTEN="Tady jen čtu, nic jsem neprovedla ani neuložila.";
+const PREPARE_ONE="Všechno najednou se mi připravit nepodařilo, takže nic není naplánované. Napiš mi to prosím po jednom.";
 const actor=/^[A-Za-z0-9_.:@-]{1,120}$/;
 const conversationId=/^[A-Za-z0-9._:-]{1,128}$/;
 const MAX_MESSAGE=2000;
@@ -65,17 +69,27 @@ const spokenActions=createVoiceConfirmation<{calls:readonly ToolUse[];question:s
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
 
-function parseBody(body:unknown):{message:string;conversation?:string;transcript:boolean;readOnly:boolean}{
+type ActionRequest={action:string;cancel:boolean};
+function parseAction(body:unknown):ActionRequest|null{
+  if(!body||typeof body!=="object"||Array.isArray(body)||!("action" in body))return null;
+  const {action,cancel=false}=body as {action?:unknown;cancel?:unknown};
+  if(Object.keys(body).some(key=>key!=="action"&&key!=="cancel")||typeof action!=="string"||!uuid.test(action)||
+    typeof cancel!=="boolean")throw new HttpInputError("Invalid request");
+  return {action,cancel};
+}
+function parseBody(body:unknown):{message:string;conversation?:string;transcript:boolean;readOnly:boolean;prepareFor?:number}{
   if(!body||typeof body!=="object"||Array.isArray(body)||
-    Object.keys(body).some(key=>key!=="message"&&key!=="conversation"&&key!=="transcript"&&key!=="readOnly"))
+    Object.keys(body).some(key=>key!=="message"&&key!=="conversation"&&key!=="transcript"&&key!=="readOnly"&&key!=="prepareFor"))
     throw new HttpInputError("Invalid request");
-  const {message,conversation,transcript=false,readOnly=false}=
-    body as {message?:unknown;conversation?:unknown;transcript?:unknown;readOnly?:unknown};
+  const {message,conversation,transcript=false,readOnly=false,prepareFor}=
+    body as {message?:unknown;conversation?:unknown;transcript?:unknown;readOnly?:unknown;prepareFor?:unknown};
   // A read-only request belongs to no conversation: a "yes" said there must never reach it, nor its answer the history.
   if(typeof transcript!=="boolean"||typeof readOnly!=="boolean"||(readOnly&&"conversation" in body))throw new HttpInputError("Invalid request");
+  // Whoever plans the action also asks for the "yes", so nothing may wait for one here.
+  if("prepareFor" in body&&(readOnly||"conversation" in body||!validActionTime(prepareFor,Date.now())))throw new HttpInputError("Invalid request");
   if(typeof message!=="string"||!message.trim()||message.length>MAX_MESSAGE||message.includes("\0"))
     throw new HttpInputError("Invalid request");
-  if(!("conversation" in body))return {message,transcript,readOnly};
+  if(!("conversation" in body))return {message,transcript,readOnly,prepareFor:prepareFor as number|undefined};
   if(typeof conversation!=="string"||!conversationId.test(conversation))throw new HttpInputError("Invalid request");
   return {message,conversation,transcript,readOnly};
 }
@@ -97,6 +111,10 @@ const liveKey=(live:Live,date:string)=>JSON.stringify([date,live.actorUserId,liv
 const historyScope=(store:TargetStagingReadStore,live:Live)=>JSON.stringify(
   [store.stagingDirectory,store.expectedRestoreGeneration,live.actorUserId,live.authEpoch,memoryEpoch(),
     ...[live.myPlanAreas,live.globalAreas].map(areas=>areas.map(a=>[a.areaId,a.areaKind,a.access,a.policyRevision]))]);
+
+/** A planned action outlives a changed task or a forgotten statement, not a revoked owner or a restore. An ordinary
+ * sign-out in the browser leaves it alone, as it leaves the conversations of this service. */
+const actionScope=(store:TargetStagingReadStore,live:Live)=>JSON.stringify([store.expectedRestoreGeneration,live.actorUserId,live.authEpoch]);
 
 export async function POST(request:Request):Promise<Response>{
   if(!enabled()){forgetStale(null,new Date());return answer(404,"Not found");}
@@ -126,21 +144,41 @@ export async function POST(request:Request):Promise<Response>{
     process.env.AI_EXECUTIVE_TARGET_STAGING_DIRECTORY===stagingDirectory&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION===expectedRestoreGeneration&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID===ownerUserId;
-  const scopeNow=()=>{
+  const liveNow=()=>{
     if(!unchanged())return null;
     try{
       const live=readTargetAssistantWitnessLive(store,{ownerUserId});
-      return live.ok===false?null:historyScope(store,live);
+      return live.ok===false?null:live;
     }catch{return null;}
   };
+  const scopeNow=()=>{const live=liveNow();return live&&historyScope(store,live);};
+  /** Asked again right before each confirmed or planned write. */
+  const mayStillWrite=(allowed:Live)=>()=>{const live=liveNow();return live!==null&&actionScope(store,live)===actionScope(store,allowed);};
   try{
     // Before anything can refuse the request, so that a refused one forgets too.
     if(remembersAnything())forgetStale(scopeNow(),new Date());
     if(request.url.includes("?"))throw new HttpInputError("Invalid request");
-    const limited=enforceRateLimit(request,"target-staging-service-assistant",60,3600000);
+    const body=await readJsonBody(request,8*1024,{strictUtf8:true});
+    const planned=parseAction(body);
+    // A planned action lives five minutes, so questions asked meanwhile must not use up its turn.
+    const limited=enforceRateLimit(request,planned?"target-staging-service-action":"target-staging-service-assistant",60,3600000);
     if(limited){audit("rejected","rate_limit");return Response.json({error:"Too many requests"},{
       status:429,headers:{...headers,"retry-after":String(limited.retryAfter)}});}
-    const {message,conversation,transcript,readOnly}=parseBody(await readJsonBody(request,8*1024,{strictUtf8:true}));
+    if(planned){
+      const live=readTargetAssistantWitnessLive(store,{ownerUserId});
+      if(live.ok===false){audit("failed","owner_unavailable");return answer(503,"Staging unavailable");}
+      if(planned.cancel){
+        audit("allowed","action_cancelled");
+        return Response.json({cancelled:cancelAction(actionScope(store,live),planned.action)},{headers});
+      }
+      const action=unchanged()?takeAction(actionScope(store,live),planned.action):null;
+      if(!action){audit("rejected","action_not_runnable");return answer(409,"action_not_runnable");}
+      const message=await runConfirmedWrites(action.calls,action.question,request,mayStillWrite(live));
+      audit("allowed","action_run");
+      return Response.json({message},{headers});
+    }
+    const {message,conversation,transcript,readOnly:reads,prepareFor}=parseBody(body);
+    const readOnly=reads||prepareFor!==undefined;   // nothing but the tools may change anything
     const first=readTargetAssistantWitnessLive(store,{ownerUserId});
     if(first.ok===false){audit("failed","owner_unavailable");return answer(503,"Staging unavailable");}
     if(!privateLocalModelConfigured()){
@@ -152,7 +190,7 @@ export async function POST(request:Request):Promise<Response>{
     if(heard&&unchanged()){
       if(ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation!,message);
       const reply=heard==="late"?"Na potvrzení už je pozdě, nic jsem neprovedla. Řekni nebo napiš mi to prosím znovu."
-        :await runConfirmedWrites(heard.value.calls,heard.value.question,request);
+        :await runConfirmedWrites(heard.value.calls,heard.value.question,request,mayStillWrite(first));
       rememberExchange(historyScope(store,first),conversation!,{question:message,answer:reply,at:new Date()},scopeNow);
       audit("allowed",heard==="late"?"confirmed_late":"confirmed");
       return Response.json({message:reply},{headers});
@@ -228,7 +266,7 @@ export async function POST(request:Request):Promise<Response>{
     const before=release();
     if(before){audit("rejected","context_stale");return before;}
     const question:LocalAIMessage={role:"user",content:message};
-    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request,{confirmWrites:transcript,readOnly}):
+    const result=withTools?await completeLocalOnlyWithTools([system,...asMessages(earlier),question],request,{confirmWrites:transcript||prepareFor!==undefined,readOnly:reads}):
       await completeLocalOnly([system,...earlier.flatMap(({question,answer}):LocalAIMessage[]=>
         [{role:"user",content:question},{role:"assistant",content:answer}]),question],signal);
     const after=release();
@@ -239,6 +277,16 @@ export async function POST(request:Request):Promise<Response>{
     const found=readOnly||result.toolCalls?.length||result.pending?null:await findStatement(message,signal);
     // A task changed meanwhile must not cost the owner a finished answer; a lost access or a forgotten statement must.
     if(scopeNow()!==scope&&!result.acted){audit("rejected","context_stale");return answer(409,"read_stale_retry");}
+    if(prepareFor!==undefined){
+      // Whoever says yes to a part would believe that all of it is planned.
+      if(result.incomplete){audit("allowed","action_incomplete");return Response.json({message:PREPARE_ONE},{headers});}
+      // The model may have taken longer than what was left: nobody should be asked to confirm a time that has passed.
+      if(result.pending&&!validActionTime(prepareFor,Date.now())){audit("rejected","action_time_passed");return answer(409,"action_time_passed");}
+      const action=result.pending&&unchanged()?prepareAction(actionScope(store,first),{calls:result.pending,question:message},prepareFor):null;
+      audit(action||!result.pending?"allowed":"rejected",action?"action_prepared":result.pending?"action_limit":"nothing_to_prepare");
+      if(result.pending&&!action)return answer(409,"too_many_actions");
+      return Response.json(action?{message:result.pendingText,action}:{message:withoutMarkdown(result.message)},{headers});
+    }
     if(result.pending&&conversation!==undefined)spokenActions.awaitYes(scope,conversation,{calls:result.pending,question:message});
     const reply=result.pending&&conversation===undefined?"Z hlasové zprávy tohle neudělám. Napiš mi to prosím."
       :withTools&&!result.pending?withoutMarkdown(result.message):result.message;
