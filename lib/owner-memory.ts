@@ -29,7 +29,8 @@ export const MAX_PROPOSALS_PER_DAY = 3;
 export const PROPOSAL_TTL_MS = 7 * 24 * 60 * 60_000;
 const MAX_REJECTED = 200;
 
-export const ownerMemoryEnabled = () => process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED === "true";
+export const ownerMemoryEnabled = (env: Readonly<Record<string, string | undefined>> = process.env) =>
+  env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED === "true";
 
 const readCounter = (key: string): number => {
   const row = getDatabase().prepare("SELECT value FROM metadata WHERE key = ?").get(key) as { value: string } | undefined;
@@ -204,8 +205,8 @@ const proposedToday = (now: number): number => {
 };
 
 /** Whether this instance offers proposals at all. The owner's own switch is separate. */
-export const ownerMemoryProposalsAllowed = () => ownerMemoryEnabled() &&
-  process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED === "true";
+export const ownerMemoryProposalsAllowed = (env: Readonly<Record<string, string | undefined>> = process.env) => ownerMemoryEnabled(env) &&
+  env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED === "true";
 export const ownerMemoryProposalsEnabled = () => ownerMemoryProposalsAllowed() && readCounter(PROPOSALS_OFF_KEY) === 0;
 export const switchProposals = (on: boolean): void => { ensureDailyBackup(); writeCounter(PROPOSALS_OFF_KEY, on ? 0 : 1); };
 export const mayPropose = (now = Date.now()): boolean => proposedToday(now) < MAX_PROPOSALS_PER_DAY && fits(listMemory(), "");

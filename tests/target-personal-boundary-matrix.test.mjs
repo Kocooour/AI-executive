@@ -97,9 +97,6 @@ const disabledRoutes = new Map([
   ["GET relations/backlinks", "AI_EXECUTIVE_TARGET_STAGING_HTTP_RELATIONS_ENABLED"],
   ["GET task-index/global", "AI_EXECUTIVE_TARGET_STAGING_HTTP_GLOBAL_TASKS_ENABLED"],
   ["GET task-temporal/due-window", "AI_EXECUTIVE_TARGET_STAGING_HTTP_TEMPORAL_DUE_WINDOWS_ENABLED"],
-  // #582: outside the profile; its 401/403 boundary with the flag on is proven in owner-memory-page.test.mjs.
-  ["GET memory", "AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED"],
-  ["POST memory", "AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED"],
 ]);
 function excludedFlag(route, method) {
   return disabledRoutes.get(method + " " + route) ?? null;
