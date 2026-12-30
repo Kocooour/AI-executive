@@ -496,7 +496,7 @@ test("assistant memory is the instance owner's only and restarts the replayed tr
     assert.equal((await request(bob,says("Co si pamatuješ?"))).status,200);
     assert.equal(sent.length,1);assert.doesNotMatch(JSON.stringify(sent),/KANAREK|MEMORY/);
     const answered=await request(alice,says("Kdo zpívá?"));
-    assert.equal(answered.status,200);assert.equal(answered.headers.get("x-lumi-assistant-restart"),null);assert.match(sent.at(-1)[0].content,/KANAREK/);
+    assert.equal(answered.status,200);assert.equal(answered.headers.get("x-lumi-assistant-restart"),null);assert.match(sent.at(-1).at(-2).content,/^BEGIN MEMORY .*\n- KANAREK/);assert.equal(sent.at(-1).at(-1).content,"Kdo zpívá?");
     // A proposal travels beside the message and only for the owner.
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_PROPOSALS_ENABLED="true";
     globalThis.fetch=async(_target,init)=>{const {messages}=JSON.parse(init.body);sent.push(messages);

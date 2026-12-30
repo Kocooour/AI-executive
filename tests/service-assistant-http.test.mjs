@@ -320,7 +320,7 @@ test("service route offers the gateway's read tools for the owner and returns pl
         if(String(target).startsWith(connectorUrl))return passthrough(target,init);
         const content=answers[sent++];
         if(content===undefined)return new Response(null,{status:500});
-        return Response.json({choices:[content===null
+        return Response.json({choices:[content===null||content.arguments
           ?{finish_reason:"tool_calls",message:{role:"assistant",content,tool_calls:[{id:"n1",type:"function",function:{name:"demo__read_items",arguments:"{}"}}]}}
           :{finish_reason:"stop",message:{role:"assistant",content}}]});
       };
@@ -448,6 +448,49 @@ test("service route offers the gateway's read tools for the owner and returns pl
     process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED="true";
     const {forgetStatement}=await import("../lib/owner-memory.ts");
     const stored=await(await request({message:"Zapamatuj si, že ráno piju čaj"},NEXT_DIRECT)).json();
+    // With the memory the model only answers. Tools run, and their results are read, only without it.
+    let more={conversation:"m9"};
+    const remembered=async(message,...answers)=>{
+      const sent=[],errors=console.error;console.error=()=>{};
+      globalThis.fetch=async(target,init)=>{
+        if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+        sent.push(JSON.parse(init.body));const content=answers.shift();
+        if(content===undefined)return new Response(null,{status:500});
+        return Response.json({choices:[content===null||content.arguments
+          ?{finish_reason:"tool_calls",message:{role:"assistant",content:null,tool_calls:[{id:"m1",type:"function",function:{name:"demo__read_items",arguments:content?.arguments??"{}"}}]}}
+          :{finish_reason:"stop",message:{role:"assistant",content}}]});
+      };
+      try{return [(await (await request({message,...more},NEXT_DIRECT)).json()).message,sent.map(body=>/MEMORY/.test(JSON.stringify(body)))
+        ,sent.map(body=>Boolean(body.tools))];}
+      finally{console.error=errors;}
+    };
+    race=()=>{};
+    assert.deepEqual(await remembered("Kolik bylo měsíc zpět?",null,"Mýdlo."),["Mýdlo.",[false,false],[true,true]]);
+    // A follow-up on a tool's topic starts without the memory too, and gets it only after an answer without a tool.
+    assert.deepEqual(await remembered("A co ráno piju?","Nevím.","Čaj."),["Čaj.",[false,true],[true,true]]);
+    assert.deepEqual(await remembered("Co ráno piju?","Čaj."),["Čaj.",[true],[false]]);
+    assert.deepEqual(await remembered("Co mám koupit?","Čaj za 90 Kč.","Nevím."),["Nevím.",[true,false],[false,false]],"an amount needs a source");
+    more={prepareFor:Date.now()+3600000};
+    assert.deepEqual((await remembered("Co ráno piju?","Nevím."))[1],[false],"preparing an action needs no memory");
+    more={conversation:"m9"};
+    // A call the model asks for next to the memory is not made.
+    calls.length=0;
+    assert.deepEqual(await remembered("Kolik piju?",null,"Nevím."),["Nevím.",[true,false],[false,false]]);
+    assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    // A follow-up on that topic: "no data" from the memory does not replace the answer, and neither does anything after a failed tool.
+    assert.deepEqual(await remembered("Tak to tam přesuň.","Nemohu nic přesunout.","Čaj."),["Nemohu nic přesunout.",[false],[true]]);
+    assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    assert.deepEqual(await remembered("A Osudy?","Hašek.","Autor není k dispozici."),["Hašek.",[false,true],[true,true]]);
+    assert.deepEqual(await remembered("Smaž měsíc.","Nemohu nic smazat."),["Nemohu nic smazat.",[false],[true]]);
+    assert.deepEqual(await remembered("A pak?",{arguments:"{\"x\":1}"},"Nezjistila jsem to.","Čaj."),["Nezjistila jsem to.",[false,false],[true,true]]);
+    assert.deepEqual(calls,[]);
+    globalThis.fetch=async(target,init)=>{
+      if(String(target).startsWith(connectorUrl))return passthrough(target,init);
+      if(JSON.parse(init.body).messages.at(-1).role==="tool"){
+        race();return Response.json({choices:[{finish_reason:"stop",message:{role:"assistant",content:"Drogerie"}}]});}
+      return Response.json({choices:[{finish_reason:"tool_calls",message:{role:"assistant",content:null,
+        tool_calls:[{id:"w1",type:"function",function:{name:"act__write_item",arguments:"{}"}}]}}]});
+    };
     race=()=>assert.ok(forgetStatement(Number(/\((\d+)\)/.exec(stored.message)[1])));
     calls.length=0;
     const kept=await request({message:"Zapiš to."},NEXT_DIRECT);
@@ -580,9 +623,9 @@ test("service route keeps conversations apart and remembers nothing without one"
 });
 
 test("service route handles memory commands without the model and gives statements only to the local one",async()=>{
-  fixture();local();const sent=[];let onModel=()=>{};
+  fixture();local();const sent=[];let onModel=()=>{},content="Answer";
   globalThis.fetch=async(_target,init)=>{sent.push(JSON.parse(init.body).messages);onModel();
-    return Response.json({choices:[{finish_reason:"stop",message:{content:"Answer"}}]});};
+    return Response.json({choices:[{finish_reason:"stop",message:{content}}]});};
   const ask=async message=>(await request({message,conversation:"m1"})).json();
   try{
     delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;
@@ -593,7 +636,11 @@ test("service route handles memory commands without the model and gives statemen
     const number=/^Pamatuji si \((\d+)\): „ráno piju čaj“/.exec(message)[1];
     assert.equal(sent.length,1);
     await ask("Co k snídani?");
-    assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n\[\{"said":"[\d-]+","text":"ráno piju čaj"\}\]\nEND MEMORY JSON/);
+    content="Zapamatováno.";
+    assert.match((await ask("Moje barva je zelená")).message,/^Do paměti jsem nic neuložila/);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Zapamatováno/);content="Answer";
+    assert.match(sent.at(-1).at(-2).content,/^BEGIN MEMORY .*\n- ráno piju čaj\nEND MEMORY\n/);
+    assert.deepEqual(sent.at(-1).at(-1),{role:"user",content:"Moje barva je zelená"});
     assert.doesNotMatch(JSON.stringify(sent.at(-1).slice(1)),/Pamatuji si/);
     // Read-only: commands change nothing and the model is not asked to pick a statement.
     const asked=sent.length;
@@ -607,7 +654,7 @@ test("service route handles memory commands without the model and gives statemen
     assert.equal((await request({message:"Co piju?",conversation:"m1"})).status,409);
     onModel=()=>{};await ask("A teď?");
     assert.deepEqual(sent.at(-1).slice(1),[{role:"user",content:"A teď?"}]);
-    assert.doesNotMatch(sent.at(-1)[0].content,/ráno piju/);
+    assert.doesNotMatch(JSON.stringify(sent.at(-1)),/ráno piju/);
     // A command needs the same authentication and local model as any other message.
     assert.equal((await request({message:"Zapamatuj si, že X"},{},null)).status,401);
     process.env.AI_PROVIDER="openai";
@@ -640,7 +687,7 @@ test("service route offers a quote of the owner's message, hides it from the mod
     assert.equal(sent.length,count+1,"a question is never examined");
     assert.doesNotMatch(JSON.stringify(sent.at(-1)),/Mám si zapamatovat|BEGIN MEMORY/);
     assert.match(await ask("Zapamatuj "+number),/^Pamatuji si/);
-    await ask("Co mám dnes?");assert.match(sent.at(-1)[0].content,/BEGIN MEMORY JSON\n.*plavat/);
+    await ask("Co mám dnes?");assert.match(sent.at(-1).at(-2).content,/BEGIN MEMORY .*\n.*plavat/);
     // A change of tasks during the second call does not cost the answer; a forgotten statement does.
     const f=await import("../lib/owner-memory.ts");said="NIC";
     during=()=>f0.db.prepare("UPDATE personal_plan_epochs SET revision=revision+1 WHERE user_id='alice'").run();
