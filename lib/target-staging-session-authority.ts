@@ -109,6 +109,7 @@ import type {TargetNoteCreateRecovery} from "./target-note-create-status";
 import type { TargetNoteDeleteCommandStatus } from "./target-note-delete-command-status";
 import { validTargetTaskTitleEditPreviewRequest,targetTaskWriteRevision } from "./target-task-write-preflight";
 import {issueTargetInboxRevision} from "./target-inbox-command-identity";
+import {writePreflightedOwnerTask,type OwnerTaskCommand,type OwnerTaskResult} from "./target-owner-task-writer";
 import {writePreflightedInboxAIConsent,readTargetInboxAIConsent,
   type InboxConsentCommand,type InboxConsentResult,type TargetInboxAIConsent}
   from "./target-inbox-ai-consent";
@@ -1199,6 +1200,13 @@ export class TargetStagingSessionAuthority {
   writeCalendarTask(sessionToken:string,command:CalendarTaskCommand,durableSessionTokenHash?:string):CalendarTaskResult {
     const credential=this.#credential(sessionToken,true);
     return credential?writePreflightedCalendarTask(this.#store,credential,command,durableSessionTokenHash)
+      :{ok:false,reason:"unauthorized"};
+  }
+
+  /** One private task the owner has confirmed in the service assistant. */
+  writeOwnerTask(sessionToken:string,command:OwnerTaskCommand,durableSessionTokenHash?:string):OwnerTaskResult {
+    const credential=this.#credential(sessionToken,true);
+    return credential?writePreflightedOwnerTask(this.#store,credential,command,durableSessionTokenHash)
       :{ok:false,reason:"unauthorized"};
   }
 

@@ -300,12 +300,15 @@ for(const width of [390,1280]){
     await expect(p).toHaveCount(0); // selecting Remove closes the old dialog
     await expect.poll(()=>plan("q3b:"+t)).toBeNull();
     expect(net.count(WHEN)).toBe(4);
-    // the re-read moves the row to its deadline day; only then is its When window reopened (a window opened on
-    // the old row stays open while that re-read is held back, see the #534B regression test below)
-    await expect(list.locator('[data-target-day="'+deadline+'"]').locator("li").filter({hasText:b})).toBeVisible({timeout:20_000});
+    // The row is listed under the earlier of its two dates, so it stands at its deadline before and after. Only
+    // its When window tells that the re-read has come (one opened on the old row keeps the old day, see #534B below).
     // Someday is independent of the deadline and leaves Upcoming; Undo brings the task back
-    p=await openWhen(page,rowOf(list,b),b);
-    await expect(p.getByTestId("target-when-remove")).toHaveCount(0); // neither When nor Someday now
+    await expect(async()=>{
+      p=await openWhen(page,rowOf(list,b),b);
+      try{await expect(p.getByTestId("target-when-remove")).toHaveCount(0,{timeout:500});} // neither When nor Someday now
+      catch(error){await page.keyboard.press("Escape");await expect(p).toHaveCount(0);throw error;}
+    }).toPass({timeout:20_000});
+    await expect(list.locator('[data-target-day="'+deadline+'"]').locator("li").filter({hasText:b})).toBeVisible();
     await p.getByTestId("target-when-someday").click();
     await expect.poll(()=>someday("q3b:"+t)).toBe(true);
     expect(due("q3b:"+t)).toBe(deadline);
