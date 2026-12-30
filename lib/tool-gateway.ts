@@ -25,6 +25,8 @@ const MAX_RECEIPT_CHARACTERS = 500;
 export interface ToolGatewayRequest {
   /** The last question names the topic of a connector with offerWhen: at least one offers its tools, or none does. */
   readonly topic: "available" | "unavailable" | null;
+  /** The question before it named such a topic. */
+  readonly followsTopic: boolean;
   /** The last question asks for an action of a configured write connector, whether or not it answers. */
   readonly writeTopic: boolean;
   /** The last question has only one part, so a later write corrects the refused one and is no other request. */
@@ -186,6 +188,7 @@ export function loadToolGateway() {
       const onTopic = connectors.filter(connector => connector.offerWhen && connector.tools.length && offersConnector(connector, questions.slice(-1)));
       const available = new Set(Array.from(tools.values(), ({ connector }) => connector));
       return {
+        followsTopic: connectors.some(connector => connector.offerWhen && connector.tools.length && questions.slice(0, -1).some(question => offersConnector(connector, [question]))),
         topic: !onTopic.length ? null : onTopic.some(connector => available.has(connector)) ? "available" : "unavailable",
         singleRequest: messageParts(questions.at(-1) ?? "").length < 2,
         writeTopic: onTopic.some(connector => connector.writes),
