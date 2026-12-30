@@ -93,9 +93,97 @@ test("a write is refused after external data, runs once and always has a receipt
   }
 });
 
+test("a write runs only when the message names its arguments", async t => {
+  const schema = values => ({ type: "object", additionalProperties: false, required: ["place"],
+    properties: { place: { type: "string", ...(values && { enum: values }) } } });
+  const tool = (namedBy, values = ["Shed", "Attic"], more = {}) =>
+    ({ tools: [{ ...readTool("act.switch"), permission: "write", argumentsSchema: schema(values), namedBy, ...more }] });
+  const named = { place: { Shed: ["kůln*", "bouda"], Attic: ["půd*"] } };
+  const optional = tool(named);
+  optional.tools[0].argumentsSchema.required = [];
+  const { writer, ask } = await writeFixture(t, { connector: tool(named),
+    result: ({ arguments: { place } }) => ({ content: [{ type: "text", text: `Přepnuto: ${place}.` }] }) });
+  const go = async (question, place) => (await (await ask(question)).call("act__switch", { place }, 20)).receipt;
+  assert.equal(await go("Přepni to v garáži.", "Shed"), "Povel se neprovedl, z tvé zprávy nepoznám, čeho se má týkat.");
+  assert.equal(await go("Přepni to na boudách.", "Shed"), "Povel se neprovedl, z tvé zprávy nepoznám, čeho se má týkat.");
+  assert.equal(writer.calls.length, 0);
+  assert.equal(await go("prepni to v KULNE", "Shed"), "Přepnuto: Shed.");
+  assert.equal(await go("Přepni to na půdě", "Attic"), "Přepnuto: Attic.");
+  assert.match(await go("Přepni to v kůlně, ne na půdě.", "Attic"), /nepoznám/);
+  assert.equal(await go("Přepni to v kůlně, ne na půdě.", "Shed"), "Přepnuto: Shed.");
+  // Only the last message counts.
+  const session = await ask("Přepni to v kůlně.", "Přepni to.");
+  assert.match((await session.call("act__switch", { place: "Shed" }, 20)).receipt, /nepoznám/);
+
+  captureErrors(t);
+  for (const connector of [optional, tool({ place: { Shed: ["bouda"] } }), tool({ other: named.place }), tool(named, null), tool({}),
+    tool({ place: { ...named.place, Cave: ["jeskyně"] } }), tool({ place: { ...named.place, Attic: ["*"] } }), tool({ place: { ...named.place, Attic: [] } }),
+    tool({ place: { ...named.place, Attic: { none: ["půd*"] } } }), tool({ place: { ...named.place, Attic: { all: [] } } })]) {
+    assert.equal((await writeFixture(t, { connector })).gateway, null);
+  }
+});
+
+test("several arguments must be named together", async t => {
+  const connector = { dailyLimit: 100, offerWhen: ["zapni", "vypni", "vypnout", "přines"], tools: [{ ...readTool("act.switch"), permission: "write",
+    argumentsSchema: { type: "object", additionalProperties: false, required: ["place", "state"], properties: {
+      place: { type: "string", enum: ["Shed", "Attic", "Cave"] }, state: { type: "string", enum: ["on", "off"] } } },
+    namedBy: { place: { Shed: ["kůln*"], Attic: ["půd*"], Cave: ["jeskyn*"] }, state: { on: ["zapn*"], off: ["vypn*"] } } }] };
+  const { writer, ask } = await writeFixture(t, { connector, result: () => ({ content: [{ type: "text", text: "Hotovo." }] }) });
+  const allowed = async question => {
+    const passed = [];
+    for (const place of ["Shed", "Attic", "Cave"]) for (const state of ["on", "off"]) {
+      const { receipt } = await (await ask(question)).call("act__switch", { place, state }, 40);
+      if (receipt === "Hotovo.") passed.push(`${place} ${state}`);
+      else assert.match(receipt, /nepoznám/);
+    }
+    return passed.join(", ");
+  };
+  for (const [question, expected] of [
+    ["Zapni v kůlně.", "Shed on"],
+    ["Zapni v kůlně a vypni na půdě.", "Shed on, Attic off"],
+    ["V kůlně zapni, na půdě vypni", "Shed on, Attic off"],
+    ["Vypni v kůlně, na půdě a v jeskyni.", "Shed off, Attic off, Cave off"],
+    ["V kůlně i na půdě vypni a v jeskyni zapni", "Shed off, Attic off, Cave on"],
+    ["Můžeš vypnout, prosím, v kůlně?", "Shed off"],
+    // Another request takes the word, but not the place.
+    ["Vypni v kůlně a zapni rádio.", "Shed off"],
+    ["Vypni v kůlně a na půdě a přines vodu.", "Shed off, Attic off"],
+    ["Přines vodu a na půdu.", ""],
+    // Unclear, so only the clear part is done.
+    ["Vypni v kůlně a na půdě a zapni v jeskyni.", "Shed off, Cave on"],
+    ["zapni v kůlně vypni na půdě", ""],
+    ["Vypni v kůlně, ne na půdě.", "Shed off"],
+    ["Vypni v kůlně kromě půdy", ""],
+    ["Nevypínej v kůlně a na půdě, vypni v jeskyni.", "Cave off"],
+    ["Nezapni v kůlně, zapni na půdě.", "Attic on"],
+    ["Nemůžeš vypnout v kůlně?", "Shed off"],
+    ["Nezapomeň vypnout v kůlně.", "Shed off"],
+    ["vypni v kůlně zapni rádio", ""],
+  ]) assert.equal(await allowed(question), expected, question);
+  assert.equal(writer.calls.length, 22);
+});
+
+test("a part of a place is not mistaken for the whole", async t => {
+  const connector = { offerWhen: ["zapni", "vypni"], tools: [{ ...readTool("act.switch"), permission: "write",
+    argumentsSchema: { type: "object", additionalProperties: false, required: ["place"], properties: {
+      place: { type: "string", enum: ["Shed", "Shed lamp 1", "Shed lamp 2"] } } },
+    namedBy: { place: { Shed: { all: [["kůln*"]], none: ["lamp*"] },
+      "Shed lamp 1": { all: [["kůln*"], ["lamp*"], ["1", "prvn*"]] }, "Shed lamp 2": { all: [["kůln*"], ["lamp*"], ["2", "druh*"]] } } } }] };
+  const { ask } = await writeFixture(t, { connector, result: () => ({ content: [{ type: "text", text: "Hotovo." }] }) });
+  for (const [question, expected] of [["Zapni v kůlně.", ["Shed"]], ["Zapni v kůlně lampu 1.", ["Shed lamp 1"]],
+    ["Zapni druhou lampu v kůlně", ["Shed lamp 2"]], ["Zapni lampu v kůlně.", []], ["Zapni v kůlně, jen lampu.", []], ["Zapni lampu 1.", []]]) {
+    const passed = [];
+    for (const place of ["Shed", "Shed lamp 1", "Shed lamp 2"]) {
+      if ((await (await ask(question)).call("act__switch", { place }, 30)).receipt === "Hotovo.") passed.push(place);
+    }
+    assert.deepEqual(passed, expected, question);
+  }
+});
+
 test("the answer about an action comes from its receipt, never from the model", async t => {
   const { writer } = await writeFixture(t);
   // The provider uses the gateway created at first use, with the configuration of this test.
+  const several = "Přepni jedno a přepni druhé.";
   const ask = async (scope, question, ...replies) => {
     const errors = captureErrors(scope);
     const requests = mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
@@ -112,6 +200,9 @@ test("the answer about an action comes from its receipt, never from the model", 
     ["two actions", [use(1, 2), say("Hotovo.")], "Přepnuto: 1.\nPřepnuto: 2."],
     ["corrected arguments", [use(9), use(3), say("Hotovo.")], "Přepnuto: 3."],
     ["one of two refused", [use(1, 9), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl."],
+    ["refused first, in one turn", [use(9, 1), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl."],
+    ["refused first, then another request", [use(9), use(1), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl.", several],
+    ["refused second, after another request", [use(1), use(9), say("Hotovo, obojí.")], "Přepnuto: 1.\nPovel se neprovedl.", several],
     ["action and data", [use(1), use(0), say("Jsou tam tři položky.")], "Přepnuto: 1.\n" + SEPARATELY],
     ["model fails after the action", [use(1), () => new Response(null, { status: 500 })], "Přepnuto: 1."],
     ["claimed without a call", [say("Přepnula jsem to.")], NOTHING],
@@ -120,9 +211,9 @@ test("the answer about an action comes from its receipt, never from the model", 
     ["refused and claimed", [say("Neumím to přepnout, ale už jsem to udělala.")], NOTHING],
     ["refused", [say("Neumím přepnout projekt.")], "Neumím přepnout projekt."],
   ];
-  for (const [name, replies, expected] of cases) {
+  for (const [name, replies, expected, question = "Přepni to."] of cases) {
     await t.test(name, async scope => {
-      const result = await ask(scope, "Přepni to.", ...replies);
+      const result = await ask(scope, question, ...replies);
       assert.equal(result.ok, true);
       assert.equal(result.message, expected);
       assert.match(result.requests[0].messages[0].content, /^Zadání\.\nVýjimka ze zákazu změn/);
@@ -153,16 +244,17 @@ test("the answer about an action comes from its receipt, never from the model", 
     process.env.AI_EXECUTIVE_TOOL_WRITES = "1";
     assert.equal(writer.calls.length, before + 3);
   });
-  for (const [name, rounds, incomplete] of [
+  for (const [name, rounds, incomplete, question = "Přepni to."] of [
     ["refused last", [use(1, 9)], true], ["refused first", [use(9, 1)], true], ["one of two corrected", [use(9, 9), use(1)], true],
     ["another tool that does not exist", [() => chat("tool_calls", { tool_calls:
       [call("act__switch", "u1", '{"count":1}'), call("act__unknown", "u2", "{}")] })], true],
     ["corrected later", [use(9, 1), use(2)], false], ["corrected at the second try", [use(9), use(9), use(1)], false],
+    ["another request after a refused one", [use(9), use(1)], true, several],
   ]) {
     await t.test(`a plan knows what is missing: ${name}`, async scope => {
       const replies = [...rounds, say("Hotovo.")];
       mockModel(scope, (_body, round) => replies[Math.min(round, replies.length) - 1]());
-      const result = await completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: "Přepni to." }],
+      const result = await completeLocalOnlyWithTools([{ role: "system", content: "Zadání." }, { role: "user", content: question }],
         request(), { confirmWrites: true });
       assert.ok(result.pending.length);
       assert.equal(result.incomplete, incomplete);

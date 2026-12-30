@@ -2,7 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { recordSecurityEvent } from "./security-audit";
 import { getDatabase } from "./server-store";
 import {
-  loadConnectorConfig, offersConnector, registerTool, toolGatewayEnabled, toolWritesEnabled,
+  loadConnectorConfig, messageParts, namesArguments, offersConnector, registerTool, toolGatewayEnabled, toolWritesEnabled,
   type Connector, type ProposalTool, type RegisteredTool,
 } from "./tool-gateway-config";
 import { ConnectorCredentialError, createConnectorCredentials } from "./tool-gateway-credentials";
@@ -19,6 +19,7 @@ type McpConnection = ReturnType<typeof createMcpConnection>;
 /** `pending` describes a write that was not made, because the user has to confirm it first. */
 type CallResult = { content: string; proposal?: ToolProposal; receipt?: string; pending?: string };
 export const NOT_WRITTEN = "Povel se neprovedl.";
+export const NOT_NAMED = "Povel se neprovedl, z tvé zprávy nepoznám, čeho se má týkat.";
 export const WRITE_UNCERTAIN = "Nevím, jestli se povel provedl, radši to zkontroluj.";
 const MAX_RECEIPT_CHARACTERS = 500;
 export interface ToolGatewayRequest {
@@ -28,6 +29,8 @@ export interface ToolGatewayRequest {
   readonly followsTopic: boolean;
   /** The last question asks for an action of a configured write connector, whether or not it answers. */
   readonly writeTopic: boolean;
+  /** The last question has only one part, so a later write corrects the refused one and is no other request. */
+  readonly singleRequest: boolean;
   modelTools(): ReturnType<typeof toolDescription>[];
   call(name: string, args: Record<string, unknown>, argumentBytes: number): Promise<CallResult>;
   close(): Promise<void>;
@@ -187,6 +190,7 @@ export function loadToolGateway() {
       return {
         followsTopic: connectors.some(connector => connector.offerWhen && connector.tools.length && questions.slice(0, -1).some(question => offersConnector(connector, [question]))),
         topic: !onTopic.length ? null : onTopic.some(connector => available.has(connector)) ? "available" : "unavailable",
+        singleRequest: messageParts(questions.at(-1) ?? "").length < 2,
         writeTopic: onTopic.some(connector => connector.writes),
         modelTools() {
           if (!active() || attempts >= MAX_TOOL_CALLS) return [];
@@ -217,6 +221,7 @@ export function loadToolGateway() {
           attempts++;
           if (busy || !tool || ((proposal || writes) && receivedExternalData) || (writes && !toolWritesEnabled())) return reject("tool_unavailable");
           if (argumentBytes > MAX_TOOL_ARGUMENT_BYTES || !tool.validate(args)) return reject("invalid_arguments");
+          if (writes && external && !namesArguments(external.connector, external.tool, args, questions.at(-1) ?? "")) return reject("invalid_arguments", NOT_NAMED);
 
           if (proposal) {
             report("proposed");

@@ -21,6 +21,7 @@ interface ToolConfig {
   maxResultBytes: number;
   description?: string;
   resultFields?: string[];
+  namedBy?: Record<string, Record<string, string[] | { all: string[][]; none?: string[] }>>;
 }
 
 interface ConnectorConfig {
@@ -43,12 +44,17 @@ export interface RegisteredTool {
   validate: ValidateFunction;
 }
 
+/** The message has a word of every pattern in `all` and no word of `none`. */
+interface ArgumentName { all: RegExp[]; none?: RegExp }
+
 export interface ConnectorTool extends RegisteredTool {
   mcpName: string;
   connectorId: string;
   maxResultBytes: number;
   /** Object keys kept in JSON results at every level. Without it results stay whole. */
   resultFields?: ReadonlySet<string>;
+  /** For an argument and its value, how the user's message must name it. */
+  namedBy?: ReadonlyMap<string, ReadonlyMap<string, ArgumentName>>;
 }
 
 export interface Connector {
@@ -65,6 +71,16 @@ export interface Connector {
   tools: ConnectorTool[];
 }
 
+const words = {
+  type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
+  items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
+};
+const argumentName = {
+  anyOf: [words, {
+    type: "object", additionalProperties: false, required: ["all"],
+    properties: { all: { type: "array", minItems: 1, maxItems: 8, items: words }, none: words },
+  }],
+};
 const ajv = new Ajv({ ownProperties: true });
 const validateConfig = ajv.compile({
   type: "object",
@@ -90,10 +106,7 @@ const validateConfig = ajv.compile({
           },
           enabled: { type: "boolean" },
           dailyLimit: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
-          offerWhen: {
-            type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
-            items: { type: "string", maxLength: 40, pattern: "^[\\p{L}\\p{N}]+(?: [\\p{L}\\p{N}]+)*\\*?$" },
-          },
+          offerWhen: words,
           tools: {
             type: "array", maxItems: 64,
             items: {
@@ -108,6 +121,10 @@ const validateConfig = ajv.compile({
                 resultFields: {
                   type: "array", minItems: 1, maxItems: 64, uniqueItems: true,
                   items: { type: "string", minLength: 1, maxLength: 64 },
+                },
+                namedBy: {
+                  type: "object", minProperties: 1,
+                  additionalProperties: { type: "object", minProperties: 1, additionalProperties: argumentName },
                 },
               },
             },
@@ -168,6 +185,69 @@ export function offersConnector(connector: Connector, questions: readonly string
   return !offerWhen || relevant.some(question => offerWhen.test(plainText(question)));
 }
 
+const CLAUSE_END = /[,;.!?&+\n–—]+|(?<![\p{L}\p{N}])(?:a|i|ale|pak|potom|nebo)(?![\p{L}\p{N}])/u;
+
+/** "…, ne na půdě", "kromě půdy", "nechci na půdě". "Nezapomeň …" and "Nemůžeš …?" still ask for it. */
+const EXCLUDES = /(?<![\p{L}\p{N}])(?:ne|nikoliv?|krome|mimo|bez|misto|(?!nezapom|nemuz|nemoh|nej|neco|nek)ne\p{L}+)(?![\p{L}\p{N}])/u;
+
+/** "Přepni to v kůlně a na půdě." has two parts, each may be a request of its own. */
+export function messageParts(question: string): string[] {
+  return plainText(question).split(CLAUSE_END).map(part => part.trim()).filter(Boolean);
+}
+
+/**
+ * The model replaces a name it does not know with a similar one from the list. The message itself decides.
+ * Several arguments must be named together, so that two requests in one message cannot be mixed up.
+ */
+export function namesArguments(
+  { offerWhen }: Pick<Connector, "offerWhen">, tool: ConnectorTool, args: Record<string, unknown>, question: string,
+): boolean {
+  const text = plainText(question);
+  const named = Array.from(tool.namedBy ?? [], ([argument, values]) =>
+    ({ names: Array.from(values.values()), wanted: values.get(String(args[argument])) }));
+  const matches = (part: string, { all }: ArgumentName) => all.every(word => word.test(part));
+  // A word of a narrower or a different target counts wherever it stands: "Přepni to v kůlně, jen lampu."
+  if (named.some(({ wanted }) => !wanted || wanted.none?.test(text))) return false;
+  const parts = messageParts(question);
+  const excludes = (part: string) => EXCLUDES.test(part);
+  if (named.length < 2) {
+    const asked = parts.some(excludes) ? parts.filter(part => !excludes(part)).join(", ") : text;
+    return named.every(({ wanted }) => matches(asked, wanted!));
+  }
+
+  const everywhere = (pattern: RegExp) => new RegExp(pattern.source, "gu");
+  const mentions = (part: string, names: readonly ArgumentName[]) => names.some(name => matches(part, name));
+  const without = (part: string, { all }: ArgumentName) => all.reduce((rest, word) => rest.replace(everywhere(word), " "), part);
+  const requests = (part: string) => offerWhen ? new Set(part.match(everywhere(offerWhen))).size : 0;
+  // Without punctuation or a conjunction, two requests in one part cannot be told apart.
+  const mixed = (part: string) => excludes(part) || requests(part) > 1 ||
+    named.filter(({ names, wanted }) => mentions(without(part, wanted!), names)).length > 1;
+  return parts.some((part, index) => !mixed(part) && named.every(({ names, wanted }) => {
+    if (mentions(part, names)) return matches(part, wanted!);
+    // "… a na půdě" only continues a request next to it. Between two different ones it is unclear which.
+    if (requests(part)) return false;
+    const neighbours = [parts.slice(0, index).reverse(), parts.slice(index + 1)]
+      .flatMap(side => side.find(part => excludes(part) || requests(part)) ?? [])
+      .filter(neighbour => excludes(neighbour) || mentions(neighbour, names));
+    return neighbours.length > 0 && neighbours.every(neighbour => matches(neighbour, wanted!) && !mixed(neighbour));
+  }));
+}
+
+/** A listed argument must be required and every value needs its words, so that nothing slips through unchecked. */
+function namedByPatterns({ namedBy, permission, argumentsSchema }: ToolConfig): ConnectorTool["namedBy"] {
+  if (!namedBy) return undefined;
+  if (permission !== "write") invalidConfiguration();
+  return new Map(Object.entries(namedBy).map(([argument, values]) => {
+    const allowed: unknown = argumentsSchema.properties?.[argument]?.enum;
+    const named = Object.keys(values);
+    if (!argumentsSchema.required?.includes(argument) || !Array.isArray(allowed) || allowed.length !== named.length || !allowed.every(value => named.includes(value))) invalidConfiguration();
+    return [argument, new Map(Object.entries(values).map(([value, name]) => {
+      const { all, none } = Array.isArray(name) ? { all: [name], none: undefined } : name;
+      return [value, { all: all.map(wordPattern), none: none && wordPattern(none) }];
+    }))];
+  }));
+}
+
 export function registerTool(name: string, argumentsSchema: AnySchemaObject): RegisteredTool {
   const parts = name.split(".");
   const modelName = parts.join("__");
@@ -214,6 +294,7 @@ export function loadConnectorConfig(file: string): Connector[] {
         maxResultBytes: tool.maxResultBytes,
         description: tool.description,
         resultFields: tool.resultFields && new Set(tool.resultFields),
+        namedBy: namedByPatterns(tool),
       };
     });
     if (!connector.enabled || (writes && !toolWritesEnabled())) continue;
