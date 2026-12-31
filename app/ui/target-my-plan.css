@@ -211,3 +211,15 @@ html[data-theme="light"] .stagingMyPlanEmbedded .stagingMyPlanRowMeta:is([data-r
   }
   .stagingMyPlanEmbedded .stagingMyPlanArea li:is(:hover, :focus-within):has(> .targetRowWhen) > .stagingMyPlanRowMeta { visibility: hidden; }
 }
+/* Rows are as high as the trigger, so its frame and focus ring must stay inside its own box:
+   a ring drawn outside would touch the trigger revealed in the neighbouring row. */
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:not(.stagingMyPlanOpen) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:not(.stagingMyPlanOpen):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:focus-visible { outline-offset: -3px; }
