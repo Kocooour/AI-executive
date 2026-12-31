@@ -1,10 +1,12 @@
 /* R3-FE-3: global scope switcher and server-backed Projects / Notes lists.
    Scope colours express the reading scope only (UX-UI): Vše #8B5CF6,
    Osobní #16A34A, Sdílené #2563EB. Tinted by Area kind; no visible Area headings. */
-.targetScopeSwitcher{display:inline-flex;gap:6px;padding:4px;margin:0 0 14px;max-width:100%;
-  border:1px solid var(--line,#e7e7eb);border-radius:14px;background:var(--surface-subtle,#f2f2f5);}
+.targetScopeSwitcher{position:relative;flex:none;min-width:0;max-width:100%;}
+.targetScopeOptions{display:flex;gap:2px;padding:3px;border:1px solid var(--line-strong,#e7e7eb);
+  border-radius:14px;background:var(--surface-subtle,#f2f2f5);}
+.targetScopeOptions[hidden]{display:none;}
 .targetScopeOption{--scope-color:#8B5CF6;display:inline-flex;align-items:center;justify-content:center;
-  gap:8px;flex:1 1 0;min-width:0;min-height:44px;padding:8px 16px;font:inherit;font-weight:600;
+  gap:8px;flex:1 1 0;min-width:0;min-height:44px;padding:8px 14px;font:inherit;font-size:0.9375rem;font-weight:600;
   color:inherit;cursor:pointer;border:2px solid transparent;border-radius:10px;background:transparent;}
 /* Osobní: the UX tone #16A34A is only 2.95:1 on the subtle track, so the ring/dot
    use the darker #15803D (>= 4.1:1). Dark mode uses lighter tones (>= 4.2:1). */
@@ -16,11 +18,19 @@
   background:color-mix(in srgb,var(--scope-color) 14%,var(--surface,#fff));}
 .targetScopeOption[aria-checked="true"] .targetScopeDot{background:var(--scope-color);}
 .targetScopeOption:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
-@media (max-width:700px){
-  .targetScopeSwitcher{display:flex;flex-wrap:wrap;width:100%;min-width:0;}
-  .targetScopeOption{flex:1 1 auto;max-width:100%;padding:8px 8px;}
-  .targetScopeOption > span:nth-child(2){min-width:0;overflow-wrap:anywhere;white-space:normal;}
-}
+/* Compact form: one pill naming the scope, the options open under it. */
+.appShell .targetScopeTrigger{--scope-color:#8B5CF6;display:inline-flex;align-items:center;gap:8px;max-width:100%;
+  min-height:44px;padding:8px 14px;border:1px solid var(--line-strong,#d5d7db);border-radius:999px;
+  background:var(--surface-subtle,#f2f2f5);color:var(--text);font:inherit;font-size:0.9375rem;font-weight:600;cursor:pointer;}
+.appShell .targetScopeSwitcher[data-scope="personal"] .targetScopeTrigger{--scope-color:#15803D;}
+.appShell .targetScopeSwitcher[data-scope="shared"] .targetScopeTrigger{--scope-color:#2563EB;}
+.targetScopeTrigger .targetScopeDot{background:var(--scope-color);}
+.targetScopeTrigger > span:nth-child(2){min-width:0;overflow-wrap:anywhere;}
+.targetScopeTrigger:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px;}
+.targetScopeSwitcher[data-compact] .targetScopeOptions:not([hidden]){position:absolute;z-index:2;top:calc(100% + 6px);left:0;
+  flex-direction:column;min-width:190px;max-width:calc(100vw - 32px);background:var(--surface-raised,#fff);
+  box-shadow:0 12px 32px rgba(0,0,0,.35);}
+.targetScopeSwitcher[data-compact] .targetScopeOption{flex:none;justify-content:flex-start;}
 .targetScopeList{display:grid;gap:14px;padding:4px 0 24px;}
 .targetScopeList p{margin:0;line-height:1.5;}
 .targetScopeStatus{color:var(--muted,#5f5f62);}
@@ -33,7 +43,10 @@
 /* #533 P2: the title takes the rest of the first line (beside an optional circle); a project's error
    and retry wrap onto their own full-width line below it (.targetProjectFeedback). */
 .targetScopeRow>.targetScopeRowButton{flex:1 1 0;min-width:0;width:auto;}
+html[data-theme="night"] .appShell .targetScopeTrigger{--scope-color:var(--v1-scope-all-base);}
 html[data-theme="night"] .targetScopeOption{--scope-color:var(--v1-scope-all-base);}
+html[data-theme="night"] .appShell .targetScopeSwitcher[data-scope="personal"] .targetScopeTrigger{--scope-color:var(--v1-scope-personal-base);}
+html[data-theme="night"] .appShell .targetScopeSwitcher[data-scope="shared"] .targetScopeTrigger{--scope-color:var(--v1-scope-shared-base);}
 html[data-theme="night"] .targetScopeOption[data-scope-option="personal"]{--scope-color:var(--v1-scope-personal-base);}
 html[data-theme="night"] .targetScopeOption[data-scope-option="shared"]{--scope-color:var(--v1-scope-shared-base);}
 html[data-theme="night"] .targetScopeGroup{background:var(--v1-area-personal);color:var(--text);}
@@ -59,12 +72,13 @@ html[data-theme="night"] .targetScopeGroup[data-area-kind="shared"]{background:v
 @media (forced-colors: active) {
   .targetScopeOption[aria-checked="true"] { border: 2px solid Highlight; }
   .targetScopeOption[aria-checked="false"] { border-color: Canvas; }
-  .targetScopeOption .targetScopeDot {
+  :is(.targetScopeOption,.targetScopeTrigger) .targetScopeDot {
     forced-color-adjust: none;
     border-color: CanvasText;
     background: transparent;
   }
-  .targetScopeOption[aria-checked="true"] .targetScopeDot { background: CanvasText; }
+  .targetScopeOption[aria-checked="true"] .targetScopeDot,
+  .targetScopeTrigger .targetScopeDot { background: CanvasText; }
 }
 
 .targetNoteCreateAction { margin-block: 4px 14px; }

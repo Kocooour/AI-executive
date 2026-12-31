@@ -222,7 +222,9 @@ test("wiring: flags off -> legacy tree, lazy chunks only, no eager import, no re
   const helper=read("lib/target-shell-views.ts");
   assert.match(helper,/input\.scopesOn&&input\.view==="Projects"&&input\.projectsList\?"project"/);
   assert.match(helper,/input\.scopesOn&&input\.view==="Notes"&&input\.notesList\?"note":null/);
-  assert.match(root_,/\{scopeSwitcher && <TargetScopeSwitcher language=\{language\} variant=/);
+  // Exactly one switcher, mounted by the top bar and only behind the same gate.
+  assert.match(root_,/scope=\{scopeSwitcher \? <TargetScopeSwitcher language=\{language\} variant=[^>]*\/> : undefined\} \/>/);
+  assert.equal(root_.match(/<TargetScopeSwitcher /g).length,1);
   // Legacy lists stay the fallback for every other case.
   assert.match(root_,/: !targetOverview && !targetInboxActive && legacySearchSurfaces\.entityList\s*\? <EntityList app=\{app\} \/>/);
   assert.match(root_,/\{legacySearchSurfaces\.heldBack && !targetOverview && <HeldBack app=\{app\} \/>\}/);

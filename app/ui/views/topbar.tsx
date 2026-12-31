@@ -1,12 +1,15 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import type { LumiApp } from "../use-lumi-app";
 import { WorkspaceTile, workspaceTone } from "../workspace-appearance";
+import { ViewIcon } from "./project-icon";
 import {TARGET_MAIN_SEARCH_SUBMIT_EVENT} from "../../../lib/target-main-title-search-ui";
 
-export function Topbar({ app, targetSearch = false, targetPlan = false, workspaceMenu = true }: {
-  app: LumiApp; targetSearch?: boolean; targetPlan?: boolean;
-  /** #574: false in personal-v1, where Vše / Osobní / Sdílené under the page title is the only switcher. */
+export function Topbar({ app, targetSearch = false, workspaceMenu = true, scope }: {
+  app: LumiApp; targetSearch?: boolean;
+  /** The reading-scope switcher; it sits at the start of the bar on every width. */
+  scope?: ReactNode;
+  /** #574: false in personal-v1, where Vše / Osobní / Sdílené (`scope`) is the only switcher. */
   workspaceMenu?: boolean;
 }) {
   const {
@@ -27,9 +30,8 @@ export function Topbar({ app, targetSearch = false, targetPlan = false, workspac
   const searchInput = useRef<HTMLInputElement>(null);
   const focusSearchInput = useRef(false);
   const [mobile, setMobile] = useState(false);
-  // On a phone the field stays in the header only where people start a search, and while they search.
-  // The same input stays mounted when typing opens Search, so focus, the keyboard and IME input survive.
-  const inlineSearch = targetPlan || view === "Home" || view === "Search";
+  // On a phone search is an icon beside Lumi Chat; the field takes its place only while people search.
+  const inlineSearch = view === "Search";
   useEffect(() => {
     const media = window.matchMedia("(max-width: 700px)");
     const update = () => setMobile(media.matches);
@@ -69,7 +71,7 @@ export function Topbar({ app, targetSearch = false, targetPlan = false, workspac
   },[]);
   return (
     <>
-        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-workspace-menu={workspaceMenu ? undefined : "false"} data-scrolled={scrolled?"true":undefined}>
+        <header ref={header} className="topbar" data-inline-search={inlineSearch} data-workspace-menu={workspaceMenu ? undefined : "false"} data-scope-slot={scope ? "true" : undefined} data-scrolled={scrolled?"true":undefined}>
           {workspaceMenu && <button
             className="mobileWorkspaceButton"
             onClick={() => setWorkspaceMenuOpen((open) => !open)}
@@ -95,6 +97,7 @@ export function Topbar({ app, targetSearch = false, targetPlan = false, workspac
               <button className={activeWorkspaceId === "all" ? "active" : ""} data-workspace-id="all" onClick={() => selectWorkspace("all")}><WorkspaceTile tone="all" label={tr("allWork")} /><span className="workspaceOptionName">{tr("allWork")}</span></button>
             </div>
           )}
+          {scope}
           {(!mobile || inlineSearch) && <label className="searchField">
             <span aria-hidden="true">⌕</span>
             <input
@@ -117,7 +120,7 @@ export function Topbar({ app, targetSearch = false, targetPlan = false, workspac
             <kbd>⌘ K</kbd>
           </label>}
           {mobile && !inlineSearch && <button type="button" className="mobileSearchButton"
-            aria-label={tr("Search")} onClick={openSearchFromIcon}><span aria-hidden="true">⌕</span></button>}
+            aria-label={tr("Search")} onClick={openSearchFromIcon}><ViewIcon name="Search" /></button>}
           <button
             className="aiButton"
             onClick={() => setAssistantOpen(true)}

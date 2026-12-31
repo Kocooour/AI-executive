@@ -5,6 +5,7 @@
  * The C-2 session failure regression alone injects a synthetic 503 for the
  * session witness; it never substitutes task/summary data or ACL decisions.
  * Synthetic data, default-off: only LUMI_TARGET_PERSONAL_ACCEPTANCE_E2E=true runs it. */
+import {pickScope,revealScope} from "./target-scope-helpers";
 import {test,expect} from "./fixtures";
 import {signIn} from "./helpers";
 import {pickWhenDay,localDay} from "./target-when-helpers";
@@ -201,7 +202,7 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
   await expect(fab).toBeVisible();
   await page.evaluate(()=>{document.documentElement.style.fontSize="200%";});
   await expect(page.locator("html")).toHaveCSS("font-size","32px");
-  for(const [container,children] of [[scope,"button, button > span:nth-child(2)"],[dateControl,"button"]] as const){
+  for(const [container,children] of [[scope,"[data-testid=target-scope-trigger], [data-testid=target-scope-trigger] > span:nth-child(2)"],[dateControl,"button"]] as const){
     const bounds=await container.boundingBox();
     if(!bounds)throw Error("Missing container bounds");
     expect(bounds.x).toBeGreaterThanOrEqual(-1);
@@ -215,6 +216,13 @@ test("#542: My Plan reflows at 200% text size on a 390px phone",async({page})=>{
       expect(await item.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
     }
   }
+  // The opened scope options stay inside the phone at the larger text size too.
+  for(const value of ["all","personal","shared"] as const){
+    const box=(await (await revealScope(page,value)).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(390);
+  }
+  await pickScope(page,"personal");
   // A fixed FAB must leave the single date control reachable at larger text sizes.
   for(const control of await dateControl.getByRole("button").all()){
     await control.evaluate(el=>el.scrollIntoView({block:"center"}));
@@ -254,7 +262,9 @@ for(const width of [390,1280]){
     const accent=page.getByTestId("v2-plan-title-accent");
     await expect(accent).toBeVisible();
     await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
-    const before=await switcher.boundingBox();
+    // The compact button is as wide as the name of its scope; its place and height must not change.
+    const place=async()=>{const box=await switcher.boundingBox();return box&&(width===390?{x:box.x,y:box.y,height:box.height}:box);};
+    const before=await place();
     expect(before).not.toBeNull();
 
     // Hold only the new request. Once released it goes to the real SQLite-backed route.
@@ -264,17 +274,17 @@ for(const width of [390,1280]){
     await page.route(allSlice,async route=>{await waitForRead;await route.continue();});
     try{
       const started=page.waitForRequest(request=>allSlice(new URL(request.url())));
-      await switcher.locator('[data-scope-option="all"]').click();
+      await pickScope(page,"all");
       await started;
       await expect(switcher.locator('[data-scope-option="all"]')).toHaveAttribute("aria-checked","true");
       await expect(accent).toHaveCount(0);
-      expect(await switcher.boundingBox()).toEqual(before);
+      expect(await place()).toEqual(before);
     }finally{
       releaseRead();
     }
     await expect(accent).toBeVisible();
     await expect(plan.getByRole("region",{name:/^Dnes a dřívější/}).getByText(title,{exact:true})).toBeVisible();
-    expect(await switcher.boundingBox()).toEqual(before);
+    expect(await place()).toEqual(before);
   });
 
   test("#565: a failed My Plan read offers Zkusit znovu at "+width+"px",async({page})=>{

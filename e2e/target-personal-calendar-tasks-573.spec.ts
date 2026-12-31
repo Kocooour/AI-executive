@@ -1,6 +1,7 @@
 /** #573 through the REAL isolated personal-v1 stack: a calendar event becomes a private task only after the
  * owner confirms it. Synthetic calendar rows in the throwaway legacy store, removed again afterwards; the
  * only interception drops one response after the real server has committed. */
+import {pickScope} from "./target-scope-helpers";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -131,7 +132,7 @@ for (const width of [390, 1280]) {
     await expect(block(page).getByRole("article")).toHaveCount(4);
     await expect(card(page, `Koupit 4 ${t}`).getByRole("button", { name: /^Přidat úkol/ })).toBeFocused();
     // Suggestions make private tasks, so they are not part of the Shared view.
-    await page.locator('[data-scope-option="shared"]').click();
+    await pickScope(page,"shared");
     await expect(block(page)).toHaveCount(0);
   });
 

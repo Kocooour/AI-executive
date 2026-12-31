@@ -281,7 +281,12 @@ export async function renderedAreaTint(page: Page, group: Locator, rgba: readonl
       throw Error("Area padding not visible for pixel witness");
     const style=await group.evaluate(el=>{
       const s=getComputedStyle(el);
-      return {image:s.backgroundImage,padding:parseFloat(s.paddingLeft),border:parseFloat(s.borderLeftWidth)};
+      // The compact rows have no Area padding: the transparent 44px target insets its drawn square instead.
+      const square=el.querySelector("li > button.stagingMyPlanComplete");
+      const target=square&&getComputedStyle(square),mark=square&&getComputedStyle(square,"::before");
+      const inset=square&&target&&mark&&target.backgroundColor==="rgba(0, 0, 0, 0)"&&target.borderLeftWidth==="0px"
+        ?square.getBoundingClientRect().left-el.getBoundingClientRect().left+(parseFloat(target.width)-parseFloat(mark.width))/2:0;
+      return {image:s.backgroundImage,padding:Math.max(parseFloat(s.paddingLeft),inset),border:parseFloat(s.borderLeftWidth)};
     });
     if(style.image!=="none"||style.padding<6||style.border>2)
       throw Error("Area witness does not have clear padding: "+JSON.stringify(style));

@@ -1,3 +1,4 @@
+import {revealScope} from './target-scope-helpers';
 import {expect,test} from '@playwright/test';
 
 test.skip(process.env.LUMI_TARGET_DETAIL_FOCUS_E2E!=='true','Isolated target detail focus scenario is opt-in');
@@ -49,7 +50,7 @@ test('a slow list failure does not steal focus after closing the detail',async({
   await page.getByTestId('target-detail').getByRole('button',{name:/Zavřít|Zpět/}).click();
   const status=page.getByTestId('target-scope-list').getByRole('status');
   await expect(status).toBeFocused();
-  const scope=page.locator('[data-scope-option=personal]');
+  const scope=await revealScope(page,'personal');
   await scope.focus();
   await page.waitForTimeout(3200); // Exceeds the focus-return window before the response fails.
   releaseIndex();
@@ -104,7 +105,7 @@ for(const width of [390,1280])test(`return when a successful note-list refresh r
   const status=list.getByRole('status');
   await expect(status).toBeFocused();
   // A later list update or unrelated keyboard action must not steal focus.
-  const scope=page.locator('[data-scope-option=personal]');
+  const scope=await revealScope(page,'personal');
   await scope.focus();
   await expect(scope).toBeFocused();
 });

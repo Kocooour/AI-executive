@@ -75,6 +75,16 @@ export type MyPlanCopy={
   statusKept:string;
   statusUndo:string;
   dayTodayAndEarlier:string;
+  /** Visible heading of the same section; the full name stays its accessible label. */
+  dayToday:string;
+  dayTomorrow:string;
+  dayNext:string;
+  /** Title line: tasks of today and earlier, and how many of them have a near or missed deadline. */
+  titleSummary:(total:number,watched:number)=>string;
+  rowDue:(day:string)=>string;
+  rowDueToday:string;
+  rowDueTomorrow:string;
+  rowPlanned:(day:string)=>string;
   dayUpToSelected:string;
   dayTomorrowPrefix:string;
   dayNextPrefix:string;
@@ -175,6 +185,19 @@ const cs:MyPlanCopy={
   statusKept:"Předchozí dokončení zůstává potvrzené; Undo je stále dostupné.",
   statusUndo:"Vrátit dokončení (Undo)",
   dayTodayAndEarlier:"Dnes a dřívější",
+  dayToday:"Dnes",
+  dayTomorrow:"Zítra",
+  dayNext:"Následující den",
+  titleSummary:(total,watched)=>{
+    const rule=new Intl.PluralRules("cs-CZ").select(total);
+    const tasks=new Intl.NumberFormat("cs-CZ").format(total)+" "+(rule==="one"?"úkol":rule==="few"?"úkoly":"úkolů");
+    return "Dnes "+tasks+(watched===0?"":", z toho "+new Intl.NumberFormat("cs-CZ").format(watched)+" "+
+      (watched===1?"hlídaný":watched<5?"hlídané":"hlídaných"))+".";
+  },
+  rowDue:day=>"do "+day,
+  rowDueToday:"do dneška",
+  rowDueTomorrow:"do zítřka",
+  rowPlanned:day=>"plán "+day,
   dayUpToSelected:"Do vybraného dne včetně",
   dayTomorrowPrefix:"Zítra · ",
   dayNextPrefix:"Následující den · ",
@@ -275,6 +298,15 @@ const en:MyPlanCopy={
   statusKept:"The earlier completion stays confirmed; Undo is still available.",
   statusUndo:"Undo completion",
   dayTodayAndEarlier:"Today and earlier",
+  dayToday:"Today",
+  dayTomorrow:"Tomorrow",
+  dayNext:"Next day",
+  titleSummary:(total,watched)=>"Today "+new Intl.NumberFormat("en-GB").format(total)+(total===1?" task":" tasks")+
+    (watched===0?"":", "+new Intl.NumberFormat("en-GB").format(watched)+" watched")+".",
+  rowDue:day=>"by "+day,
+  rowDueToday:"by today",
+  rowDueTomorrow:"by tomorrow",
+  rowPlanned:day=>"plan "+day,
   dayUpToSelected:"Up to the selected day",
   dayTomorrowPrefix:"Tomorrow · ",
   dayNextPrefix:"Next day · ",

@@ -258,7 +258,8 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             <button type="button" onClick={app.dismissRestoredNotice}>{tr("restoredNoticeOk")}</button>
           </div>
         )}
-        <Topbar app={app} targetSearch={targetSearch} targetPlan={targetPlan || planActive} workspaceMenu={!shellNavigation.personalV1} />
+        <Topbar app={app} targetSearch={targetSearch} workspaceMenu={!shellNavigation.personalV1}
+          scope={scopeSwitcher ? <TargetScopeSwitcher language={language} variant={targetPlan ? "plan" : "lists"} /> : undefined} />
         {mobileDesignV1Preview && app.projectSyncNotices.map((notice) => (
           <div key={notice.projectId} className="navigationUnavailableNotice" role="alert"
             data-testid="project-sync-warning">
@@ -332,7 +333,6 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             </div>
             {targetPlan && <div className="v2PlanAccentHost" ref={setPlanAccentHost} />}
           </div>
-          {scopeSwitcher && <TargetScopeSwitcher language={language} variant={targetPlan ? "plan" : "lists"} />}
           {scopeList==="note"&&targetPrivateNoteAreas&&<div className="targetNoteCreateAction">
             <button type="button" className="targetScopeCreateAction" data-testid="target-private-area-open"
               onClick={()=>openAreaChooser(false,"note")}>{targetPrivateNoteCreate

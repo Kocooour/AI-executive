@@ -3,6 +3,7 @@
  * and intercepted staging HTTP. CI executes BOTH feature modes at 390/1280px.
  * No production data, external services, persistent flags, or full release E2E.
  */
+import {pickScope} from "./target-scope-helpers";
 import {test,expect} from "./fixtures";
 import {waitUntilSynced} from "./helpers";
 import type {Page,Route} from "@playwright/test";
@@ -166,7 +167,7 @@ for(const width of [390,1280]){
 
     // A scope change must immediately drop ALL previous result rows/counts;
     // it must not silently make another request or use local task filtering.
-    await page.locator('[data-scope-option="personal"]').click();
+    await pickScope(page,"personal");
     await expect(page).toHaveURL(/scope=personal/);
     await expect(search.locator(".targetMainSearchItems li")).toHaveCount(0);
     expect(http.requests).toHaveLength(2);
@@ -174,7 +175,7 @@ for(const width of [390,1280]){
     await search.getByRole("button",{name:"Vyhledat"}).click();
     await expect(search.locator(".targetMainSearchItems li")).toHaveCount(25);
     expect(http.requests.at(-1)?.scope).toBe("personal");
-    await page.locator('[data-scope-option="shared"]').click();
+    await pickScope(page,"shared");
     await expect(page).toHaveURL(/scope=shared/);
     await expect(search.locator(".targetMainSearchItems li")).toHaveCount(0);
     await search.getByRole("button",{name:"Vyhledat"}).click();
