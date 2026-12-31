@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { calendarKey, discoverCalendars, type CalDavCredentials, type CalDavDiscovery } from "./caldav";
 import { calDavAccountRow, calDavAccountVersion, calDavCredentials, calDavOptions, decrypt, encrypt, markCalDavAccount } from "./calendar";
+import { forgetRemovedWriteCalendar, serviceEventsEnabled, writeCalendarKey } from "./service-events";
 import { ensureDailyBackup, getDatabase, readSnapshot } from "./server-store";
 
-// The iCloud account behind the CalDAV calendars (read-only, E1). One account per instance. The browser only ever sees a
+// The iCloud account behind the CalDAV calendars (E1). One account per instance. The browser only ever sees a
 // masked Apple ID, states, counts and an opaque identifier per calendar; never the Apple ID, the password or an address.
 // Writers of the backed-up tables call ensureDailyBackup() before their transaction. Network calls (discovery) happen
 // before these synchronous writers are called, so the route can check the restore fence right before each write.
@@ -26,6 +27,8 @@ export interface ICloudAccountState {
   status: "ready" | "pending" | "stale" | "syncing" | "error" | "auth_failed";
   lastSuccessAt: number | null;
   lastError: string;
+  /** The one calendar Lumi may add events to, or null. Absent while the function is off. */
+  writeCalendar?: string | null;
   calendars: ICloudCalendarState[];
 }
 
@@ -184,6 +187,7 @@ export function applyICloudSelection(accountId: string, discovery: CalDavDiscove
       database.prepare(`UPDATE calendar_sources SET workspace_id=?, label=?, status='pending', last_sync_at=NULL, last_success_at=NULL,
         event_count=0, revision=revision+1, updated_at=? WHERE id=?`).run(item.workspaceId, item.calendar.displayName, now, source.id);
     }
+    forgetRemovedWriteCalendar();
     insertSources(accountId, added, now);
     database.prepare("UPDATE calendar_accounts SET revision=revision+1, updated_at=? WHERE id=? AND status != 'syncing'").run(now, accountId);
   });
@@ -196,6 +200,7 @@ export function disconnectICloud(accountId: string) {
     const database = getDatabase();
     database.prepare("DELETE FROM calendar_events WHERE source_id IN (SELECT id FROM calendar_sources WHERE account_id = ?)").run(accountId);
     database.prepare("DELETE FROM calendar_sources WHERE account_id = ?").run(accountId);
+    forgetRemovedWriteCalendar();
     return Number(database.prepare("DELETE FROM calendar_accounts WHERE id = ?").run(accountId).changes) === 1;
   });
 }
@@ -219,6 +224,7 @@ export function getICloudAccountState(): ICloudAccountState | null {
     : !lastSuccessAt ? "pending" : Date.now() - lastSuccessAt > 24 * 60 * 60_000 ? "stale" : "ready";
   return {
     label: String(account.label), status, lastSuccessAt, lastError: String(account.last_error || ""),
+    ...(serviceEventsEnabled() ? { writeCalendar: writeCalendarKey() } : {}),
     calendars: sources.map((source) => {
       let id = `unreadable-${String(source.id).slice(0, 8)}`;
       try { id = calendarKey(decrypt(String(source.encrypted_url))); } catch { /* the calendar key changed */ }

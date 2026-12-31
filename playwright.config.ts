@@ -369,6 +369,7 @@ export default defineConfig({
         AI_EXECUTIVE_OWNER_MEMORY_EXPORT_DIR:path.join(runDir,"memory-export"),
       }:{}),
       AI_EXECUTIVE_E2E: "true",
+      AI_EXECUTIVE_SERVICE_EVENTS_ENABLED: "true",
       AI_EXECUTIVE_E2E_CALDAV_URL: `http://127.0.0.1:${process.env.LUMI_E2E_CALDAV_PORT}/`,
       AI_EXECUTIVE_E2E_GMAIL_URL: `http://127.0.0.1:${process.env.LUMI_E2E_GMAIL_PORT}/`,
       AI_EXECUTIVE_GMAIL_CLIENT_ID: "lumi-e2e-only",

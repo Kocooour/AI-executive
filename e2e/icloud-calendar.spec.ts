@@ -48,7 +48,7 @@ async function openCalendarSettings(page: Page) {
   await expect(calendarSection).toBeVisible({timeout:20_000});
   await calendarSection.click();
   const block = page.locator(".icloudCalendar");
-  await expect(block.getByRole("heading", { name: "Kalendář iCloud · pouze pro čtení" })).toBeVisible();
+  await expect(block.getByRole("heading", { name: /^Kalendář iCloud/ })).toBeVisible();
   return block;
 }
 
@@ -136,6 +136,18 @@ test("iCloud: a refused password stores nothing; connecting reads the chosen cal
   await expect(block.locator(".calendarSources > div", { hasText: "Práce" })).toContainText("1 událost");
   await expect(block.locator(".calendarSources")).not.toContainText("událostí");
   await expect(block.getByLabel("Heslo pro aplikace")).toHaveCount(0);
+
+  // Lumi may add events nowhere until the owner chooses one of the connected calendars, and can be stopped again.
+  const writeTo = block.getByLabel("Lumi smí přidávat události do");
+  await expect(writeTo).toHaveValue("");
+  await expect(block.locator(".installStatus")).toHaveText("Pouze pro čtení");
+  await writeTo.selectOption({ label: "Domov" });
+  await expect(block.getByText("Kalendář pro nové události je uložený.")).toBeVisible();
+  await expect(block.getByText("Smí přidávat události", { exact: true })).toBeVisible();
+  const chosen = (await accountState(page)).account;
+  expect(chosen.writeCalendar).toBe(chosen.calendars.find((item: { label: string }) => item.label === "Domov").id);
+  await writeTo.selectOption("");
+  await expect.poll(async () => (await accountState(page)).account.writeCalendar).toBeNull();
 
   // Neither the password nor the Apple ID is kept in the browser or returned by the server.
   const stored = await browserStorage(page);

@@ -185,6 +185,11 @@ test("a new task is saved only after a yes, once, and never by a read-only reque
     }finally{delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_MEMORY_ENABLED;}
     // Without the right to write nothing is sent.
     assert.match(await addOwnerTask(config,{taskId:crypto.randomUUID(),title:"Nic",whenOn:null,dueOn:null},()=>false),/^Úkol jsem nepřidala/);
+    // An event without a chosen calendar is refused before anything waits for a yes; what the rules cannot read is asked about.
+    process.env.AI_EXECUTIVE_SERVICE_EVENTS_ENABLED="true";
+    assert.match(await say("Přidej do kalendáře zubaře 15. 1. 2099 ve 14:00"),/^Do kalendáře zatím zapisovat nesmím/);
+    assert.match(await say("Přidej do kalendáře zubaře"),/^Potřebuju přesný den/);
+    delete process.env.AI_EXECUTIVE_SERVICE_EVENTS_ENABLED;
     // The switch is checked again when it is to be saved.
     await say("Přidej úkol koupit sůl");process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED="false";
     assert.match(await say("ano"),/^Úkol jsem nepřidala/);assert.equal(own().length,2);

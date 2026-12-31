@@ -4,9 +4,9 @@ import https from "node:https";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { resolvedTarget } from "./calendar-net";
 
-// Read-only CalDAV client for iCloud (RFC 4791). It discovers the calendars of one Apple ID (current-user-principal →
+// CalDAV client for iCloud (RFC 4791). It discovers the calendars of one Apple ID (current-user-principal →
 // calendar-home-set → the calendar collections) and reads the events of one calendar in a time range (calendar-query
-// REPORT). It writes nothing to the calendar. Requests go only to iCloud's CalDAV hosts over HTTPS on port 443; the
+// REPORT). The only write is one new event at an address that must not exist yet (`createCalendarObject`). Requests go only to iCloud's CalDAV hosts over HTTPS on port 443; the
 // Basic authorization header is never sent anywhere else, also not on a redirect. Every failure carries a fixed message
 // without the Apple ID, the password, the account number in iCloud's addresses or any address.
 
@@ -30,7 +30,7 @@ export class CalDavError extends Error {}
 export class CalDavAuthError extends CalDavError {}
 
 export interface CalDavCredentials { username: string; password: string }
-export interface CalDavHttpRequest { url: URL; method: "PROPFIND" | "REPORT"; headers: Record<string, string>; body: string; maxBytes: number }
+export interface CalDavHttpRequest { url: URL; method: "PROPFIND" | "REPORT" | "PUT"; headers: Record<string, string>; body: string; maxBytes: number }
 export interface CalDavHttpResponse { status: number; location: string | null; body: string }
 export type CalDavTransport = (request: CalDavHttpRequest) => Promise<CalDavHttpResponse>;
 export interface CalDavOptions {
@@ -324,6 +324,38 @@ export async function discoverCalendars(credentials: CalDavCredentials, options:
 
 function davTime(value: Date) {
   return value.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+}
+
+/**
+ * Adds one new event. `If-None-Match: *` lets the server create it but never replace anything, so the same call can be
+ * repeated after a lost answer: 412 then says that the event is already there. Throws when nobody knows how it ended.
+ */
+export async function createCalendarObject(
+  credentials: CalDavCredentials, collectionUrl: string, uid: string, body: string, options: CalDavOptions = defaultCalDavOptions(),
+): Promise<"created" | "refused"> {
+  if (!/^[0-9A-Fa-f-]{36}$/.test(uid)) return "refused";
+  let url = new URL(`${uid}.ics`, collectionUrl.replace(/\/*$/, "/"));
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
+    if (!isAllowedCalDavUrl(url, options.extraOrigin)) return "refused";
+    let response: CalDavHttpResponse;
+    try {
+      response = await options.transport({
+        url, method: "PUT", body, maxBytes: MAX_PROPFIND_BYTES,
+        headers: {
+          Authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`, "utf8").toString("base64")}`,
+          "Content-Type": "text/calendar; charset=utf-8", "If-None-Match": "*", "User-Agent": "Lumi-Calendar/1",
+        },
+      });
+    } catch { throw new CalDavError("iCloud could not be reached"); }
+    if ([301, 302, 307, 308].includes(response.status) && response.location) {
+      try { url = new URL(response.location, url); } catch { return "refused"; }
+      continue;
+    }
+    if ([200, 201, 204, 412].includes(response.status)) return "created";
+    if (response.status >= 400 && response.status < 500 && response.status !== 408) return "refused";
+    throw new CalDavError("iCloud server returned an error");
+  }
+  return "refused";
 }
 
 /** The iCalendar text of every event of one calendar that overlaps the range (one calendar-query REPORT). */

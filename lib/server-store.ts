@@ -712,6 +712,8 @@ function readRestoreGeneration(database: DatabaseSync) {
 function readRestoreKind(database: DatabaseSync): RestoreKind | undefined {
   return restoreKindForGeneration(readRestoreGeneration(database), readMetadata(database, "restoreGenerationOrigin", ""));
 }
+/** Which restore of the application data this is. What waited for the owner's yes before another one must not run. */
+export const currentRestoreGeneration = () => readRestoreGeneration(getDatabase());
 export function currentRestoreKind(): RestoreKind | undefined {
   return readRestoreKind(getDatabase());
 }

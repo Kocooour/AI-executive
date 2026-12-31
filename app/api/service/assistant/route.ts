@@ -7,7 +7,8 @@
  * requests are refused, so the route is usable only by a process that talks to
  * the loopback listener directly. The only writes are the owner's own memory
  * commands and proposals (#582, separate flags), the write tools of the gateway
- * (second switch) and new private tasks (own switch, always after "ano"). The caller sends one message, says when it is a voice transcript
+ * (second switch) new private tasks and new
+ * calendar events (own switches, always after "ano"). The caller sends one message, says when it is a voice transcript
  * (then a memory command or an action waits for "ano"), and
  * may name its conversation; earlier messages of that conversation are
  * remembered only here, in memory. Without a name nothing is remembered. With the tool gateway on,
@@ -38,6 +39,8 @@ import {EXPORT_DELAYED,refreshMemoryExport} from "../../../../lib/owner-memory-e
 import {findStatement,offerStatement} from "../../../../lib/owner-memory-proposals";
 import {awaitYes,dropWaiting,takeConfirmed} from "../../../../lib/owner-memory-voice";
 import {cancelAction,prepareAction,takeAction,validActionTime,type PlannedAction} from "../../../../lib/planned-actions";
+import {readEventCommand} from "../../../../lib/service-event-command";
+import {addOwnerEvent,eventOver,NO_CALENDAR,prepareEvent,serviceEventsEnabled} from "../../../../lib/service-events";
 import {describeTask,readTaskCommand} from "../../../../lib/service-task-command";
 import {addOwnerTask,serviceTasksEnabled} from "../../../../lib/service-tasks";
 import {createVoiceConfirmation} from "../../../../lib/voice-confirmation";
@@ -67,7 +70,7 @@ const MAX_MESSAGE=2000;
 /** The caller accepts 8 KiB; a longer answer goes out without a proposal. */
 const MAX_REPLY_WITH_OFFER=7*1024;
 
-/** Actions heard in a transcript and new tasks, shown to the owner and waiting for a yes. */
+/** Actions heard in a transcript and new tasks and events, shown to the owner and waiting for a yes. */
 const spokenActions=createVoiceConfirmation<PlannedAction>();
 
 type Live=Extract<TargetAssistantLiveWitness,{ok:true}>;
@@ -103,6 +106,21 @@ const localDate=(now:Date)=>new Intl.DateTimeFormat("en-CA",{
 /** The tool prompt is shared with the browser chat and does not rule Markdown out; messages show it raw. */
 const withoutMarkdown=(text:string)=>text
   .replace(/(?<![\p{L}\p{N}*])\*\*(?! )([^*\n]+)(?<! )\*\*(?![\p{L}\p{N}*])/gu,"$1").replace(/^#{1,6} +/gm,"");
+/** A new task or event, read by fixed rules: what would be saved and how it is shown. Null leaves the message to the model. */
+function newItem(message:string,runAt?:number):{say:string}|{action:PlannedAction;shown:string;note:string}|null{
+  const now=new Date(),task=serviceTasksEnabled()?readTaskCommand(message,localDate(now)):null;
+  if(task){
+    if("say" in task)return task;
+    const item={...task.task,taskId:randomUUID()};
+    return {action:{task:item},shown:`přidat ${describeTask(item)}`,note:task.note};
+  }
+  const event=serviceEventsEnabled()?readEventCommand(message,localDate(now),now.getTime()):null;
+  if(!event)return null;
+  if("say" in event)return event;
+  if(runAt!==undefined&&eventOver(event.event,runAt))return {say:"V tu dobu už bude čas události pryč. Přidej ji prosím hned."};
+  const ready=prepareEvent(event.event);
+  return ready?{action:{event:ready.value},shown:ready.shown,note:ready.note}:{say:NO_CALENDAR};
+}
 const memoryEpoch=()=>ownerMemoryEnabled()?ownerMemoryEpoch():null;
 /** Every authorization-relevant part of the live witness, compared before and after the model call. */
 const liveKey=(live:Live,date:string)=>JSON.stringify([date,live.actorUserId,live.authEpoch,
@@ -148,6 +166,7 @@ export async function POST(request:Request):Promise<Response>{
     process.env.AI_EXECUTIVE_TARGET_STAGING_RESTORE_GENERATION===expectedRestoreGeneration&&
     process.env.AI_EXECUTIVE_TARGET_STAGING_OWNER_USER_ID===ownerUserId;
   const run=(action:PlannedAction,allowed:Live)=>"task" in action?addOwnerTask({...store,ownerUserId},action.task,mayStillWrite(allowed))
+    :"event" in action?addOwnerEvent(action.event,mayStillWrite(allowed))
     :runConfirmedWrites(action.calls,action.question,request,mayStillWrite(allowed));
   const liveNow=()=>{
     if(!unchanged())return null;
@@ -201,22 +220,21 @@ export async function POST(request:Request):Promise<Response>{
       return Response.json({message:reply},{headers});
     }
     if(!ownerMemoryEnabled())dropWaiting();
-    const wanted=serviceTasksEnabled()&&unchanged()?readTaskCommand(message,localDate(new Date())):null;
+    const wanted=unchanged()?newItem(message,prepareFor):null;
     if(wanted){
       const reply=(code:string,text:string,action?:string)=>{audit("allowed",code);
         return Response.json({message:text,...(action?{action}:{})},{headers});};
       if(reads)return reply("read_only",NOTHING_WRITTEN);
       if(conversation!==undefined&&ownerMemoryEnabled())takeConfirmed(historyScope(store,first),conversation,message);
-      if("say" in wanted)return reply("task_unclear",wanted.say);
-      const task={...wanted.task,taskId:randomUUID()},shown=`přidat ${describeTask(task)}`;
+      if("say" in wanted)return reply("item_unclear",wanted.say);
       if(prepareFor!==undefined){
-        const action=prepareAction(actionScope(store,first),{task},prepareFor);
+        const action=prepareAction(actionScope(store,first),wanted.action,prepareFor);
         if(!action){audit("rejected","action_limit");return answer(409,"too_many_actions");}
-        return reply("action_prepared",wanted.note?`${shown} (${wanted.note})`:shown,action);
+        return reply("action_prepared",wanted.note?`${wanted.shown} (${wanted.note})`:wanted.shown,action);
       }
-      if(conversation===undefined)return reply("task_unclear","Úkol přidávám jen v rozhovoru, kde ho můžeš potvrdit.");
-      spokenActions.awaitYes(historyScope(store,first),conversation,{task});
-      return reply("task_shown",[`Mám ${shown}?`,wanted.note,"Napiš „ano“, platí to 10 minut."].filter(Boolean).join(" "));
+      if(conversation===undefined)return reply("item_unclear","Tohle přidávám jen v rozhovoru, kde to můžeš potvrdit.");
+      spokenActions.awaitYes(historyScope(store,first),conversation,wanted.action);
+      return reply("item_shown",[`Mám ${wanted.shown}?`,wanted.note,"Napiš „ano“, platí to 10 minut."].filter(Boolean).join(" "));
     }
     if(readOnly&&ownerMemoryEnabled()&&unchanged()){
       const command=handleMemoryCommand(message,{ask:true});
