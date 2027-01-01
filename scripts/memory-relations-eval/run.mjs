@@ -189,13 +189,15 @@ export function localEndpoint(baseUrl) {
   return url;
 }
 
-function complete(url, model, messages, timeoutMs) {
+export function requestCompletion(url, model, messages, timeoutMs, {tools = [], signal: callerSignal, thinking = false, maxTokens = 1200} = {}) {
   const payload = JSON.stringify({
-    model, messages, temperature: 0, max_tokens: 1200, chat_template_kwargs: {enable_thinking: false},
+    model, messages, ...(tools.length ? {tools} : {}),
+    temperature: 0, max_tokens: maxTokens, chat_template_kwargs: {enable_thinking: thinking},
   });
-  const signal = AbortSignal.timeout(timeoutMs);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
   return new Promise((resolve, reject) => {
-    const networkFailure = () => reject(new Error(signal.aborted ? "timeout" : "network_error"));
+    const networkFailure = () => reject(new Error(callerSignal?.aborted ? "interrupted" : deadline.aborted ? "timeout" : "network_error"));
     // Direct HTTP request. A fresh agent bypasses proxy-environment settings;
     // node:http never follows HTTP redirects.
     const exchange = request(url, {
@@ -223,23 +225,25 @@ function complete(url, model, messages, timeoutMs) {
         let data;
         try { data = JSON.parse(Buffer.concat(chunks).toString("utf8")); }
         catch { reject(new Error("invalid_http_json")); return; }
-        const choice = data?.choices?.[0];
-        if (choice?.finish_reason !== "stop") {
-          reject(new Error("incomplete_completion"));
-          return;
-        }
-        const content = choice?.message?.content;
-        const output = typeof content === "string" ? content.replace(/<think>[\s\S]*?<\/think>/g, "").trim() : "";
-        if (!output || /<\/?think>/.test(output) || choice.message.tool_calls?.length) {
-          reject(new Error("invalid_completion"));
-          return;
-        }
-        resolve({output, servedModel: typeof data.model === "string" ? data.model : undefined});
+        resolve({choices: data?.choices, servedModel: typeof data?.model === "string" ? data.model : undefined});
       });
     });
     exchange.on("error", networkFailure);
     exchange.end(payload);
   });
+}
+
+export function completionText(choice) {
+  if (choice?.finish_reason !== "stop") throw new Error("incomplete_completion");
+  const content = choice?.message?.content;
+  const output = typeof content === "string" ? content.replace(/<think>[\s\S]*?<\/think>/g, "").trim() : "";
+  if (!output || /<\/?think>/.test(output) || choice.message.tool_calls?.length) throw new Error("invalid_completion");
+  return output;
+}
+
+export async function complete(url, model, messages, timeoutMs) {
+  const {choices, servedModel} = await requestCompletion(url, model, messages, timeoutMs);
+  return {output: completionText(choices?.[0]), servedModel};
 }
 
 const ratio = (count, total) => total ? count / total : null;
