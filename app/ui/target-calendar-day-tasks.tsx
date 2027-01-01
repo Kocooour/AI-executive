@@ -65,7 +65,7 @@ function TaskTitle({task,day,language,canOpen,className,children}:{
   day?:string;
 }){
   if(!canOpen||!detailIdOk(task.id))return <div className={className}>{children}</div>;
-  return <button type="button" className={className} data-detail-row={"task:"+task.id} 
+  return <button type="button" className={className} data-detail-row={"task:"+task.id}
     aria-label={[copy[language].open(task.title),day,task.deadline&&copy[language].due].filter(Boolean).join(", ")}
     onClick={event=>openTargetDetail({kind:"task",id:task.id,view:"MyPlanPreview"},event.currentTarget)}>{children}</button>;
 }
