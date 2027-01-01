@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
 import {describeTask,readTaskCommand} from "../lib/service-task-command.ts";
+import {whereToFind} from "../lib/service-tasks.ts";
 
 const TODAY="2026-12-29"; // Tuesday
 
@@ -57,4 +58,14 @@ test("other messages are left to the assistant",()=>{
   for(const message of ["Jaké mám úkoly na pátek?","Přidala jsi úkol?","Přidej rodinný úkol vynést koš","Dokonči úkol koupit filtr","Zapamatuj si, že mám úkol","Co je nový úkol?","Nový úkol se mi nezobrazuje","Nový úkol koupit filtr už je hotový?",
     "Chci přidat úkol, jak na to?","Vytvořit úkol nejde","Zapiš do úkolu koupit filtr, že stojí 500 Kč"])
     assert.equal(readTaskCommand(message,TODAY),null,message);
+});
+
+test("the answer names the view where the saved task appears",()=>{
+  // Half past midnight in Prague is still the day before in UTC.
+  const now=new Date("2026-12-31T23:30:00Z"),find=(whenOn,dueOn=null)=>whereToFind({whenOn,dueOn},now);
+  assert.match(find(null),/v Doručených/);
+  for(const day of ["2027-01-01","2027-01-02"])assert.match(find(day),/v Mém plánu/,day);
+  for(const day of ["2027-01-03","2027-01-08"])assert.match(find(day),/Najdeš ho v Nadcházejících/,day);
+  assert.match(find("2027-01-09"),/týden předem/);
+  assert.match(find("2027-02-09","2027-01-04"),/Najdeš ho v Nadcházejících/);
 });

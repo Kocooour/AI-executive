@@ -196,7 +196,7 @@ test("a new task is saved only after a yes, once, and never by a read-only reque
     process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED="true";
     const clock=Date.now;Date.now=()=>runAt+1000;
     let done;try{done=await send({action:planned.action});}finally{Date.now=clock;}
-    assert.equal(done.message,"Přidala jsem úkol „Koupit chleba“ bez dne.");assert.equal(own().length,3);
+    assert.equal(done.message,"Přidala jsem úkol „Koupit chleba“ bez dne. Najdeš ho v Doručených.");assert.equal(own().length,3);
     const {inspectIsolatedTargetStore}=await import("../lib/target-store-preflight.ts");
     assert.deepEqual(inspectIsolatedTargetStore({stagingDirectory:stage.directory,expectedRestoreGeneration:stage.restoreGeneration,mode:"r2-model"}).issues,[]);
   }finally{globalThis.fetch=originalFetch;delete process.env.AI_EXECUTIVE_SERVICE_TASKS_ENABLED;delete process.env.AI_EXECUTIVE_TARGET_STAGING_HTTP_WRITE_ENABLED;}
