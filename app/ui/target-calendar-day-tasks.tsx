@@ -1,10 +1,11 @@
 "use client";
 /** #601: the owner's open tasks in the target-only Calendar, beside its events. Read-only: a row opens the
  * task's detail. Titles live only in this component's memory and go away on hide, offline and sign-out. */
-import {useCallback,useEffect,useLayoutEffect,useState,type ReactNode} from "react";
+import {useCallback,useEffect,useLayoutEffect,useMemo,useState,useSyncExternalStore,type ReactNode} from "react";
 import {useTargetGeneration,useTargetRuntime} from "./target-data-provider";
 import {openTargetDetail} from "./target-detail-state";
 import {useTargetTick,useTargetWake} from "./use-target-revalidation";
+import {targetOverviewGate} from "../../lib/target-my-plan-embed";
 import {refusalBudgetFor} from "../../lib/target-refusal-budget";
 import {subscribeTargetChange} from "../../lib/target-data-invalidation";
 import {subscribePrivateTaskCreate} from "../../lib/target-private-task-create-coordinator";
@@ -21,9 +22,28 @@ const copy={
 };
 type Read={key:string}&({status:"ready";tasks:CalendarDayTask[];partial:boolean}|{status:"failed"});
 
+type ReaderProps={from:string;to:string;onState:(state:CalendarDayTasks|null)=>void};
 /** Mounted only on the open Calendar (which itself stays mounted elsewhere), so no other screen reads or
- * re-verifies the session because of it. Leaving the Calendar takes the titles away as well. */
-export function CalendarDayTasksReader({from,to,onState}:{from:string;to:string;onState:(state:CalendarDayTasks|null)=>void}){
+ * re-verifies the session because of it. Leaving the Calendar takes the titles away as well.
+ * The same gate as Home and Upcoming: a session check that fails, even within one login, ends the read and
+ * takes the titles away until a check succeeds. */
+export function CalendarDayTasksReader(props:ReaderProps){
+  const runtime=useTargetRuntime(),generation=useTargetGeneration();
+  const subscribe=useMemo(()=>(notify:()=>void)=>runtime?runtime.subscribeOutcome(notify):()=>{},[runtime]);
+  const outcome=useSyncExternalStore(subscribe,()=>runtime?runtime.lastOutcome():null,()=>null);
+  const gate=targetOverviewGate(runtime,generation,outcome);
+  if(gate.kind==="ready")return <VerifiedReader key={gate.generation} {...props}/>;
+  return gate.kind==="checking"?null:<UnverifiedReader onState={props.onState}/>;
+}
+function UnverifiedReader({onState}:Pick<ReaderProps,"onState">){
+  const runtime=useTargetRuntime();
+  useLayoutEffect(()=>{
+    onState({read:{key:"",status:"failed"},reload:()=>{refusalBudgetFor(runtime).reset();void runtime?.refresh();}});
+    return()=>onState(null);
+  },[runtime,onState]);
+  return null;
+}
+function VerifiedReader({from,to,onState}:ReaderProps){
   const {read,reload}=useCalendarDayTasks(from,to);
   useLayoutEffect(()=>{onState({read,reload});},[read,reload,onState]);
   useLayoutEffect(()=>()=>onState(null),[onState]);

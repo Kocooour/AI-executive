@@ -49,15 +49,16 @@ for (const width of [390, 1280]) {
   test(`#601 tasks in the Calendar at ${width}px`, async ({ page }, info) => {
     test.setTimeout(120_000);
     const t = Math.random().toString(36).slice(2, 8), phone = width === 390;
-    const now = "Dnešní úkol " + t, planned = "Koupit filtr " + t, due = "Odevzdat hlášení " + t, far = "Vzdálený úkol " + t, meeting = "Porada týmu " + t;
+    const now = "Dnešní úkol " + t, planned = "Koupit filtr " + t, due = "Odevzdat hlášení " + t, far = "Vzdálený úkol " + t, late = "Po termínu " + t, meeting = "Porada týmu " + t;
     await page.setViewportSize({ width, height: 844 });
-    task(now, localDay(0)); task(planned, localDay(3), localDay(6)); task(due, null, localDay(3)); task(far, localDay(20));
+    task(now, localDay(0)); task(planned, localDay(3), localDay(6)); task(due, null, localDay(3)); task(far, localDay(20)); task(late, localDay(0), localDay(-1));
     connect(meeting, localDay(3));
     await page.goto("/?view=Calendar");
     const calendar = page.locator(".calendarView"), today = calendar.getByTestId("calendar-day-tasks");
     const row = (title: string) => calendar.getByRole("button", { name: "Otevřít úkol: " + title });
     await expect(today).toContainText(now, { timeout: 30_000 });
     await expect(today).toContainText("Bez času");
+    await expect(today).toContainText(late);
     await expect(calendar.getByText(far)).toHaveCount(0);
     if (phone) {
       await expect(row(planned)).toHaveCount(0);
@@ -87,6 +88,21 @@ for (const width of [390, 1280]) {
     await expect(page.getByTestId("calendar-task-outcome")).toContainText("je naplánovaný na", { timeout: 15_000 });
     await expect(row(planned)).toHaveCount(1, { timeout: 15_000 });
     await expect(calendar.locator(".calendarDayTask, [data-calendar-task]").filter({ hasText: meeting })).toHaveCount(0);
+
+    // A session check that fails takes the titles away until one succeeds.
+    await page.goto("/?view=Calendar");
+    await expect(today).toContainText(now, { timeout: 30_000 });
+    await page.route("**/api/target-staging/session", (route) => route.fulfill({ status: 503, json: {} }));
+    await page.context().setOffline(true);
+    await expect(calendar.getByText(now)).toHaveCount(0);
+    const check = page.waitForResponse("**/api/target-staging/session");
+    await page.context().setOffline(false);
+    await check;
+    await expect(calendar.getByTestId("calendar-tasks-failed")).toBeVisible({ timeout: 15_000 });
+    await expect(calendar.getByText(now)).toHaveCount(0);
+    await page.unrouteAll();
+    await calendar.getByTestId("calendar-tasks-failed").getByRole("button").click();
+    await expect(today).toContainText(now, { timeout: 15_000 });
 
     // A failed read is said and can be repeated; the events stay.
     await page.route("**/api/target-staging/task-temporal/my-plan-day?*", (route) => route.fulfill({ status: 500, json: {} }));

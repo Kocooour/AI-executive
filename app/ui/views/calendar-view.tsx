@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { mobileDesignV1Preview } from "../navigation";
-import { mobileCalendarDateParts, mobileCalendarReadWindow } from "../../../lib/mobile-calendar-day";
+import { mobileCalendarDateParts, mobileCalendarEventsForDay, mobileCalendarReadWindow } from "../../../lib/mobile-calendar-day";
 import { calendarV1RefreshFailureVisible, calendarV1SurfaceState, type CalendarV1RefreshFailure } from "../../../lib/calendar-ui04d";
 import { MobileCalendarDateStrip } from "./mobile-calendar-date-strip";
 import { calendarEventDisplay } from "../../../lib/calendar-event-display";
@@ -27,7 +27,7 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, dayT
   /** #601: the owner's open tasks beside the events of their day. */
   dayTasks?:boolean;
 }) {
-  const { calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
+  const { calendarDayEventsAll, calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
     calendarScope, calendarScopeSelection, connectedScope, authState, calendarToday, calendarLoadSucceededVersion, getCalendarLoadGeneration,
     language, loadCalendar, setCalendarStatus, setSettingsSection, setView, tr, view } = app;
   const [openEventId, setOpenEventId] = useState<string | null>(null);
@@ -122,13 +122,18 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, dayT
   // #601: today and the next seven days at once, another day on its own.
   const remoteTaskDay = mobileDayMode && shownDay !== calendarToday;
   const [taskDays, setTaskDays] = useState<CalendarDayTasks | null>(null);
-  const tasksOn = (day: string) => taskDays?.read?.status === "ready"
-    ? calendarTasksOn(taskDays.read.tasks, day, taskState.page?.events ?? []) : [];
-  const dayTaskList = (day: string) => dayTasks &&
-    <CalendarDayTaskList state={taskDays} tasks={tasksOn(day)} language={language} canOpen={openTasks} />;
-  const nearbyTasks = mobileDayMode ? [] : [1, 2, 3, 4, 5, 6, 7].flatMap((n) => tasksOn(addDays(calendarToday, n)));
-  const nearby = mergeCalendarDays(nearbyCalendarEventsAll.map((event) => ({ event,
-    day: event.allDay ? new Date(Date.parse(event.start) + 43_200_000).toISOString().slice(0, 10) : localDay(Date.parse(event.start), calendarTimezone) })), nearbyTasks);
+  // Only an event on the screen which opens the task stands in for it.
+  const tasksOn = (day: string, shown: readonly CalendarEvent[]) => taskDays?.read?.status === "ready"
+    ? calendarTasksOn(taskDays.read.tasks, day, openTasks ? shown : [], taskState.page?.events ?? []) : [];
+  const dayTaskList = (day: string) => dayTasks && <CalendarDayTaskList state={taskDays} language={language} canOpen={openTasks}
+    tasks={tasksOn(day, day === calendarToday ? calendarDayEventsAll
+      : mobileCalendarEventsForDay(selectedDayRead?.events ?? [], day, calendarTimezone))} />;
+  const nearbyEvents = nearbyCalendarEventsAll.map((event) => ({ event,
+    day: event.allDay ? new Date(Date.parse(event.start) + 43_200_000).toISOString().slice(0, 10) : localDay(Date.parse(event.start), calendarTimezone) }));
+  const nearby = mergeCalendarDays(nearbyEvents, mobileDayMode ? [] : [1, 2, 3, 4, 5, 6, 7].flatMap((n) => {
+    const day = addDays(calendarToday, n);
+    return tasksOn(day, nearbyEvents.filter((item) => item.day === day).map((item) => item.event));
+  }));
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
     taskDays?.reload();

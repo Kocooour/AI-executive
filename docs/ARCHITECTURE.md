@@ -1079,7 +1079,7 @@ Default-off příznak `AI_EXECUTIVE_TARGET_STAGING_HTTP_CALENDAR_TASKS_ENABLED`,
 
 ### Úkoly v Kalendáři (#601)
 
-Bez nové route, příznaku i schématu: `lib/target-calendar-day-tasks.ts` čte `task-temporal/my-plan-day` (okno `upcoming` ode dne před prvním zobrazeným), vždy všechny stránky, nejvýše 5 po 100. Částečně načtený nebo mezitím změněný seznam se neukáže. `app/ui/target-calendar-day-tasks.tsx` je připojený jen v otevřeném Kalendáři `personal-v1`; názvy drží v paměti a při skrytí, výpadku sítě nebo odhlášení je zahodí. Nic nezapisuje.
+Bez nové route, příznaku i schématu: `lib/target-calendar-day-tasks.ts` čte `task-temporal/my-plan-day` (`personal`, okno `today` s posledním zobrazeným dnem). Okno vybírá podle dřívějšího z Kdy a termínu, takže obsahuje všechny úkoly zobrazených dnů; den (Kdy, jinak termín) se určí a ostatní úkoly se vynechají v klientu. Čtou se vždy všechny stránky, nejvýše 5 po 100. Mezitím změněný seznam (`409`) se jednou přečte znovu od první stránky, částečně načtený se neukáže. `app/ui/target-calendar-day-tasks.tsx` je připojený jen v otevřeném Kalendáři `personal-v1`; názvy drží v paměti a při skrytí, výpadku sítě, odhlášení nebo neúspěšném ověření relace je zahodí (`targetOverviewGate`). Nic nezapisuje.
 
 ## #549 — Lumi Chat nad cílovými daty (read-only)
 
