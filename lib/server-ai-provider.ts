@@ -4,6 +4,7 @@ import { CZ_WEEKDAYS, czechDates, relativeDatesHint } from "./relative-dates";
 import { boundToolResponse } from "./bounded-response";
 import type { ProposalTool, ToolGatewayRequest, ToolProposal } from "./tool-gateway";
 import { asksNewAmount, derivedAmounts, inventsAmount, REFUSAL, spendingWithoutMinus, statesAmount } from "./amount-guard";
+import { CLAIMS_MISSING, THINK_BLOCK, THINK_TAG, judgeMemoryAnswer, spokeOfTool } from "./local-memory-answer";
 
 export interface ServerAIResult {
   message: string;
@@ -95,9 +96,6 @@ export function localSystemPrompt(prompt: string, now: Date = new Date()): strin
   const resolved = relativeDatesHint(request, now);
   return `Jsi Lumi, osobní asistent. Odpovídej česky. ${localCalendarHint(now)}${resolved ? ` ${resolved}` : ""}`;
 }
-
-const THINK_BLOCK = /<think>[\s\S]*?<\/think>/g;
-const THINK_TAG = /<\/?think>/;
 
 export const LOCAL_AI_UNAVAILABLE =
   "Lokální model je teď nedostupný. Umím dál bezpečně připravit úkol, přesunout ho, dokončit ho nebo vytvořit dnešní přehled.";
@@ -440,10 +438,6 @@ export async function runConfirmedWrites(
 
 const CONFIRMED_WRITES_TIMEOUT_MS = 40_000;
 const USE_TOOL = "Nástroj rovnou použij a pak odpověz na můj dotaz.";
-// "Zkuste použít nástroj pro …", "pomocí nástroje", not a task named "Koupit nástroje".
-const WRITES_ABOUT_TOOL = /(?:použ|pomoc|zavol)\p{L}{0,20}\s{1,5}(?:\p{L}{1,30}\s{1,5}){0,2}nástroj(?:e|em|ů)?(?!\p{L})/iu;
-// "Seznam účtů není k dispozici v poskytnutých datech.": the data hold only tasks, a tool may have it.
-const CLAIMS_MISSING = /(?<!\p{L})(?:není|nejsou|nemám)\s+(?:\p{L}{1,30}\s+){0,3}(?:k\s+dispozici|dostupn\p{L}{1,2}|v\s+(?:poskytnutých|dostupných)\s+datech)(?!\p{L})/iu;
 
 const UNVERIFIED = "Tenhle údaj se mi teď nepodařilo ověřit, proto ho neuvádím.";
 /** Shown instead of, or before, an answer to a request for an action when no action ran. The model may claim one. */
@@ -532,21 +526,14 @@ async function runLocalToolLoop(
       if (choice?.message?.role !== "assistant") throw new Error("invalid_local_tool_response");
       return choice;
     };
-    const spokeOfTool = (message: string, tools: ReturnType<ToolGatewayRequest["modelTools"]>) =>
-      WRITES_ABOUT_TOOL.test(message) || tools.some(tool => message.includes(tool.function.name));
     /** An answer given with the memory, null when the model wants a tool, has no data or the amount has no source. */
     const personalAnswer = async (): Promise<{ message: string; certain: boolean } | null> => {
       const personal = options.personal!, tools = gateway?.modelTools() ?? [];
       try {
         // Half of the time stays for the conversation without the memory.
         const choice = await ask(personal, tools, 0, AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(timeoutMs / 2))]));
-        const message = choice.finish_reason === "stop" && !choice.message.tool_calls?.length && typeof choice.message.content === "string"
-          ? choice.message.content.replace(THINK_BLOCK, "").trim() : "";
-        if (!message || THINK_TAG.test(message) || spokeOfTool(message, tools) ||
-            (tools.length && (CLAIMS_MISSING.test(message) || message.endsWith(":"))) ||
-            inventsAmount(message, [...personal.filter(({ role }) => role === "system"), ...personal.slice(-1)])) return null;
-        // "Na jídlo zbývá 5 000 Kč" may be a budget from the memory: with any amount the tools are asked first.
-        return { message, certain: !tools.length || !inventsAmount(message, []) };
+        const answer = judgeMemoryAnswer(choice, personal, tools);
+        return answer.kind === "answer" ? { message: answer.message, certain: answer.certain } : null;
       } catch {
         if (!local() || expired()) throw new Error("local_tool_request_closed");
         return null; // the conversation without the memory still answers

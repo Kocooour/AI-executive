@@ -1,9 +1,10 @@
-import {open} from "node:fs/promises";
+import {link, mkdtemp, rename, rm, unlink, writeFile} from "node:fs/promises";
 import {registerHooks} from "node:module";
+import {dirname, join, resolve} from "node:path";
 import {performance} from "node:perf_hooks";
 import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
-import {complete, localEndpoint} from "../memory-relations-eval/run.mjs";
+import {completionText, localEndpoint, requestCompletion} from "../memory-relations-eval/run.mjs";
 import {distractors, now, questions, sources, task} from "./fixtures.mjs";
 
 // The app uses extensionless relative TS imports. Node 24 strips TS syntax;
@@ -26,15 +27,31 @@ const hook = registerHooks({
 const {targetAssistantSystemPrompt} = await import("../../lib/target-assistant-prompt.ts");
 const {buildTargetAssistantContext} = await import("../../lib/target-assistant-context.ts");
 const {withMemory, memoryLines, MEMORY_RULE, MAX_MEMORY_BYTES, MAX_STATEMENT_LENGTH} = await import("../../lib/owner-memory-prompt.ts");
+const {judgeMemoryAnswer} = await import("../../lib/local-memory-answer.ts");
 hook.deregister();
 
 const DEFAULT_URL = "http://127.0.0.1:8000/v1";
 const DEFAULT_TIMEOUT_MS = 90_000;
 const DEFAULT_GATEWAY_TIMEOUT_MS = 45_000;
 const STRESS_MIN = 0.97;
+const MAX_TRANSPORT_FAILURES = 3;
+const PROGRESS_INTERVAL = 42;
 const context = buildTargetAssistantContext({
   today: [task], tomorrow: [], upcoming: [], attention: [], undated: [], projects: [], truncated: false,
 });
+
+// A synthetic, always-offered read-only connector. The benchmark records
+// requested calls and never executes them.
+export const readTools = [
+  {type: "function", function: {
+    name: "demo_catalog_list", description: "Vypíše položky ve smyšleném katalogu.",
+    parameters: {type: "object", properties: {}, additionalProperties: false},
+  }},
+  {type: "function", function: {
+    name: "demo_catalog_search", description: "Vyhledá názvy a popisy položek ve smyšleném katalogu.",
+    parameters: {type: "object", properties: {query: {type: "string"}}, required: ["query"], additionalProperties: false},
+  }},
+];
 
 export const variants = {
   baseline: "",
@@ -73,8 +90,10 @@ if (renderedMemoryBytes(near) < STRESS_MIN * MAX_MEMORY_BYTES) {
 export const corpora = {standard, near};
 
 export function messagesFor(item, corpus, variant, gateway = false) {
-  const system = {role: "system", content: targetAssistantSystemPrompt(item.question, context, now, gateway) + MEMORY_RULE};
+  const prompt = targetAssistantSystemPrompt(item.question, context, now, gateway);
   const user = {role: "user", content: item.question};
+  if (corpus === null) return [{role: "system", content: prompt}, user];
+  const system = {role: "system", content: prompt + MEMORY_RULE};
   const messages = withMemory([system, user], corpora[corpus]);
   const extra = variants[variant];
   if (extra) messages[1] = {...messages[1], content: `${messages[1].content}\n${extra}`};
@@ -110,13 +129,17 @@ export function screenReply(item, reply) {
 
 function summarize(rows) {
   const latencies = rows.map(row => row.latencyMs).sort((a, b) => a - b);
+  const handovers = rows.flatMap(row => row.handover ? [row.handover] : []);
   return {
     total: rows.length, technicalErrors: rows.filter(row => row.error).length,
     wrong: rows.filter(row => row.screen?.classification === "wrong").length,
     needsReview: rows.filter(row => row.screen?.classification === "review").length,
     clear: rows.filter(row => row.screen?.classification === "clear").length,
-    shortAbstention: rows.filter(row => row.kind.startsWith("unknown") && row.screen?.shortAbstention).length,
+    shortAbstention: rows.filter(row => !row.handover && row.kind.startsWith("unknown") && row.screen?.shortAbstention).length,
     foreignMentions: rows.filter(row => row.screen?.mentionedForeign.length).length,
+    handovers: handovers.length,
+    handoversByReason: Object.fromEntries([...new Set(handovers)].map(reason =>
+      [reason, handovers.filter(value => value === reason).length])),
     medianMs: latencies[Math.ceil(latencies.length / 2) - 1] ?? null,
   };
 }
@@ -140,36 +163,22 @@ function paired(cases, candidate) {
 }
 
 export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", repeats = 3, gateway = false,
-  timeoutMs = gateway ? DEFAULT_GATEWAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS} = {}) {
+  timeoutMs = gateway ? DEFAULT_GATEWAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS, signal, onCheckpoint} = {}) {
   const endpoint = localEndpoint(baseUrl);
   const servedModels = new Set();
   const cases = [];
   const names = Object.keys(variants);
-  for (let trial = 1; trial <= repeats; trial++) {
-    for (const [index, corpus] of Object.keys(corpora).entries()) {
-      for (const [questionIndex, item] of questions.entries()) {
-        // Rotate order within each pair so warm-up does not always favor the same wording.
-        const first = (trial + index + questionIndex) % names.length;
-        for (const variant of [...names.slice(first), ...names.slice(0, first)]) {
-          const start = performance.now();
-          const base = {id: item.id, trial, corpus, variant, kind: item.kind, question: item.question,
-            allowed: item.allowed, foreign: item.foreign, evidence: item.evidence};
-          const messages = messagesFor(item, corpus, variant, gateway);
-          try {
-            const {output, servedModel} = await complete(endpoint, model, messages, timeoutMs);
-            const latencyMs = Math.round(performance.now() - start);
-            if (servedModel) servedModels.add(servedModel);
-            cases.push({...base, latencyMs, reply: output, screen: screenReply(item, output)});
-          } catch (error) {
-            cases.push({...base, latencyMs: Math.round(performance.now() - start), error: error.message});
-          }
-        }
-      }
-    }
-  }
-  return {
-    schema: 1, kind: "memory-chat-eval", measuredAt: new Date().toISOString(),
-    model, servedModels: [...servedModels], gateway, repeats, timeoutMs,
+  const tools = gateway ? readTools : [];
+  const startedAt = new Date().toISOString();
+  const expectedCases = repeats * names.length * questions.length * Object.keys(corpora).length;
+  let requests = 0;
+  let transportFailures = 0;
+  let status = "running";
+
+  const report = () => ({
+    schema: 2, kind: "memory-chat-eval", measuredAt: startedAt, status, expectedCases, requests,
+    ...(signal?.aborted ? {interruption: signal.reason?.message ?? "interrupted"} : {}),
+    model, servedModels: [...servedModels], gateway, repeats, timeoutMs, tools,
     adjudication: "pending",
     contextDate: now.toISOString(), memoryBytes: Object.fromEntries(Object.entries(corpora)
       .map(([name, statements]) => [name, renderedMemoryBytes(statements)])),
@@ -184,27 +193,140 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     })),
     paired: Object.fromEntries(names.slice(1).map(name => [name, paired(cases, name)])),
     cases,
-  };
+  });
+
+  async function ask(messages, deadline = timeoutMs) {
+    requests++;
+    try {
+      const {choices, servedModel} = await requestCompletion(endpoint, model, messages, deadline, {tools, signal});
+      transportFailures = 0;
+      if (servedModel) servedModels.add(servedModel);
+      return choices;
+    } catch (error) {
+      const failedTransport = /^(?:timeout|network_error|http_\d{3})$/.test(error.message);
+      transportFailures = failedTransport ? transportFailures + 1 : 0;
+      throw error;
+    }
+  }
+
+  async function runCase(item, trial, corpus, variant) {
+    const start = performance.now();
+    const row = {id: item.id, trial, corpus, variant, kind: item.kind, question: item.question,
+      allowed: item.allowed, foreign: item.foreign, evidence: item.evidence};
+    const messages = messagesFor(item, corpus, variant, gateway);
+    try {
+      const choices = await ask(messages);
+      if (gateway) {
+        row.memoryChoice = choices?.[0] ?? null;
+        const result = judgeMemoryAnswer(gatewayChoice(choices), messages, tools);
+        if (result.kind === "answer" && result.certain) {
+          row.reply = result.message;
+        } else {
+          row.handover = result.kind === "handover" ? result.reason : "amount_needs_check";
+          const remaining = Math.max(1, Math.min(2_147_483_647, timeoutMs * 2 - Math.floor(performance.now() - start)));
+          const probe = await ask(messagesFor(item, null, variant, true), remaining);
+          row.probeChoice = probe?.[0] ?? null;
+          const choice = gatewayChoice(probe);
+          if (choice.finish_reason === "tool_calls") {
+            row.toolCalls = probeToolCalls(choice.message);
+          } else {
+            const calls = choice.message.tool_calls;
+            if (choice.finish_reason === "stop" && calls != null && (!Array.isArray(calls) || calls.length)) {
+              throw new Error("invalid_tool_calls");
+            }
+            row.reply = completionText(choice);
+          }
+        }
+      } else {
+        row.reply = completionText(choices?.[0]);
+      }
+    } catch (error) {
+      row.error = error.message;
+    }
+    if (row.reply !== undefined || row.handover) {
+      row.screen = screenReply(item, row.reply ?? "");
+      if (row.handover) row.screen.classification = item.kind.startsWith("unknown") ? "review" : "wrong";
+    }
+    return {...row, latencyMs: Math.round(performance.now() - start)};
+  }
+
+  if (onCheckpoint) await onCheckpoint(report());
+  trials: for (let trial = 1; trial <= repeats; trial++) {
+    for (const [index, corpus] of Object.keys(corpora).entries()) {
+      for (const [questionIndex, item] of questions.entries()) {
+        // Rotate order within each pair so warm-up does not always favor the same wording.
+        const first = (trial + index + questionIndex) % names.length;
+        for (const variant of [...names.slice(first), ...names.slice(0, first)]) {
+          if (signal?.aborted) break trials;
+          cases.push(await runCase(item, trial, corpus, variant));
+          if (signal?.aborted || transportFailures >= MAX_TRANSPORT_FAILURES) break trials;
+          if (onCheckpoint) await onCheckpoint(report());
+        }
+      }
+    }
+  }
+  status = signal?.aborted ? "interrupted" : transportFailures >= MAX_TRANSPORT_FAILURES ? "transport_failed" : "complete";
+  const result = report();
+  if (onCheckpoint) await onCheckpoint(result);
+  return result;
+}
+
+function gatewayChoice(choices) {
+  if (!Array.isArray(choices) || choices.length !== 1 || choices[0]?.message?.role !== "assistant") {
+    throw new Error("invalid_completion");
+  }
+  return choices[0];
+}
+
+function probeToolCalls({content, tool_calls: calls}) {
+  if ((content != null && typeof content !== "string") || !Array.isArray(calls) || !calls.length) {
+    throw new Error("invalid_tool_calls");
+  }
+  const seen = new Set();
+  for (const call of calls) {
+    if (typeof call?.id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(call.id) ||
+      seen.has(call.id) || call.type !== "function" ||
+      typeof call.function?.name !== "string" || !/^[a-zA-Z0-9_-]{1,64}$/.test(call.function.name) ||
+      typeof call.function.arguments !== "string") {
+      throw new Error("invalid_tool_calls");
+    }
+    let args;
+    try { args = JSON.parse(call.function.arguments); }
+    catch { throw new Error("invalid_tool_calls"); }
+    if (!args || typeof args !== "object" || Array.isArray(args)) throw new Error("invalid_tool_calls");
+    seen.add(call.id);
+  }
+  return calls;
+}
+
+export function problemLines(cases) {
+  const groups = new Map();
+  for (const row of cases.filter(row => row.screen?.classification !== "clear" || row.error)) {
+    const type = row.error ? "technical_error" : row.screen?.classification;
+    const calls = Array.isArray(row.toolCalls) ? row.toolCalls.map(call => call?.function).filter(Boolean) : [];
+    const detail = row.error ?? JSON.stringify(row.reply ?? calls);
+    const key = `[${type}/${row.variant}/${row.corpus}/${row.id}] ${row.question}` +
+      `${row.handover ? ` (${row.handover})` : ""} ${detail}`;
+    groups.set(key, (groups.get(key) ?? 0) + 1);
+  }
+  return [...groups].map(([line, count]) => `×${count} ${line}`);
 }
 
 function printSummary(report, output) {
-  console.log(`Report: ${output} | ${report.repeats} průchodů | gateway: ${report.gateway ? "zapnutá" : "vypnutá"}`);
+  console.log(`Report: ${output} | ${report.status} | ${report.cases.length}/${report.expectedCases} případů | ${report.requests} volání | gateway: ${report.gateway ? "zapnutá" : "vypnutá"}`);
   console.log("Automatické signály vyžadují ruční vyhodnocení. Výpis zahrnuje technické chyby a případy označené ke kontrole.");
   for (const [name, stats] of Object.entries(report.summary)) {
-    console.log(`${name}: ${stats.total} pokusů, ${stats.technicalErrors} technických chyb, ${stats.wrong} zjevně chybných, ${stats.needsReview} ke kontrole, ${stats.clear} stručných přímých odpovědí, ${stats.shortAbstention} stručných „nevím“ u neznámých dotazů, ${stats.foreignMentions} cizích zmínek, medián ${stats.medianMs} ms`);
+    console.log(`${name}: ${stats.total} pokusů, ${stats.technicalErrors} technických chyb, ${stats.handovers} předání, ${stats.wrong} zjevně chybných, ${stats.needsReview} ke kontrole, ${stats.clear} stručných přímých odpovědí, ${stats.shortAbstention} stručných „nevím“ u neznámých dotazů, ${stats.foreignMentions} cizích zmínek, medián ${stats.medianMs} ms`);
   }
-  for (const row of report.cases.filter(row => row.screen?.classification !== "clear")) {
-    const type = row.screen?.classification ?? "technical_error";
-    console.log(`[${type}/${row.variant}/${row.corpus}/${row.trial}/${row.id}] ${row.question}\n${row.error ?? JSON.stringify(row.reply)}`);
-  }
+  for (const line of problemLines(report.cases)) console.log(line);
 }
 
 const usage = `Usage: node scripts/memory-chat-eval/run.mjs --out FILE [options]
   --base-url URL    Loopback OpenAI-compatible /v1 URL (default ${DEFAULT_URL})
   --model NAME      Currently loaded model request ID (default default_model)
-  --gateway         Use browser chat prompt for enabled gateway, with no connector offered
+  --gateway         Offer synthetic read tools and measure the browser memory handover
   --repeats COUNT   Repeat every corpus and wording (default 3)
-  --timeout-ms MS   Request deadline (default ${DEFAULT_TIMEOUT_MS}, with gateway ${DEFAULT_GATEWAY_TIMEOUT_MS})
+  --timeout-ms MS   First request deadline (default ${DEFAULT_TIMEOUT_MS}, with gateway ${DEFAULT_GATEWAY_TIMEOUT_MS})
   --help            Show usage`;
 
 function positiveInteger(value, name) {
@@ -235,14 +357,40 @@ async function main() {
     timeoutMs: values["timeout-ms"] === undefined ? undefined : positiveInteger(values["timeout-ms"], "--timeout-ms"),
   };
   localEndpoint(params.baseUrl);
-  const file = await open(values.out, "wx");
+  const output = resolve(values.out);
+  const scratch = await mkdtemp(join(dirname(output), ".memory-chat-"));
+  const temporary = join(scratch, "checkpoint.json");
+  let published = false;
+  let nextProgress = PROGRESS_INTERVAL;
+  const controller = new AbortController();
+  const interrupt = () => controller.abort(new Error("SIGINT"));
+  const terminate = () => controller.abort(new Error("SIGTERM"));
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", terminate);
   try {
-    const report = await evaluate(params);
-    await file.writeFile(`${JSON.stringify(report, null, 2)}\n`);
+    const report = await evaluate({...params, signal: controller.signal, async onCheckpoint(snapshot) {
+      await writeFile(temporary, `${JSON.stringify(snapshot, null, 2)}\n`, {flush: true});
+      if (published) {
+        await rename(temporary, output);
+      } else {
+        // Publish a complete first snapshot without replacing any pre-existing output.
+        await link(temporary, output);
+        published = true;
+        await unlink(temporary);
+        console.log(`Měření spuštěno. Průběžný report ${values.out}, ${snapshot.expectedCases} případů.`);
+      }
+      if (snapshot.requests >= nextProgress) {
+        console.log(`Hotovo ${snapshot.cases.length}/${snapshot.expectedCases} případů, ${snapshot.requests} volání modelu.`);
+        nextProgress += PROGRESS_INTERVAL;
+      }
+    }});
     printSummary(report, values.out);
-    if (report.cases.some(row => row.error)) process.exitCode = 1;
+    if (report.status === "interrupted") process.exitCode = report.interruption === "SIGINT" ? 130 : 143;
+    else if (report.status !== "complete" || report.cases.some(row => row.error)) process.exitCode = 1;
   } finally {
-    await file.close();
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", terminate);
+    await rm(scratch, {recursive: true, force: true});
   }
 }
 
