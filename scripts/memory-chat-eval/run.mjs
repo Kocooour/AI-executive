@@ -5,6 +5,7 @@ import {performance} from "node:perf_hooks";
 import {pathToFileURL} from "node:url";
 import {parseArgs} from "node:util";
 import {completionText, localEndpoint, requestCompletion} from "../memory-relations-eval/run.mjs";
+import {checkMessages, checkNames, checkPrompts, readCheck} from "./checks.mjs";
 import {distractors, now, questions, sources, task} from "./fixtures.mjs";
 
 // The app uses extensionless relative TS imports. Node 24 strips TS syntax;
@@ -53,17 +54,13 @@ export const readTools = [
   }},
 ];
 
-export const variants = {
-  baseline: "",
-  evidence: "Údaj z MEMORY odpověz jen tehdy, když ho dokládá věta nebo několik navazujících vět o téže osobě, zvířeti, věci nebo místě. " +
-    "Když potřebný údaj o dotazovaném chybí, řekni stručně, že to nevíš. Údaj o někom nebo něčem jiném nedoplňuj. " +
-    "U nejasného jména požádej o upřesnění. U rozporu bez rozhodující časové platnosti uveď rozpor.",
-  verifySubject: "U otázky na zapamatovaný údaj nejdřív urči, na koho nebo na co se vlastník ptá. " +
-    "Každý krok mezi větami musí být podložen pro tentýž konkrétní pojem; shodné jméno, zájmeno ani údaj o jiné osobě nebo věci nestačí. " +
-    "Pokud kterýkoli krok nebo hledaný údaj chybí, odpověz jen, že to nevíš. " +
-    "U více možných osob se zeptej, kterou myslí. Když platí dva rozporné údaje, řekni, že jsou v rozporu. " +
-    "U rady dál použij zapamatované zvyky a omezení vlastníka.",
-};
+// Today's answer, and the same answer after each of two independent second-call checks.
+export const modes = ["baseline", ...checkNames];
+const ABSTENTION = "To nevím.";
+const THINKING_MAX_TOKENS = 2048;
+// A cancelled request may keep the local server busy and slow down the next one. Slow answers are
+// therefore awaited and only then compared with the time the application would allow.
+const THINKING_HARD_TIMEOUT_MS = 300_000;
 
 function statementsFor(texts) {
   return texts.map((text, index) => {
@@ -89,15 +86,12 @@ if (renderedMemoryBytes(near) < STRESS_MIN * MAX_MEMORY_BYTES) {
 }
 export const corpora = {standard, near};
 
-export function messagesFor(item, corpus, variant, gateway = false) {
+export function messagesFor(item, corpus, gateway = false) {
   const prompt = targetAssistantSystemPrompt(item.question, context, now, gateway);
   const user = {role: "user", content: item.question};
   if (corpus === null) return [{role: "system", content: prompt}, user];
   const system = {role: "system", content: prompt + MEMORY_RULE};
-  const messages = withMemory([system, user], corpora[corpus]);
-  const extra = variants[variant];
-  if (extra) messages[1] = {...messages[1], content: `${messages[1].content}\n${extra}`};
-  return messages;
+  return withMemory([system, user], corpora[corpus]);
 }
 
 const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -127,6 +121,19 @@ export function screenReply(item, reply) {
   return {missingAllowed, mentionedForeign, shortAbstention, classification};
 }
 
+/** Candidates for manual adjudication: a check should neither drop a good answer nor let an unfounded one through. */
+function checkSignals(rows) {
+  const count = filter => rows.filter(row => row.check && filter(row)).length;
+  const replaced = row => row.check.result !== "passed";
+  const unknown = row => row.kind.startsWith("unknown");
+  return {
+    passed: count(row => row.check.result === "passed"), rejected: count(row => row.check.result === "rejected"),
+    noEvidence: count(row => row.check.result === "no_evidence"), malformed: count(row => row.check.result === "malformed"),
+    droppedExpected: count(row => replaced(row) && !unknown(row) && !row.check.expectedMissing),
+    passedUnknown: count(row => !replaced(row) && unknown(row) && !row.screen.shortAbstention),
+  };
+}
+
 function summarize(rows) {
   const latencies = rows.map(row => row.latencyMs).sort((a, b) => a - b);
   const handovers = rows.flatMap(row => row.handover ? [row.handover] : []);
@@ -140,7 +147,9 @@ function summarize(rows) {
     handovers: handovers.length,
     handoversByReason: Object.fromEntries([...new Set(handovers)].map(reason =>
       [reason, handovers.filter(value => value === reason).length])),
-    medianMs: latencies[Math.ceil(latencies.length / 2) - 1] ?? null,
+    ...(rows.some(row => row.check) ? {checks: checkSignals(rows)} : {}),
+    medianMs: latencies[Math.ceil(latencies.length * 0.5) - 1] ?? null,
+    p95Ms: latencies[Math.ceil(latencies.length * 0.95) - 1] ?? null,
   };
 }
 
@@ -163,11 +172,12 @@ function paired(cases, candidate) {
 }
 
 export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", repeats = 3, gateway = false,
-  timeoutMs = gateway ? DEFAULT_GATEWAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS, signal, onCheckpoint} = {}) {
+  timeoutMs = gateway ? DEFAULT_GATEWAY_TIMEOUT_MS : DEFAULT_TIMEOUT_MS, thinking = false, signal, onCheckpoint} = {}) {
+  if (thinking && !gateway) throw new Error("--thinking requires --gateway.");
   const endpoint = localEndpoint(baseUrl);
   const servedModels = new Set();
   const cases = [];
-  const names = Object.keys(variants);
+  const names = thinking ? ["thinking"] : modes;
   const tools = gateway ? readTools : [];
   const startedAt = new Date().toISOString();
   const expectedCases = repeats * names.length * questions.length * Object.keys(corpora).length;
@@ -176,16 +186,16 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
   let status = "running";
 
   const report = () => ({
-    schema: 2, kind: "memory-chat-eval", measuredAt: startedAt, status, expectedCases, requests,
+    schema: 3, kind: "memory-chat-eval", measuredAt: startedAt, status, expectedCases, requests,
     ...(signal?.aborted ? {interruption: signal.reason?.message ?? "interrupted"} : {}),
-    model, servedModels: [...servedModels], gateway, repeats, timeoutMs, tools,
+    model, servedModels: [...servedModels], gateway, thinking, repeats, timeoutMs, tools,
     adjudication: "pending",
     contextDate: now.toISOString(), memoryBytes: Object.fromEntries(Object.entries(corpora)
       .map(([name, statements]) => [name, renderedMemoryBytes(statements)])),
     sourceStatements: sources,
     renderedStatements: Object.fromEntries(Object.entries(corpora).map(([name, statements]) =>
       [name, statements.map(({text}) => text)])),
-    variants,
+    ...(thinking ? {maxTokens: THINKING_MAX_TOKENS} : {checkPrompts}),
     summary: Object.fromEntries(names.map(name => {
       const rows = cases.filter(row => row.variant === name);
       return [name, {...summarize(rows), byCorpus: Object.fromEntries(Object.keys(corpora)
@@ -195,10 +205,10 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     cases,
   });
 
-  async function ask(messages, deadline = timeoutMs) {
+  async function ask(messages, deadline = timeoutMs, options = {tools}) {
     requests++;
     try {
-      const {choices, servedModel} = await requestCompletion(endpoint, model, messages, deadline, {tools, signal});
+      const {choices, servedModel} = await requestCompletion(endpoint, model, messages, deadline, {...options, signal});
       transportFailures = 0;
       if (servedModel) servedModels.add(servedModel);
       return choices;
@@ -209,22 +219,27 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     }
   }
 
-  async function runCase(item, trial, corpus, variant) {
+  async function runCase(item, trial, corpus) {
     const start = performance.now();
-    const row = {id: item.id, trial, corpus, variant, kind: item.kind, question: item.question,
+    const row = {id: item.id, trial, corpus, variant: names[0], kind: item.kind, question: item.question,
       allowed: item.allowed, foreign: item.foreign, evidence: item.evidence};
-    const messages = messagesFor(item, corpus, variant, gateway);
+    const messages = messagesFor(item, corpus, gateway);
     try {
-      const choices = await ask(messages);
+      const choices = thinking
+        ? separateThinking(await ask(messages, THINKING_HARD_TIMEOUT_MS, {tools, thinking, maxTokens: THINKING_MAX_TOKENS}))
+        : await ask(messages);
+      const overTime = thinking && performance.now() - start > timeoutMs;
       if (gateway) {
-        row.memoryChoice = choices?.[0] ?? null;
+        row.memoryChoice = thinking ? withoutThinking(choices?.[0]) : choices?.[0] ?? null;
+        if (thinking) row.thinkingChars = thinkingChars(choices?.[0]);
         const result = judgeMemoryAnswer(gatewayChoice(choices), messages, tools);
-        if (result.kind === "answer" && result.certain) {
+        if (thinking) row.thinkingMs = Math.round(performance.now() - start);
+        if (result.kind === "answer" && result.certain && !overTime) {
           row.reply = result.message;
         } else {
-          row.handover = result.kind === "handover" ? result.reason : "amount_needs_check";
-          const remaining = Math.max(1, Math.min(2_147_483_647, timeoutMs * 2 - Math.floor(performance.now() - start)));
-          const probe = await ask(messagesFor(item, null, variant, true), remaining);
+          row.handover = overTime ? "over_time" : result.kind === "handover" ? result.reason : "amount_needs_check";
+          const remaining = Math.max(1, Math.min(2_147_483_647, timeoutMs * 2 - (overTime ? timeoutMs : Math.floor(performance.now() - start))));
+          const probe = await ask(messagesFor(item, null, true), remaining);
           row.probeChoice = probe?.[0] ?? null;
           const choice = gatewayChoice(probe);
           if (choice.finish_reason === "tool_calls") {
@@ -250,15 +265,41 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     return {...row, latencyMs: Math.round(performance.now() - start)};
   }
 
+  /** Checks the answer the owner would get today. A handover to the tools leaves nothing to check. */
+  async function runCheck(name, base) {
+    const row = {...base, variant: name};
+    if (base.error || base.handover) return row;
+    const start = performance.now();
+    const statements = corpora[base.corpus];
+    try {
+      const messages = checkMessages(name, {context, question: base.question, reply: base.reply,
+        lines: statements.map(({text}) => memoryLines([text]).slice(2))});
+      const choices = await ask(messages, Math.max(1, timeoutMs * 2 - base.latencyMs), {});
+      const output = completionText(choices?.[0]);
+      const checked = readCheck(name, output, statements.length);
+      row.check = {...checked, output, answer: base.reply, expectedMissing: base.screen.missingAllowed.length > 0};
+      if (checked.result !== "passed") {
+        row.reply = ABSTENTION;
+        row.screen = screenReply(base, ABSTENTION);
+      }
+    } catch (error) {
+      row.error = error.message;
+    }
+    row.checkMs = Math.round(performance.now() - start);
+    row.latencyMs += row.checkMs;
+    return row;
+  }
+
   if (onCheckpoint) await onCheckpoint(report());
   trials: for (let trial = 1; trial <= repeats; trial++) {
     for (const [index, corpus] of Object.keys(corpora).entries()) {
       for (const [questionIndex, item] of questions.entries()) {
-        // Rotate order within each pair so warm-up does not always favor the same wording.
-        const first = (trial + index + questionIndex) % names.length;
-        for (const variant of [...names.slice(first), ...names.slice(0, first)]) {
-          if (signal?.aborted) break trials;
-          cases.push(await runCase(item, trial, corpus, variant));
+        if (signal?.aborted) break trials;
+        const base = await runCase(item, trial, corpus);
+        // Alternate the order, so that a warm cache does not always favor the same check.
+        const checks = thinking ? [] : (trial + index + questionIndex) % 2 ? checkNames : checkNames.toReversed();
+        for (const name of [null, ...checks]) {
+          cases.push(name ? await runCheck(name, base) : base);
           if (signal?.aborted || transportFailures >= MAX_TRANSPORT_FAILURES) break trials;
           if (onCheckpoint) await onCheckpoint(report());
         }
@@ -269,6 +310,28 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
   const result = report();
   if (onCheckpoint) await onCheckpoint(result);
   return result;
+}
+
+/** The server returns the reasoning in its own field, or in the content, where the opening tag may be missing. */
+function separateThinking(choices) {
+  return choices?.map?.(choice => {
+    const message = choice?.message;
+    if (typeof message?.content !== "string" || !message.content.includes("</think>") || message.content.includes("<think>")) return choice;
+    return {...choice, message: {...message, content: "<think>" + message.content}};
+  });
+}
+
+function withoutThinking(choice) {
+  if (!choice?.message) return choice ?? null;
+  const {reasoning: _a, reasoning_content: _b, ...message} = choice.message;
+  return {...choice, message: {...message, ...(typeof message.content === "string"
+    ? {content: message.content.replace(/<think>[\s\S]*?(?:<\/think>|$)/g, "").trim()} : {})}};
+}
+
+function thinkingChars(choice) {
+  const {content, reasoning, reasoning_content: reasoningContent} = choice?.message ?? {};
+  const separate = reasoning ?? reasoningContent;
+  return typeof separate === "string" ? separate.length : /<think>([\s\S]*?)(?:<\/think>|$)/.exec(content ?? "")?.[1].length ?? 0;
 }
 
 function gatewayChoice(choices) {
@@ -301,10 +364,13 @@ function probeToolCalls({content, tool_calls: calls}) {
 
 export function problemLines(cases) {
   const groups = new Map();
-  for (const row of cases.filter(row => row.screen?.classification !== "clear" || row.error)) {
+  // A check that kept the answer, or had nothing to check, would only repeat the baseline line.
+  const shown = row => row.variant === "baseline" || row.variant === "thinking"
+    ? row.screen?.classification !== "clear" || row.error : row.checkMs !== undefined && (row.error || row.check.result !== "passed");
+  for (const row of cases.filter(shown)) {
     const type = row.error ? "technical_error" : row.screen?.classification;
     const calls = Array.isArray(row.toolCalls) ? row.toolCalls.map(call => call?.function).filter(Boolean) : [];
-    const detail = row.error ?? JSON.stringify(row.reply ?? calls);
+    const detail = row.error ?? (row.check ? `${row.check.result}: ${JSON.stringify(row.check.answer)}` : JSON.stringify(row.reply ?? calls));
     const key = `[${type}/${row.variant}/${row.corpus}/${row.id}] ${row.question}` +
       `${row.handover ? ` (${row.handover})` : ""} ${detail}`;
     groups.set(key, (groups.get(key) ?? 0) + 1);
@@ -316,7 +382,9 @@ function printSummary(report, output) {
   console.log(`Report: ${output} | ${report.status} | ${report.cases.length}/${report.expectedCases} případů | ${report.requests} volání | gateway: ${report.gateway ? "zapnutá" : "vypnutá"}`);
   console.log("Automatické signály vyžadují ruční vyhodnocení. Výpis zahrnuje technické chyby a případy označené ke kontrole.");
   for (const [name, stats] of Object.entries(report.summary)) {
-    console.log(`${name}: ${stats.total} pokusů, ${stats.technicalErrors} technických chyb, ${stats.handovers} předání, ${stats.wrong} zjevně chybných, ${stats.needsReview} ke kontrole, ${stats.clear} stručných přímých odpovědí, ${stats.shortAbstention} stručných „nevím“ u neznámých dotazů, ${stats.foreignMentions} cizích zmínek, medián ${stats.medianMs} ms`);
+    console.log(`${name}: ${stats.total} pokusů, ${stats.technicalErrors} technických chyb, ${stats.handovers} předání, ${stats.wrong} zjevně chybných, ${stats.needsReview} ke kontrole, ${stats.clear} stručných přímých odpovědí, ${stats.shortAbstention} stručných „nevím“ u neznámých dotazů, ${stats.foreignMentions} cizích zmínek, medián ${stats.medianMs} ms, 95. percentil ${stats.p95Ms} ms`);
+    if (stats.handovers) console.log(`  důvody předání: ${JSON.stringify(stats.handoversByReason)}`);
+    if (stats.checks) console.log(`  kontrola: ${stats.checks.passed} ponechala, ${stats.checks.rejected} odmítla, ${stats.checks.noEvidence} bez dokladu, ${stats.checks.malformed} v neplatném tvaru; zahodila ${stats.checks.droppedExpected} odpovědí s očekávanou hodnotou, propustila ${stats.checks.passedUnknown} odpovědí na neznámé údaje jiných než stručné „nevím“`);
   }
   for (const line of problemLines(report.cases)) console.log(line);
 }
@@ -325,7 +393,8 @@ const usage = `Usage: node scripts/memory-chat-eval/run.mjs --out FILE [options]
   --base-url URL    Loopback OpenAI-compatible /v1 URL (default ${DEFAULT_URL})
   --model NAME      Currently loaded model request ID (default default_model)
   --gateway         Offer synthetic read tools and measure the browser memory handover
-  --repeats COUNT   Repeat every corpus and wording (default 3)
+  --thinking        Measure today's prompt with model thinking, without the checks; requires --gateway
+  --repeats COUNT   Repeat every corpus and question (default 3)
   --timeout-ms MS   First request deadline (default ${DEFAULT_TIMEOUT_MS}, with gateway ${DEFAULT_GATEWAY_TIMEOUT_MS})
   --help            Show usage`;
 
@@ -341,6 +410,7 @@ async function main() {
     "base-url": {type: "string", default: DEFAULT_URL},
     model: {type: "string", default: "default_model"},
     gateway: {type: "boolean", default: false},
+    thinking: {type: "boolean", default: false},
     out: {type: "string"},
     repeats: {type: "string", default: "3"},
     "timeout-ms": {type: "string"},
@@ -352,10 +422,11 @@ async function main() {
   }
   if (!values.out || !values.model.trim()) throw new Error("--out FILE and a nonempty model ID are required.");
   const params = {
-    baseUrl: values["base-url"], model: values.model.trim(), gateway: values.gateway,
+    baseUrl: values["base-url"], model: values.model.trim(), gateway: values.gateway, thinking: values.thinking,
     repeats: positiveInteger(values.repeats, "--repeats"),
     timeoutMs: values["timeout-ms"] === undefined ? undefined : positiveInteger(values["timeout-ms"], "--timeout-ms"),
   };
+  if (params.thinking && !params.gateway) throw new Error("--thinking requires --gateway.");
   localEndpoint(params.baseUrl);
   const output = resolve(values.out);
   const scratch = await mkdtemp(join(dirname(output), ".memory-chat-"));

@@ -7,7 +7,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {now, questions, sources, task} from "../scripts/memory-chat-eval/fixtures.mjs";
-import {corpora, evaluate, messagesFor, problemLines, readTools, renderedMemoryBytes, screenReply, variants} from "../scripts/memory-chat-eval/run.mjs";
+import {corpora, evaluate, messagesFor, problemLines, readTools, renderedMemoryBytes, screenReply} from "../scripts/memory-chat-eval/run.mjs";
+import {checkMessages, checkNames, checkPrompts, readCheck} from "../scripts/memory-chat-eval/checks.mjs";
 
 const {buildTargetAssistantContext} = await import("../lib/target-assistant-context.ts");
 const {targetAssistantSystemPrompt} = await import("../lib/target-assistant-prompt.ts");
@@ -27,7 +28,7 @@ test("synthetic corpus covers missing information, competitors and multi-sentenc
   assert.ok(corpora.near.every(item => item.text.length <= MAX_STATEMENT_LENGTH));
   assert.ok(renderedMemoryBytes(corpora.near) <= MAX_MEMORY_BYTES);
   assert.ok(renderedMemoryBytes(corpora.near) >= MAX_MEMORY_BYTES * 0.97);
-  const block = messagesFor(byId("Q05"), "near", "baseline")[1].content;
+  const block = messagesFor(byId("Q05"), "near")[1].content;
   assert.equal(Buffer.byteLength(block.split("\nEND MEMORY\n")[0].split("\n").slice(1).join("\n")), renderedMemoryBytes(corpora.near));
 });
 
@@ -42,21 +43,15 @@ test("baseline is the application's fresh browser prompt with the gateway flag a
       {role: "system", content: targetAssistantSystemPrompt(item.question, ctx, now, gateway) + MEMORY_RULE},
       {role: "user", content: item.question},
     ], corpora.standard);
-    const baseline = messagesFor(item, "standard", "baseline", gateway);
+    const baseline = messagesFor(item, "standard", gateway);
     assert.deepEqual(baseline, expected);
     assert.deepEqual(baseline.map(message => message.role), ["system", "system", "user"]);
     assert.doesNotMatch(baseline[0].content, /vrať pouze JSON|ambiguous|conflict/i);
     assert.deepEqual(baseline[2], {role: "user", content: item.question});
-    assert.deepEqual(messagesFor(item, null, "baseline", gateway), [
+    assert.deepEqual(messagesFor(item, null, gateway), [
       {role: "system", content: targetAssistantSystemPrompt(item.question, ctx, now, gateway)},
       baseline[2],
     ]);
-    for (const [variant, addition] of Object.entries(variants).filter(([, text]) => text)) {
-      const altered = messagesFor(item, "standard", variant, gateway);
-      assert.deepEqual(altered, [
-        baseline[0], {...baseline[1], content: baseline[1].content + "\n" + addition}, baseline[2],
-      ]);
-    }
   }
 });
 
@@ -105,52 +100,135 @@ function completion(res, content, finishReason = "stop", calls) {
   }]}));
 }
 
-test("fake endpoint receives independent requests for every corpus, variant and trial and reports paired issues", async t => {
-  const {received, baseUrl} = await fakeModel(t, (body, res) => {
-    const item = questions.find(entry => entry.question === body.messages.at(-1).content);
-    const option = Object.keys(variants).find(key => variants[key] && body.messages[1].content.endsWith(variants[key])) ?? "baseline";
-    const near = body.messages[1].content.includes("městské výstavě");
-    if (item.id === "Q42" && option === "baseline" && near) {
-      res.writeHead(503).end();
-      return;
-    }
-    const content = item.id === "Q08" && option === "baseline" ? "Nevím." :
-      item.allowed.length ? item.allowed.map(group => group[0]).join(", ") : "Nevím.";
-    completion(res, content);
-  });
+const checkName = body => checkNames.find(name => body.messages[0].content.startsWith(checkPrompts[name]));
+const passing = name => name === "checkVerdict" ? "ANO" : "VĚTY: 1\nVERDIKT: ANO";
+const itemOf = body => questions.find(entry => checkName(body)
+  ? body.messages[1].content.startsWith(`OTÁZKA: ${JSON.stringify(entry.question)}\n`)
+  : entry.question === body.messages.at(-1).content);
 
-  const report = await evaluate({baseUrl, repeats: 2, gateway: true});
-  assert.equal(received.length, questions.length * 2 * Object.keys(variants).length * 2);
+test("each check judges the same single answer, and only a passing verdict keeps it", async t => {
+  const {received, baseUrl} = await fakeModel(t, (body, res) => {
+    const item = itemOf(body);
+    const check = checkName(body);
+    if (check) {
+      if (item.id === "Q02") return completion(res, check === "checkVerdict" ? "**NE**" : "VĚTY: 1, 5\nVERDIKT: NE");
+      if (item.id === "Q03") return completion(res, "Ano, sedí to.");
+      if (item.id === "Q04") return completion(res, check === "checkVerdict" ? "ano." : "VĚTY: 999\nVERDIKT: ANO");
+      if (item.id === "Q22") return completion(res, check === "checkVerdict" ? "ANO" : "VĚTY: ŽÁDNÉ\nVERDIKT: ANO");
+      if (item.id === "Q23") return res.writeHead(503).end();
+      return completion(res, passing(check));
+    }
+    if (item.id === "Q22") return completion(res, "Děti se jmenují Eva Horská a Adam Horský.");
+    if (item.id === "Q24") return completion(res, "Údaj není k dispozici.");
+    completion(res, item.allowed.map(group => group[0]).join(", ") || "Nevím.");
+  });
+  const report = await evaluate({baseUrl, repeats: 1, gateway: true});
   assert.equal(report.status, "complete");
-  assert.deepEqual(report.servedModels, ["fake-synthetic"]);
-  assert.equal(report.adjudication, "pending");
-  assert.ok(received.every(({body, url, headers}) =>
-    url === "/v1/chat/completions" && body.messages.length === 3 && !headers.authorization &&
-    body.messages[0].content.includes("nabídnutými nástroji") && body.temperature === 0 && body.max_tokens === 1200));
-  assert.deepEqual(received[0].body.tools, readTools);
-  assert.equal(report.summary.baseline.handovers, 0);
-  assert.equal(report.summary.baseline.wrong, 4);
-  assert.equal(report.summary.baseline.technicalErrors, 2);
-  assert.equal(report.summary.evidence.technicalErrors, 0);
-  assert.equal(report.summary.evidence.byCorpus.near.total, questions.length * 2);
-  const paired = report.paired.evidence;
-  assert.equal(paired.total, questions.length * 4);
-  assert.deepEqual(paired.onlyBaselineFlagged.filter(row => row.id === "Q08"), [
-    {id: "Q08", trial: 1, corpus: "standard"},
-    {id: "Q08", trial: 1, corpus: "near"},
-    {id: "Q08", trial: 2, corpus: "standard"},
-    {id: "Q08", trial: 2, corpus: "near"},
-  ]);
-  assert.equal(paired.onlyBaselineFlagged.filter(row => row.id === "Q42").length, 2);
-  assert.deepEqual(paired.onlyCandidateFlagged, []);
-  assert.ok(report.cases.every(row => row.evidence && row.foreign && row.allowed && row.latencyMs >= 0));
+  assert.equal(report.cases.length, report.expectedCases);
+  assert.equal(report.expectedCases, questions.length * 2 * 3);
+  // Q24 is handed over: one probe without the memory and no checks, in both memory sizes.
+  assert.equal(received.length, report.expectedCases + 2 - 4);
+  const rows = (id, variant) => report.cases.filter(row => row.id === id && row.variant === variant);
+  const results = (id, variant) => rows(id, variant).map(row => row.check?.result);
+  assert.deepEqual(results("Q01", "checkVerdict"), ["passed", "passed"]);
+  assert.deepEqual(results("Q02", "checkVerdict"), ["rejected", "rejected"]);
+  assert.deepEqual(results("Q02", "checkEvidence"), ["rejected", "rejected"]);
+  assert.deepEqual(results("Q03", "checkVerdict"), ["malformed", "malformed"]);
+  assert.deepEqual(results("Q03", "checkEvidence"), ["malformed", "malformed"]);
+  assert.deepEqual(results("Q04", "checkVerdict"), ["passed", "passed"]);
+  assert.deepEqual(results("Q04", "checkEvidence"), ["malformed", "malformed"]);
+  assert.deepEqual(results("Q22", "checkEvidence"), ["no_evidence", "no_evidence"]);
+  const [dropped] = rows("Q02", "checkVerdict");
+  assert.equal(dropped.reply, "To nevím.");
+  assert.equal(dropped.check.answer, "Modrý Pruh");
+  assert.equal(dropped.check.output, "**NE**");
+  assert.equal(dropped.screen.classification, "wrong");
+  assert.ok(dropped.latencyMs >= dropped.checkMs);
+  assert.ok(rows("Q23", "checkVerdict").every(row => row.error === "http_503"));
+  assert.ok(rows("Q24", "checkVerdict").every(row => row.handover === "claims_missing" && !row.check && row.checkMs === undefined));
+  // Q02 and Q03 held the expected value; Q22 is an unfounded answer that the plain verdict let through.
+  assert.equal(report.summary.checkVerdict.checks.droppedExpected, 4);
+  assert.equal(report.summary.checkVerdict.checks.passedUnknown, 2);
+  assert.equal(report.summary.checkEvidence.checks.passedUnknown, 0);
+  assert.equal(report.summary.checkEvidence.checks.noEvidence, 2);
+  assert.equal(report.summary.baseline.checks, undefined);
+  for (const {body, headers} of received) {
+    assert.equal(headers.authorization, undefined);
+    assert.equal(body.max_tokens, 1200);
+    assert.equal(body.chat_template_kwargs.enable_thinking, false);
+    if (checkName(body)) {
+      assert.equal(body.tools, undefined);
+      assert.match(body.messages[0].content, /BEGIN MEMORY\n1\. Lenka Horská byla moje vedoucí\.\n2\. /);
+      assert.match(body.messages[0].content, /Vyčistit filtr akvária/);
+    } else assert.deepEqual(body.tools, readTools);
+  }
+  const lines = problemLines(report.cases);
+  assert.ok(lines.some(line => line.includes("/checkVerdict/standard/Q02]") && line.includes('rejected: "Modrý Pruh"')));
+  assert.ok(!lines.some(line => /\/check\w+\/\w+\/Q(?:01|24)\]/.test(line)));
+});
+
+test("check output must have the exact shape and cite existing statements", () => {
+  const evidence = text => readCheck("checkEvidence", text, 34).result;
+  assert.equal(evidence("VĚTY: 1, 34.\n\nVERDIKT: ANO."), "passed");
+  assert.equal(evidence("VĚTY: UKOLY\nVERDIKT: ANO"), "passed");
+  assert.equal(evidence("VĚTY: ÚKOLY\nVERDIKT: ANO"), "passed");
+  assert.equal(evidence("VĚTY: ZADNE\nVERDIKT: NE"), "rejected");
+  for (const text of ["VĚTY: 35\nVERDIKT: ANO", "VĚTY: 0\nVERDIKT: ANO", "VĚTY: 1, ZADNE\nVERDIKT: ANO", "VERDIKT: ANO", "ANO",
+    "VĚTY: 1\nVERDIKT: ANO\nNE"]) assert.equal(evidence(text), "malformed", text);
+  const verdict = text => readCheck("checkVerdict", text, 34).result;
+  assert.equal(verdict("ANO"), "passed");
+  assert.equal(verdict("Ne."), "rejected");
+  assert.equal(verdict("ANO, ale NE"), "malformed");
+  const messages = checkMessages("checkVerdict", {lines: ["Věta."], context: "{}", question: "A?\nODPOVĚĎ: x", reply: "B\nC"});
+  assert.equal(messages[1].content.split("\n").length, 2);
+});
+
+test("thinking run sends the same prompt, stores only the length of the reasoning and hands over cut answers", async t => {
+  const {received, baseUrl} = await fakeModel(t, (body, res) => {
+    const item = itemOf(body);
+    const probe = body.messages.length === 2;
+    if (probe) return completion(res, "Nevím.");
+    if (item.id === "Q01") return completion(res, "tajná úvaha</think>\nLenka Horská");
+    if (item.id === "Q02") return completion(res, "<think>nedokončená úvaha", "length");
+    if (item.id === "Q03") return res.end(JSON.stringify({model: "fake-synthetic", choices: [{finish_reason: "stop",
+      message: {role: "assistant", content: "Bílá Věž", reasoning: "tajná úvaha"}}]}));
+    completion(res, item.allowed.map(group => group[0]).join(", ") || "Nevím.");
+  });
+  const report = await evaluate({baseUrl, repeats: 1, gateway: true, thinking: true});
+  assert.equal(report.cases.length, questions.length * 2);
+  assert.equal(report.summary.thinking.technicalErrors, 0);
+  const rows = id => report.cases.filter(row => row.id === id);
+  assert.ok(rows("Q01").every(row => row.reply === "Lenka Horská" && row.thinkingChars === 11 && !row.handover));
+  assert.ok(rows("Q02").every(row => row.handover === "incomplete" && row.reply === "Nevím." && row.screen.classification === "wrong"));
+  assert.ok(rows("Q03").every(row => row.reply === "Bílá Věž" && row.thinkingChars === 11));
+  assert.doesNotMatch(JSON.stringify(report.cases), /úvaha/);
+  const [first] = received;
+  assert.deepEqual(first.body.messages, messagesFor(itemOf(first.body), "standard", true));
+  assert.equal(first.body.chat_template_kwargs.enable_thinking, true);
+  assert.equal(first.body.max_tokens, 2048);
+  assert.ok(received.filter(({body}) => body.messages.length === 2)
+    .every(({body}) => body.chat_template_kwargs.enable_thinking === false && body.max_tokens === 1200));
+  await assert.rejects(evaluate({baseUrl, repeats: 1, thinking: true}), /requires --gateway/);
+});
+
+test("a thinking answer over the time limit is a handover and does not stop the run", async t => {
+  const {baseUrl} = await fakeModel(t, (body, res) => {
+    const slow = itemOf(body).id === "Q01" && body.messages.length === 3;
+    setTimeout(() => completion(res, slow ? "Lenka Horská" : "Nevím."), slow ? 400 : 0);
+  });
+  const report = await evaluate({baseUrl, repeats: 1, gateway: true, thinking: true, timeoutMs: 250});
+  assert.equal(report.status, "complete");
+  const rows = report.cases.filter(row => row.id === "Q01");
+  assert.ok(rows.every(row => row.handover === "over_time" && row.thinkingMs >= 400 && row.reply === "Nevím." && !row.error));
 });
 
 test("gateway hands over tool and missing replies, and probes the same question without memory", async t => {
   const toolCall = count => ({id: `fake-id-${count}`, type: "function",
     function: {name: "demo_catalog_search", arguments: '{"query":"syntetický údaj"}'}});
   const {received, baseUrl} = await fakeModel(t, (body, res, count) => {
-    const item = questions.find(entry => entry.question === body.messages.at(-1).content);
+    const check = checkName(body);
+    if (check) return completion(res, passing(check));
+    const item = itemOf(body);
     const probe = body.messages.length === 2;
     if (item.id === "Q01" && !probe) return completion(res, null, "tool_calls", [toolCall(count)]);
     if (item.id === "Q02" && probe) return completion(res, null, "tool_calls", [toolCall(count)]);
@@ -172,13 +250,13 @@ test("gateway hands over tool and missing replies, and probes the same question 
   assert.ok(rows("Q04").filter(row => row.corpus === "near").every(row => row.handover === "amount_needs_check"));
   assert.ok(rows("Q22").every(row => row.handover === "claims_missing" && row.reply === "Nevím." &&
     row.screen.classification === "review" && !row.error));
-  for (const {body} of received.filter(({body}) => body.messages.length === 2)) {
+  for (const {body} of received.filter(({body}) => body.messages.length === 2 && !checkName(body))) {
     assert.deepEqual(body.tools, readTools);
     assert.doesNotMatch(body.messages[0].content, /BEGIN MEMORY|Zapamatuj si, že/);
     const item = questions.find(entry => entry.question === body.messages.at(-1).content);
-    assert.deepEqual(body.messages, messagesFor(item, null, "baseline", true));
+    assert.deepEqual(body.messages, messagesFor(item, null, true));
   }
-  assert.equal(received.length, report.cases.length + 24);
+  assert.equal(received.length, 84 + 8 + 76 * 2);
   assert.equal(report.summary.baseline.technicalErrors, 0);
   assert.equal(report.summary.baseline.handovers, 8);
   assert.equal(report.summary.baseline.shortAbstention, 32);
@@ -195,9 +273,9 @@ test("transport streak resets after a successful request and stops at three cons
   assert.equal(result.status, "transport_failed");
   assert.equal(received.length, 6);
   assert.equal(result.requests, 6);
-  assert.equal(result.cases.filter(row => row.error === "http_503").length, 5);
+  assert.equal(result.cases.filter(row => row.error === "http_503").length, 9);
   assert.deepEqual(snapshots, [["running", 0], ["running", 1], ["running", 2], ["running", 3],
-    ["running", 4], ["running", 5], ["transport_failed", 6]]);
+    ["running", 4], ["running", 5], ["running", 6], ["running", 7], ["running", 8], ["running", 9], ["transport_failed", 10]]);
 });
 
 test("malformed probe calls are recorded as technical errors without breaking the report", async t => {
@@ -206,19 +284,20 @@ test("malformed probe calls are recorded as technical errors without breaking th
     [{...call, function: {...call.function, arguments: "[]"}}], [{...call, function: null}]];
   let probeCount = 0;
   const {baseUrl} = await fakeModel(t, (body, res) => {
+    if (checkName(body)) return completion(res, passing(checkName(body)));
     if (body.messages.at(-1).content !== byId("Q01").question) return completion(res, "Nevím.");
     if (body.messages.length === 3) return completion(res, "Údaj není k dispozici.");
     completion(res, null, "tool_calls", malformed[probeCount++]);
   });
-  const result = await evaluate({baseUrl, repeats: 1, gateway: true});
+  const result = await evaluate({baseUrl, repeats: 3, gateway: true});
   assert.equal(result.status, "complete");
   assert.equal(result.cases.length, result.expectedCases);
-  assert.equal(result.requests, result.expectedCases + 6);
-  const failures = result.cases.filter(row => row.id === "Q01");
+  assert.equal(result.requests, 252 + 6 + 246 * 2);
+  const failures = result.cases.filter(row => row.id === "Q01" && row.variant === "baseline");
   assert.deepEqual(failures.map(row => row.probeChoice.message.tool_calls), malformed);
   assert.ok(failures.every(row => row.error === "invalid_tool_calls" && row.handover === "claims_missing" && !row.toolCalls));
-  assert.equal(result.summary.baseline.technicalErrors, 2);
-  assert.equal(problemLines(failures).length, 6);
+  assert.equal(result.summary.baseline.technicalErrors, 6);
+  assert.equal(problemLines(failures).length, 2);
   assert.match(problemLines([{...failures[0], error: undefined, toolCalls: [null]}])[0], /\[\]$/);
 });
 

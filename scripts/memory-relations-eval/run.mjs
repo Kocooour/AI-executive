@@ -189,10 +189,10 @@ export function localEndpoint(baseUrl) {
   return url;
 }
 
-export function requestCompletion(url, model, messages, timeoutMs, {tools = [], signal: callerSignal} = {}) {
+export function requestCompletion(url, model, messages, timeoutMs, {tools = [], signal: callerSignal, thinking = false, maxTokens = 1200} = {}) {
   const payload = JSON.stringify({
     model, messages, ...(tools.length ? {tools} : {}),
-    temperature: 0, max_tokens: 1200, chat_template_kwargs: {enable_thinking: false},
+    temperature: 0, max_tokens: maxTokens, chat_template_kwargs: {enable_thinking: thinking},
   });
   const deadline = AbortSignal.timeout(timeoutMs);
   const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
