@@ -37,6 +37,7 @@ on:
       - "e2e/target-personal-lists-534.spec.ts"
       - "e2e/target-personal-scope-menu-574.spec.ts"
       - "e2e/target-personal-calendar-tasks-573.spec.ts"
+      - "e2e/target-personal-calendar-day-tasks-601.spec.ts"
       - "app/ui/target-calendar-tasks.css"
       - "e2e/target-personal-memory-582.spec.ts"
       - "app/ui/target-memory-settings.css"
@@ -165,7 +166,7 @@ jobs:
         # Each filename is explicit: Playwright CLI filters even with testMatch.
         run: |
           set -o pipefail
-          pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts e2e/target-personal-scope-menu-574.spec.ts e2e/target-personal-calendar-tasks-573.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
+          pnpm exec playwright test e2e/target-personal-acceptance.spec.ts e2e/target-personal-my-plan.spec.ts e2e/target-personal-search-open.spec.ts e2e/target-personal-create.spec.ts e2e/target-personal-capture-undo.spec.ts e2e/target-personal-scope-menu-574.spec.ts e2e/target-personal-calendar-tasks-573.spec.ts e2e/target-personal-calendar-day-tasks-601.spec.ts --project=desktop --output=test-results/personal-acceptance 2>&1 | tee "$RUNNER_TEMP/lumi-personal-browser.log"
       - name: V2 Night shell and real My Plan (390/1280, isolated SQLite)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.chromium.outcome == 'success' }}
         run: |

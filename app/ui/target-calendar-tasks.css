@@ -26,3 +26,10 @@ html[data-theme="night"] .lumiSuggestions .lumiSuggestionCard{background:var(--v
   border:1px solid var(--control-border);border-radius:10px;background:var(--surface);color:var(--text);cursor:pointer}
 .calendarEventTask{display:grid;gap:8px;justify-items:start}
 .calendarEventTask p{margin:0;font-size:0.875rem;color:var(--muted);overflow-wrap:anywhere}
+/* #601: a task of the shown day. The whole row opens it. */
+.calendarView .calendarDayTask{box-sizing:border-box;display:grid;align-content:center;gap:1px;width:100%;min-height:44px;padding:6px 12px;
+  border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--text);font:inherit;text-align:left}
+.calendarView button.calendarDayTask{cursor:pointer}
+.calendarDayTask strong{font-weight:500;overflow-wrap:anywhere}
+.calendarDayTask small{color:var(--muted)}
+.calendarView button.calendarDayTask:focus-visible{outline:3px solid var(--focus-ring);outline-offset:2px}

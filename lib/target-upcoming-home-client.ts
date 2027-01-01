@@ -21,6 +21,8 @@ export type C2Summary={
 };
 const isRecord=(v:unknown):v is Record<string,unknown>=>v!==null&&typeof v==="object"&&!Array.isArray(v);
 const cursorPattern=/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+/** 409 answers of an honest list that changed: read again from the first page. */
+const STALE_ANSWERS:readonly unknown[]=["read_stale_reload","Cursor stale","Cursor expired"];
 const filters:readonly string[]=["all","personal","shared"];
 
 /** Calendar-date addition in UTC calendar arithmetic (not elapsed timezone hours). */
@@ -176,7 +178,7 @@ async function getJson(url:string,signal?:AbortSignal,
     try{
       if(!c2NoStore(response.headers.get("cache-control"))||!c2JsonType(response.headers.get("content-type"))){discardC2Body(response);return {ok:false,reason:"invalid-response"};}
       const body=await readC2BoundedJson(response,signal);
-      return {ok:false,reason:isRecord(body)&&body.error==="read_stale_reload"?"stale":"invalid-response"};
+      return {ok:false,reason:isRecord(body)&&STALE_ANSWERS.includes(body.error)?"stale":"invalid-response"};
     }catch{return {ok:false,reason:signal?.aborted?"aborted":"invalid-response"};}
   }
   if(!response.ok){discardC2Body(response);return {ok:false,reason:response.status===503?"unavailable":"invalid-response"};}

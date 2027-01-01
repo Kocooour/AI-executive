@@ -344,7 +344,7 @@ export function LumiAppRoot({ targetAssistant = false, targetHomeSummary = false
             onCreated={closeAreaChooser}
             undoEnabled={Boolean(targetEdits?.taskDelete&&detailGates.task)} />}
           <CalendarView app={app} eventsOnly={shellNavigation.personalV1}
-            eventTasks={shellNavigation.personalV1 && Boolean(targetPlanning?.calendarTasks)} openTasks={detailGates.task} />
+            eventTasks={shellNavigation.personalV1 && Boolean(targetPlanning?.calendarTasks)} dayTasks={shellNavigation.personalV1 && targetHomeSummary} openTasks={detailGates.task} />
           {!targetOverview && <HomeView app={app} />}
           {targetInboxActive && <>
             {/* #501: preserve the LIVE Gmail reader on current Inbox after

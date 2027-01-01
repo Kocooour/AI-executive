@@ -12,6 +12,7 @@ const old=process.env.AI_EXECUTIVE_DATA_DIR;
 process.env.AI_EXECUTIVE_DATA_DIR=legacy;
 const {bootstrapIsolatedTargetStore}=await import("../lib/target-store-bootstrap.ts");
 const {readAuthorizedMyPlanDayTaskPage}=await import("../lib/target-my-plan-day-task-read-model.ts");
+const {readCalendarDayTasks}=await import("../lib/target-calendar-day-tasks.ts");
 const {TargetStagingSessionAuthority}=await import("../lib/target-staging-session-authority.ts");
 const {verifyTargetStagingReadLive,issueDurableTargetStagingSession,
   hashTargetStagingSessionToken,revokeAllDurableTargetStagingSessionsForUser}=
@@ -131,6 +132,22 @@ test("my-plan is never global Vše: Area filter narrows assigned private/shared 
     assert.equal("privateEpoch" in t,false);
     if(t.areaKind==="shared")assert.equal(t.assignedToMe,true);
   }
+});
+
+test("#601 the Calendar has private tasks on their planned day even after the deadline, never a shared one",async()=>{
+  const f=fixture();
+  const on=async day=>{
+    const result=await readCalendarDayTasks({from:day,to:day},new AbortController().signal,async input=>{
+      const value=page(f,"bob",input.window,input.areaFilter,{evaluationDate:input.evaluationDate,throughDate:input.throughDate});
+      return {ok:true,value:{...value,nextCursor:null}};
+    });
+    assert.equal(result.ok,true);
+    return result.tasks.map(t=>[t.id,t.deadline]);
+  };
+  assert.deepEqual(await on("2026-11-04"),[["p-both",false],["p-plan",false]]);
+  assert.deepEqual(await on("2026-11-05"),[],"assigned shared tasks of that day stay out");
+  assert.deepEqual(await on("2026-11-06"),[["p-next",true]]);
+  assert.deepEqual(await on("2026-11-09"),[["p-due",false]]);
 });
 
 test("SQL filters before limit/offset and rejects invalid dates, windows or actor",()=>{

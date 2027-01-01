@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { mobileDesignV1Preview } from "../navigation";
-import { mobileCalendarDateParts, mobileCalendarReadWindow } from "../../../lib/mobile-calendar-day";
+import { mobileCalendarDateParts, mobileCalendarEventsForDay, mobileCalendarReadWindow } from "../../../lib/mobile-calendar-day";
 import { calendarV1RefreshFailureVisible, calendarV1SurfaceState, type CalendarV1RefreshFailure } from "../../../lib/calendar-ui04d";
 import { MobileCalendarDateStrip } from "./mobile-calendar-date-strip";
 import { calendarEventDisplay } from "../../../lib/calendar-event-display";
@@ -12,16 +12,22 @@ import type { CalendarEvent } from "../types";
 import { CalendarEventActions, CalendarEventNotice } from "./calendar-event-actions";
 import type { LumiApp } from "../use-lumi-app";
 import { CalendarEventTaskAction, CalendarEventTaskOutcome, useCalendarEventTasks } from "../target-calendar-tasks";
+import { CalendarDayTaskList, CalendarDayTasksReader, CalendarTaskCard, type CalendarDayTasks } from "../target-calendar-day-tasks";
+import { calendarTasksOn, mergeCalendarDays } from "../../../lib/target-calendar-day-tasks";
+import { addDays } from "../../../lib/target-defer-suggestion";
+import { localDay } from "../../../lib/calendar-decisions";
 import { DayTimeline } from "./day-timeline";
 
 const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
 
-export function CalendarView({ app, eventsOnly = false, eventTasks = false, openTasks = false }: {
+export function CalendarView({ app, eventsOnly = false, eventTasks = false, dayTasks = false, openTasks = false }: {
   app: LumiApp; eventsOnly?:boolean;
   /** #573: the target-only Calendar can turn an event into a private task and open that task. */
   eventTasks?:boolean; openTasks?:boolean;
+  /** #601: the owner's open tasks beside the events of their day. */
+  dayTasks?:boolean;
 }) {
-  const { calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
+  const { calendarDayEventsAll, calendarEventTasks, calendarFresh, createCalendarEventTask, isCalendarEventHidden, nearbyCalendarEventsAll, unhideCalendarEvent, calendarSources, calendarEvents, calendarStatus, calendarTimezone, dayPlanStatus, freeHours, freeWindows, notificationState,
     calendarScope, calendarScopeSelection, connectedScope, authState, calendarToday, calendarLoadSucceededVersion, getCalendarLoadGeneration,
     language, loadCalendar, setCalendarStatus, setSettingsSection, setView, tr, view } = app;
   const [openEventId, setOpenEventId] = useState<string | null>(null);
@@ -113,8 +119,24 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, open
     () => refreshCalendar());
   const eventAction = eventTasks ? (event: CalendarEvent, onAct?: () => void) =>
     <CalendarEventTaskAction state={taskState} eventId={event.id} language={language} canOpen={openTasks} onAct={onAct} /> : undefined;
+  // #601: today and the next seven days at once, another day on its own.
+  const remoteTaskDay = mobileDayMode && shownDay !== calendarToday;
+  const [taskDays, setTaskDays] = useState<CalendarDayTasks | null>(null);
+  // Only an event on the screen which opens the task stands in for it.
+  const tasksOn = (day: string, shown: readonly CalendarEvent[]) => taskDays?.read?.status === "ready"
+    ? calendarTasksOn(taskDays.read.tasks, day, openTasks ? shown : [], taskState.page?.events ?? []) : [];
+  const dayTaskList = (day: string) => dayTasks && <CalendarDayTaskList state={taskDays} language={language} canOpen={openTasks}
+    tasks={tasksOn(day, day === calendarToday ? calendarDayEventsAll
+      : mobileCalendarEventsForDay(selectedDayRead?.events ?? [], day, calendarTimezone))} />;
+  const nearbyEvents = nearbyCalendarEventsAll.map((event) => ({ event,
+    day: event.allDay ? new Date(Date.parse(event.start) + 43_200_000).toISOString().slice(0, 10) : localDay(Date.parse(event.start), calendarTimezone) }));
+  const nearby = mergeCalendarDays(nearbyEvents, mobileDayMode ? [] : [1, 2, 3, 4, 5, 6, 7].flatMap((n) => {
+    const day = addDays(calendarToday, n);
+    return tasksOn(day, nearbyEvents.filter((item) => item.day === day).map((item) => item.event));
+  }));
   const refreshCalendar = () => {
     if (remoteDay) setDayReload((value) => value + 1);
+    taskDays?.reload();
     if (!previewCalendar) {
       setCalendarStatus("");
       void loadCalendar().catch(() => setCalendarStatus(tr("calendarCouldNotBe")));
@@ -175,6 +197,8 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, open
   const failed = showPreviewRefreshFailure || (!previewCalendar && calendarStatus === tr("calendarCouldNotBe"));
   const emptyToday = calendarFresh && !sourceState ? <p className="attentionEmpty">{tr("noBlockingEvent")}</p> : null;
   return view === "Calendar" ? <section className="calendarView homeSection" aria-labelledby="calendar-view-title">
+    {dayTasks && <CalendarDayTasksReader onState={setTaskDays} from={remoteTaskDay ? shownDay : calendarToday}
+      to={remoteTaskDay ? shownDay : addDays(calendarToday, 7)} />}
     <div className="homeSectionHead">
       <span id="calendar-view-title"><span className="sectionDot todayDot" />{tr("todaySCalendar")}</span>
       {!sourceState && !failed && <button type="button" onClick={refreshCalendar}>{tr("refresh")}</button>}
@@ -209,6 +233,7 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, open
             ? "Jiný než dnešní den: zobrazeny pouze načtené položky, úplnost kalendáře ani volná kapacita nejsou ověřeny."
             : "Outside today: only loaded items are shown; calendar completeness and free capacity are unverified."}
         </p>}
+        {dayTaskList(shownDay)}
         {remoteDay && !dayRange ? (
           <p role="status" className="attentionEmpty" data-calendar-day-state="outside-range">
             {language === "cs"
@@ -239,12 +264,14 @@ export function CalendarView({ app, eventsOnly = false, eventTasks = false, open
     ) : (
       <>
         <section className="calendarOverview" aria-labelledby="calendar-today-title"><h3 id="calendar-today-title">{tr("calendarTodayOverview")}</h3>
+          {dayTaskList(calendarToday)}
           <DayTimeline app={app} mode="calendar" eventsOnly={eventsOnly} eventAction={eventAction}
             empty={emptyToday ?? (sourceState ? <p className="attentionEmpty">{tr("capacityUnknown")}</p> : null)} />
           {calendarFresh && !failed && shownFreeWindows.length > 0 && <p>{tr("nearestFree")} {shownFreeWindows.slice(0, 3).map((window) => `${new Date(window[0]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}–${new Date(window[1]).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: calendarTimezone })}`).join(", ")}</p>}
           {!eventsOnly && dayPlanStatus && <p role="status">{dayPlanStatus}</p>}</section>
         {/* Without a fresh source an empty week says nothing, so the heading goes too. */}
-        {!(sourceState && nearbyCalendarEventsAll.length === 0) && <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearbyCalendarEventsAll.length === 0 ? <p className="attentionEmpty">{tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearbyCalendarEventsAll.map((event) => eventCard(event, true))}</div>}</section>}
+        {!(sourceState && nearby.length === 0) && <section className="calendarOverview" aria-labelledby="calendar-near-term-title"><h3 id="calendar-near-term-title">{tr("calendarNearTerm")}</h3>{nearby.length === 0 ? <p className="attentionEmpty">{tr("noEventsInThe")}</p> : <div className="calendarAgenda">{nearby.map((item) => "event" in item ? eventCard(item.event, true)
+            : <CalendarTaskCard key={item.task.id} task={item.task} language={language} canOpen={openTasks} />)}</div>}</section>}
       </>
     )}
     <button type="button" className="textAction" onClick={() => setView("Today", eventsOnly ? { previewMyPlan: true } : undefined)}>{tr("openTodaySWork")} →</button>
