@@ -189,7 +189,7 @@ export function localEndpoint(baseUrl) {
   return url;
 }
 
-function complete(url, model, messages, timeoutMs) {
+export function complete(url, model, messages, timeoutMs) {
   const payload = JSON.stringify({
     model, messages, temperature: 0, max_tokens: 1200, chat_template_kwargs: {enable_thinking: false},
   });
