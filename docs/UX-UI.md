@@ -243,7 +243,7 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 
 ## #574 — jediný přepínač rozsahu (2026-12-26)
 
-- V `personal-v1` hlavička neobsahuje menu starých prostorů na počítači ani na telefonu. Jediným přepínačem v pracovních pohledech je **Vše / Osobní / Sdílené** pod nadpisem. Na telefonu jsou hledání a Lumi Chat v jednom řádku horní lišty.
+- V `personal-v1` hlavička neobsahuje menu starých prostorů na počítači ani na telefonu. Jediným přepínačem v pracovních pohledech je **Vše / Osobní / Sdílené**, od [31. 12. 2026](decisions/2026-12-31-shoda-s-platnem.md) na začátku horní lišty. Do šířky 1000 px je to jedno tlačítko s názvem rozsahu a nabídkou; hledání a Lumi Chat jsou ve stejném řádku.
 - **Kalendář a pošta zobrazují vše, co je připojené,** bez volby prostoru a nezávisle na přepínači rozsahu. Stejná událost ze dvou kalendářů je vidět jednou. Stejná poštovní adresa připojená dvakrát je ve čtečce jednou; v Nastavení zůstávají obě připojení, odlišená názvem staršího prostoru.
 - Barva aktivní položky navigace sleduje zvolený rozsah stejně jako proužek v horní liště. Není ukazatelem oprávnění.
 - Nastavení → **Starší prostory** ponechává dosavadní volbu jen pro Agenty a Kontext. Ostatní profily si menu prostorů ponechávají.
@@ -271,3 +271,10 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 - **Výsledek** se ohlásí na místě se **Zpět**. Úkol mezitím změněný se nesmaže. Změněná událost se nezapíše a ukáže se její aktuální podoba. Nejistý výsledek nabídne „Ověřit znovu“ se stejným příkazem, do té doby jsou ostatní tlačítka vypnutá.
 - Návrhy vycházejí jen z kalendáře načteného v poslední hodině. Že je kalendář zastaralý, říká pohled Kalendář; Můj plán v tom případě nové návrhy jen nenabízí.
 - V `personal-v1` tím přestává platit otázka „Je to úkol?“ u každé události ([PRODUCT](PRODUCT.md)).
+
+## Shoda s plátnem — Můj plán a lišty (2026-12-31)
+
+- Rozvržení určuje schválené plátno ([rozhodnutí](decisions/2026-12-31-shoda-s-platnem.md)). Úkol je jeden řádek: čtverec, název a na konci jediný rozhodující údaj. Termín má přednost: po termínu samotné datum, jinak „do dneška“, „do zítřka“ nebo „do 4. 1.“. Bez termínu se ukáže jen dřívější plánovaný den („plán 28. 12.“). Úplný termín i plán zůstávají čtečce.
+- Dlouhý název se zalomí, údaj na konci ne. Bloky Oblastí nemají rámeček ani dělicí linky.
+- Druhý řádek titulku: „Dnes 4 úkoly, z toho 2 hlídané.“ Hlídaný je úkol po termínu nebo s termínem nejpozději zítra. Počet zahrnuje i dřívější úkoly a při neúplném načtení se nezobrazí.
+- Spodní navigace na telefonu je plovoucí se zaoblením 22 px a respektuje bezpečnou zónu iPhonu. Horní lišta dostane vlastní podklad až po posunutí obsahu.

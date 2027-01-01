@@ -1,3 +1,4 @@
+import {pickScope,revealScope} from "./target-scope-helpers";
 import {touchSwipe} from "./target-when-helpers";
 /** V2: real personal-v1 browser theme migration and first visual witness.
  * This does not certify every route or authorize offline private-data reads. */
@@ -136,9 +137,10 @@ for (const width of [390,1280]) {
     await page.goto("/?view=MyPlanPreview&scope=personal");
     const scope=page.getByTestId("target-scope-switcher");
     await expect(scope).toBeVisible();
-    for(const value of ["all","shared","personal"]){
-      const option=scope.locator('[data-scope-option="'+value+'"]');
-      await option.click();
+    for(const value of ["all","shared","personal"] as const){
+      const option=await pickScope(page,value);
+      await expect(option).toHaveAttribute("aria-checked","true");
+      await revealScope(page,value);
       await expect(option).toHaveAttribute("aria-checked","true");
       const dots=await scope.locator(".targetScopeOption").evaluateAll(options=>options.map(option=>{
         const dot=getComputedStyle(option.querySelector(".targetScopeDot")!);
@@ -237,7 +239,7 @@ for (const width of [390, 1280]) {
       await expect(accent).toBeVisible();
       const todayCount = Number(await today.locator(".stagingMyPlanCount").textContent());
       expect(todayCount).toBeGreaterThan(0);
-      await expect(accent).toHaveText("Dnes a dřívější: " + new Intl.NumberFormat("cs-CZ").format(todayCount));
+      await expect(accent).toHaveText(new RegExp("^Dnes " + new Intl.NumberFormat("cs-CZ").format(todayCount) + " úkol(y|ů)?(, z toho \\d+ hlídan(ý|é|ých))?\\.$"));
       await expect(accent).toHaveCSS("font-family", /^["']?Source Serif 4/);
       await expect(accent).toHaveCSS("font-size", width === 390 ? "26px" : "42px");
       await expect(accent).toHaveCSS("font-weight", "400");
@@ -246,12 +248,13 @@ for (const width of [390, 1280]) {
       expect(parseFloat(await accent.evaluate(el => getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(24);
       const serif = await page.evaluate(async () => {
         await document.fonts.ready;
+        // "Dnes 1 úkol." needs only the basic face; "úkolů" needs the extended one too.
+        await document.fonts.load('400 26px "Source Serif 4"', "ů");
         return { faces: [...document.fonts].filter(face => face.family.replace(/["']/g, "") === "Source Serif 4")
             .map(face => face.status),
           paths: performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname) };
       });
-      // The title contains both ASCII and Czech extended glyphs, so both faces
-      // must already have been loaded by actual rendering (not fonts.load()).
+      // Rendering loads the basic face; the extended face of longer counts must be available as well.
       expect(serif.faces).toEqual(["loaded", "loaded"]);
       for (const path of fontAssets.filter(path => path.includes("source-serif-4"))) expect(serif.paths).toContain(path);
 
@@ -310,8 +313,9 @@ for (const width of [390, 1280]) {
       };
       for (const scope of ["all", "shared", "personal"] as const) {
         const radio = switcher.locator('[data-scope-option="' + scope + '"]');
-        await afterPlanRead(() => radio.click());
+        await afterPlanRead(async () => { await pickScope(page, scope); });
         await expect(radio).toHaveAttribute("aria-checked", "true");
+        await revealScope(page, scope);
         await measure("selected scope "+scope,radio,3,"border");
         await expect(page.locator('.v2ReadScope[data-read-scope="' + scope + '"]')).toHaveCount(1);
         if (theme === "night") {
@@ -320,16 +324,16 @@ for (const width of [390, 1280]) {
           await expect(page.locator(".topbar")).toHaveCSS("background-size", "100% 3px");
         }
       }
+      // On a phone the options were left open for measuring; choosing the same scope closes them.
+      await pickScope(page, "personal");
       await expect(task).toBeVisible();
       await page.mouse.move(0, 0);
       await page.screenshot({ path: testInfo.outputPath("my-plan-" + theme + "-" + width + ".png"), animations: "disabled", scale:"css" });
 
       const h1 = page.locator(".pageTitleRow h1");
-      // The title witness includes the decorative legacy star. It must not
+      // The approved canvas has no star beside the title. The former star must not
       // use the lower-contrast yellow day indicator in either theme.
-      const titleInk = await h1.evaluate(el=>({title:getComputedStyle(el).color,
-        decoration:getComputedStyle(el,"::before").color}));
-      expect(titleInk.decoration).toBe(titleInk.title);
+      expect(await h1.evaluate(el=>getComputedStyle(el,"::before").content)).toBe("none");
       const group = today.locator('.stagingMyPlanArea[data-area-kind="private"]').filter({hasText:title});
       await expect(group).toHaveCount(1);
       await expect(plan).toHaveCSS("background-color","rgba(0, 0, 0, 0)");
@@ -343,7 +347,6 @@ for (const width of [390, 1280]) {
         await renderedContrast(page, accent, 3, "gradient", testInfo),
         await renderedContrast(page, task, 4.5, "text"),
         await renderedContrast(page, today.getByRole("button", {name: "Dokončit úkol: " + title}), 3, "outline"),
-        await renderedContrast(page, switcher.locator('[aria-checked="true"]'), 3, "border"),
       ];
       // The authorized plan has Area groups with no painted Area heading;
       // measure the actual day headings/counts, scheduling controls and metadata.
@@ -352,19 +355,17 @@ for (const width of [390, 1280]) {
       await expect(dateInput).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
       const dateButton=dateControl.getByRole("button",{name:/^Den:/});
       await measure("plan title date value",dateButton,4.5);
-      await measure("plan title date contour",dateButton,3,"border");
       await page.keyboard.press("Shift");
       await dateButton.focus();
       await measure("plan title date focus contour",dateButton,3,"focus");
       await expect(plan.locator(".stagingMyPlanToolbar")).toHaveCount(0);
-      await measure("plan status and help",plan.locator(".stagingMyPlanScope"),4.5);
       await measure("plan visible mutation feedback",plan.locator(".stagingMyPlanMutation:visible"),4.5,"text",false);
       await measure("plan day headings",plan.locator(".stagingMyPlanDay h2:visible"),4.5);
-      await measure("plan day counts",plan.locator(".stagingMyPlanCount:visible"),4.5);
+      await measure("plan day dates",plan.locator(".stagingMyPlanDayDate:visible"),4.5);
       await measure("plan empty states",plan.locator(".stagingMyPlanEmpty:visible"),4.5,"text",false);
       const taskRow=group.locator("li").filter({hasText:title});
       await expect(taskRow).toHaveCount(1);
-      await measure("authorized task metadata",taskRow.locator(".stagingMyPlanTask small:visible"),4.5);
+      await measure("authorized task metadata",taskRow.locator("[data-row-meta]:visible"),4.5,"text",false);
       // #529: the inline Dnes/Zítra buttons and the raw date input were replaced by the row's When
       // trigger; its focus contour is measured here, the popover itself in target-personal-defer-complete.spec.ts.
       const whenTrigger=taskRow.locator(".targetWhenTrigger");
@@ -372,10 +373,11 @@ for (const width of [390, 1280]) {
       await page.keyboard.press("Shift"); // last input modality = keyboard, so the programmatic focus is :focus-visible
       await whenTrigger.focus();
       await measure("plan scheduling trigger focus contour",whenTrigger,3,"focus");
+      await revealScope(page,"personal");
       await measure("scope labels",switcher.locator('[role="radio"] > span:nth-child(2)'),4.5);
       await expect(page.locator(".topbar")).toBeVisible();
-      await measure("topbar search placeholder",page.locator(".topbar .searchField input:visible"),4.5,"placeholder");
-      await measure("topbar search contour",page.locator(".topbar .searchField:visible"),3,"border");
+      await measure("topbar search placeholder",page.locator(".topbar .searchField input:visible"),4.5,"placeholder",width===1280);
+      await measure("topbar search contour",page.locator(".topbar .searchField:visible"),3,"border",width===1280);
       await measure("topbar search shortcut",page.locator(".topbar .searchField kbd:visible"),4.5,"text",false);
       await measure("topbar assistant label",page.locator(".topbar .aiButtonLabel:visible"),4.5,"text",false);
       const selectedScope = switcher.locator('[aria-checked="true"]');
@@ -385,7 +387,7 @@ for (const width of [390, 1280]) {
       await expect(switcher.locator('[aria-checked="true"]')).toBeFocused();
       if (theme === "night") await expect(switcher.locator('[aria-checked="true"]')).toHaveCSS("outline-color", "rgb(155, 231, 255)");
       await measure("keyboard scope focus outline",switcher.locator('[aria-checked="true"]'),3,"focus");
-      await switcher.locator('[data-scope-option="personal"]').click();
+      await pickScope(page,"personal");
       await expect(task).toBeVisible();
       // Measure actual SVG strokes (or the glyph span for text icons). The SVG
       // itself must be the locator, otherwise the text witness hides aria-hidden descendants.
@@ -441,7 +443,7 @@ for (const width of [390, 1280]) {
         await measure("target sidebar status",targetProjects.locator("small:visible"),4.5,"text",false);
         await measure("target sidebar show all",targetProjects.locator("button:not([data-sidebar-target-project]):visible"),4.5,"text",false);
       }
-      await switcher.locator('[data-scope-option="personal"]').click();
+      await pickScope(page,"personal");
       await expect(task).toBeVisible();
       await task.click();
       const inspector=page.getByTestId("target-detail");

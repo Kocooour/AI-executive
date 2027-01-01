@@ -22,4 +22,4 @@
 /* The result of an action far down a long list is seen without scrolling; above the phone navigation and + button. */
 .settingsPanel .targetMemoryNotice{position:sticky;bottom:1rem;z-index:2;padding:.75rem 1rem;
   border:1px solid var(--control-border);border-radius:12px;background:var(--surface-raised,var(--surface));color:var(--text)}
-@media(max-width:760px){.settingsPanel .targetMemoryNotice{bottom:calc(150px + env(safe-area-inset-bottom))}}
+@media(max-width:760px){.settingsPanel .targetMemoryNotice{bottom:calc(150px + var(--mobile-shell-gap,14px))}}

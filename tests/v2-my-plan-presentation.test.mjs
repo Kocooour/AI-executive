@@ -30,3 +30,28 @@ test("scope band stays behind existing feature gate; no static target import",()
   assert.ok(band.includes("useTargetScope()"));
   assert.doesNotMatch(band,/fetch\(|localStorage|indexedDB/);
 });
+
+test("a row shows one deciding date: the deadline first, a personal day only when it was moved from earlier",async()=>{
+  const {myPlanRowMeta,myPlanWatchedCount,myPlanRowDay}=await import("../lib/v2-my-plan-presentation.ts");
+  const today="2026-12-31",meta=(dueOn,whenOn,day=today)=>myPlanRowMeta({dueOn,whenOn},day,today);
+  assert.deepEqual(meta("2026-12-29",today),{kind:"overdue",day:"2026-12-29"});
+  assert.deepEqual(meta(today,"2026-12-28"),{kind:"today",day:today});
+  assert.deepEqual(meta("2027-01-01",today),{kind:"tomorrow",day:"2027-01-01"});
+  assert.deepEqual(meta("2027-01-02",today),{kind:"due",day:"2027-01-02"});
+  assert.deepEqual(meta(null,"2026-12-28"),{kind:"planned",day:"2026-12-28"});
+  assert.equal(meta(null,today),null);
+  assert.equal(meta(null,null),null);
+  assert.equal(myPlanWatchedCount([{dueOn:"2026-12-29"},{dueOn:"2027-01-01"},{dueOn:"2027-01-02"},{dueOn:null}],today),2);
+  assert.equal(myPlanRowDay("2027-01-02",today,"cs-CZ").replace(/\s/g," "),"2. 1.");
+  assert.match(myPlanRowDay("2028-01-02",today,"cs-CZ"),/2028/);
+});
+test("the title line is grammatical Czech and English",async()=>{
+  const {myPlanCopy}=await import("../lib/target-my-plan-copy.ts");
+  const cs=myPlanCopy.cs.titleSummary,en=myPlanCopy.en.titleSummary;
+  assert.equal(cs(1,0),"Dnes 1 úkol.");
+  assert.equal(cs(4,1),"Dnes 4 úkoly, z toho 1 hlídaný.");
+  assert.equal(cs(5,2),"Dnes 5 úkolů, z toho 2 hlídané.");
+  assert.equal(cs(12,5),"Dnes 12 úkolů, z toho 5 hlídaných.");
+  assert.equal(en(1,0),"Today 1 task.");
+  assert.equal(en(3,1),"Today 3 tasks, 1 watched.");
+});

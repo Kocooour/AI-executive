@@ -5,7 +5,7 @@
  * optimistic status, persistent task cache or production UI integration. */
 import {Fragment,useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {myPlanTitleCount,myPlanDeadlineTone} from "../../lib/v2-my-plan-presentation";
+import {myPlanTitleCount,myPlanDeadlineTone,myPlanRowDay,myPlanRowMeta,myPlanWatchedCount} from "../../lib/v2-my-plan-presentation";
 import {TargetWhenAction} from "./target-row-actions";
 import type {WhenChoice} from "./target-when-popover";
 import {whenCopy,shortDay} from "../../lib/target-when-popover-copy";
@@ -81,13 +81,28 @@ type ReadState=
 const humanDate=(day:string,locale="cs-CZ")=>new Intl.DateTimeFormat(locale,{
   day:"numeric",month:"long",year:"numeric",
 }).format(new Date(day+"T12:00:00"));
-const nextHumanDate=(day:string,locale="cs-CZ")=>{
+const followingDay=(day:string)=>{
   const following=new Date(day+"T12:00:00.000Z");
   following.setUTCDate(following.getUTCDate()+1);
-  return humanDate(following.toISOString().slice(0,10),locale);
+  return following.toISOString().slice(0,10);
 };
+const nextHumanDate=(day:string,locale="cs-CZ")=>humanDate(followingDay(day),locale);
 
-function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,copy,onOpenTask,openLabel,language,planningRead,calendar,groupKey,linger,hideWhenAction=false,hideHeading=false}:{
+function RowMeta({task,date,copy}:{task:PlanRow;date:string;copy:MyPlanCopy}){
+  const today=localMyPlanDate();
+  const meta=myPlanRowMeta(task,date,today);
+  if(!meta)return null;
+  const day=myPlanRowDay(meta.day,today,copy.locale);
+  const text=meta.kind==="today"?copy.rowDueToday:meta.kind==="tomorrow"?copy.rowDueTomorrow
+    :meta.kind==="due"?copy.rowDue(day):meta.kind==="planned"?copy.rowPlanned(day):day;
+  return <span className="stagingMyPlanRowMeta" data-row-meta={meta.kind} aria-hidden="true">{text}</span>;
+}
+
+function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,copy,onOpenTask,openLabel,language,planningRead,calendar,groupKey,linger,hideWhenAction=false,hideHeading=false,heading,headingDate,compact=false}:{
+  /** Main app: short visible heading with its date at the end of the line; `label` stays the accessible name. */
+  heading?:string;headingDate?:string;
+  /** Main app: one line per task, the deciding date at its end (approved canvas layout). */
+  compact?:boolean;
   hideHeading?:boolean;copy:MyPlanCopy;label:string;tasks:PlanRow[];date:string;
   language:"cs"|"en";planningRead:boolean;calendar?:DeferCalendar;groupKey:string;linger:Linger|null;hideWhenAction?:boolean;
   /** R3-FE-4a: embedded only; the title then opens the authorized task detail. */
@@ -104,8 +119,11 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
     if(g)g.tasks.push(task);
     else areas.set(task.areaId,{kind:task.areaKind,tasks:[task]});
   }
+  // In the compact row the full facts stay readable for assistive technology; the eye gets RowMeta.
+  const factClass=compact?"srOnly":undefined;
   return <section className="stagingMyPlanDay" aria-label={label}>
-    {!hideHeading&&<h2>{label} <span className="stagingMyPlanCount">{tasks.length}</span></h2>}
+    {!hideHeading&&<h2>{heading??label} <span className={compact?"stagingMyPlanCount srOnly":"stagingMyPlanCount"}>{tasks.length}</span>
+      {headingDate&&<time className="stagingMyPlanDayDate">{headingDate}</time>}</h2>}
     {shown.length===0
       ?<p className="stagingMyPlanEmpty">{copy.dayEmpty}</p>
       :<div className="stagingMyPlanGroups">
@@ -132,10 +150,11 @@ function PlanDay({label,tasks,date,canComplete,onComplete,canWhenDate,onChoose,c
                         <strong>{task.title}</strong></button>
                     :<strong>{task.title}</strong>}
                   {task.attentionOn!==null&&task.attentionOn<date&&
-                    <small>{copy.attentionSince(humanDate(task.attentionOn,copy.locale))}</small>}
-                  {task.dueOn&&<small>{copy.dueOn(humanDate(task.dueOn,copy.locale))}</small>}
-                  {task.whenOn&&<small>{copy.plannedOn(humanDate(task.whenOn,copy.locale))}</small>}
+                    <small className={factClass}>{copy.attentionSince(humanDate(task.attentionOn,copy.locale))}</small>}
+                  {task.dueOn&&<small className={factClass}>{copy.dueOn(humanDate(task.dueOn,copy.locale))}</small>}
+                  {task.whenOn&&<small className={factClass}>{copy.plannedOn(humanDate(task.whenOn,copy.locale))}</small>}
                 </div>
+                {compact&&<RowMeta task={task} date={date} copy={copy}/>}
                 {canWhenDate&&!hideWhenAction&&!(lingering&&task.taskId===lingering.taskId)&&<div className="targetRowWhen">
                   <TargetWhenAction language={language} taskId={task.taskId} title={task.title} today={localMyPlanDate()}
                     whenOn={task.whenOn} someday={(task as PlanRow).someday===true} dueOn={task.dueOn} planningRead={planningRead}
@@ -932,7 +951,7 @@ export function TargetStagingMyPlanPreview({
   const titleCount=embedded&&titleAccentHost&&followToday&&!anyPending&&state.status==="ready"
     ?myPlanTitleCount(state.page,date,localMyPlanDate(),areaFilter):null;
   const titleText=titleCount===null?null:
-    copy.dayTodayAndEarlier+": "+new Intl.NumberFormat(copy.locale).format(titleCount);
+    copy.titleSummary(titleCount,state.status==="ready"?myPlanWatchedCount(state.page.today.tasks,localMyPlanDate()):0);
   if(titleText!==null)lastTitleText.current=titleText;
   // A verified view without a count has no row to hold for the next read either.
   else if(state.status==="ready"&&!anyPending&&state.page.areaFilter===areaFilter&&state.page.evaluationDate===date)
@@ -1147,7 +1166,10 @@ export function TargetStagingMyPlanPreview({
         ["tomorrow",(followToday?copy.dayTomorrowPrefix:copy.dayNextPrefix)+nextHumanDate(date,copy.locale),state.page.tomorrow.tasks],
         ["undated",copy.dayUndated,state.page.undated.tasks],
       ] as const).map(([key,label,tasks])=>
-        <Fragment key={key}><PlanDay groupKey={key} copy={copy} label={label} date={date} tasks={tasks}
+        <Fragment key={key}><PlanDay compact={embedded}
+          heading={!embedded||key==="undated"?undefined:key==="today"?(followToday?copy.dayToday:undefined):followToday?copy.dayTomorrow:copy.dayNext}
+          headingDate={embedded&&key==="tomorrow"?shortDay(followingDay(date),language):undefined}
+          groupKey={key} copy={copy} label={label} date={date} tasks={tasks}
           language={language} planningRead={planningRead} calendar={calendar} linger={linger}
           canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
           canWhenDate={canWhenDate} onChoose={chooseWhen}
@@ -1162,7 +1184,7 @@ export function TargetStagingMyPlanPreview({
           onClick={()=>setSomedayOpen(o=>!o)}>
           {wcopy.somedayGroup} <span className="stagingMyPlanCount">{someday.tasks.length}{someday.hasMore?"+":""}</span>
           <span className="targetSomedayHint">{somedayOpen?wcopy.somedayCollapse:wcopy.somedayExpand}</span></button></h2>
-        {somedayOpen&&<PlanDay hideHeading groupKey="someday" copy={copy} label={wcopy.somedayGroup} date={date} tasks={someday.tasks}
+        {somedayOpen&&<PlanDay hideHeading compact={embedded} groupKey="someday" copy={copy} label={wcopy.somedayGroup} date={date} tasks={someday.tasks}
           language={language} planningRead={planningRead} calendar={calendar} linger={linger}
           canComplete={canComplete} onComplete={(task,groupKey)=>{lingerCandidate.current={task,group:groupKey};void changeStatus(task,"completed");}}
           canWhenDate={canWhenDate} onChoose={chooseWhen}
@@ -1171,7 +1193,7 @@ export function TargetStagingMyPlanPreview({
       {planningRead&&whenWriteEnabled&&someday.status==="error"&&
         <p role="status" className="stagingMyPlanEmpty" data-testid="target-someday-unavailable">{wcopy.somedayUnavailable}</p>}
       </>}
-      <p className="stagingMyPlanScope">{whenWriteEnabled
+      <p className={embedded?"stagingMyPlanScope srOnly":"stagingMyPlanScope"}>{whenWriteEnabled
         ?copy.scopeWhen
         :statusWriteEnabled
           ?copy.scopeStatus

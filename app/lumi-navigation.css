@@ -677,3 +677,90 @@ html[data-theme="light"] .appShell .sidebarActions button[data-nav-system].activ
   }
   .appShell .topbar .mobileSearchButton:hover { background: var(--surface-subtle); }
 }
+
+/* "Shoda s plátnem", PR 1: approved top bar and floating bottom navigation (lumi-v1 shell).
+   --mobile-shell-gap is the space under the floating bar, including the iPhone home indicator. */
+.appShell[data-design-system="lumi-v1"] {
+  --mobile-shell-gap: max(14px, calc(env(safe-area-inset-bottom, 0px) - 8px));
+}
+@media (min-width: 701px) {
+  .appShell[data-design-system="lumi-v1"] .appPane .topbar {
+    height: auto;
+    min-height: 68px;
+    padding: 10px 36px;
+    display: flex;
+    justify-content: flex-start;
+    gap: 12px;
+  }
+  .appShell[data-design-system="lumi-v1"] .appPane .topbar .searchField {
+    flex: 1 1 220px;
+    width: auto;
+    max-width: 420px;
+    min-width: 0;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+  .appShell[data-design-system="lumi-v1"] .appPane .topbar .aiButton {
+    flex: none;
+    min-height: 44px;
+    padding-inline: 14px;
+    border-color: var(--line-strong);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .appShell[data-design-system="lumi-v1"] .appPane .topbar .aiButton:hover { background: var(--hover); }
+  .appShell[data-design-system="lumi-v1"] .appPane .content {
+    margin-inline: 0;
+    padding-inline-start: 36px;
+  }
+}
+/* At rest the bar is part of the page; it gets its own surface only over scrolled content. */
+html[data-theme="night"] .appShell[data-design-system="lumi-v1"] > .appPane > .topbar:not([data-scrolled]) {
+  background-color: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+}
+@media (max-width: 700px) {
+  .appShell[data-nav-tint="scope"] .appPane .topbar[data-workspace-menu="false"][data-scope-slot] {
+    display: flex;
+    min-height: calc(62px + env(safe-area-inset-top));
+    gap: 8px;
+  }
+  .appShell[data-nav-tint="scope"] .topbar[data-scope-slot] > .mobileSearchButton { margin-inline-start: auto; }
+  .appShell[data-nav-tint="scope"] .topbar[data-scope-slot] > .aiButton { margin-inline-start: 0; }
+  .appShell .topbar .mobileSearchButton { font-size: 1.125rem; }
+  .appShell[data-nav-tint="scope"] .topbar[data-scope-slot] > .searchField { flex: 1 1 0; width: auto; }
+  .appShell[data-design-system="lumi-v1"] .topbar :is(.mobileSearchButton, .aiButton) {
+    border-color: var(--line-strong);
+    border-radius: 12px;
+    background: var(--v2-surface-glass, var(--surface));
+  }
+  .appShell[data-design-system="lumi-v1"] .mobileNav[data-design-preview="lumi-v1"] {
+    left: 12px;
+    right: 12px;
+    bottom: var(--mobile-shell-gap);
+    width: auto;
+    height: 68px;
+    padding: 6px 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 22px;
+    box-shadow: 0 8px 24px rgba(8, 3, 20, 0.28);
+    box-sizing: border-box;
+  }
+  .appShell[data-design-system="lumi-v1"] .mobileNav[data-design-preview="lumi-v1"] .mobileNavIcon {
+    width: 48px;
+    height: 28px;
+    border-radius: 10px;
+  }
+  .appShell[data-design-system="lumi-v1"] .mobileCaptureButton { bottom: calc(82px + var(--mobile-shell-gap)); }
+  .appShell[data-design-system="lumi-v1"] :is(.popoverMenuPanel, .popoverMenuPanel.isAbove) { bottom: calc(76px + var(--mobile-shell-gap)); }
+  .appShell[data-design-system="lumi-v1"] .undo { bottom: calc(146px + var(--mobile-shell-gap)); }
+  body:has(.mobileNav[data-design-preview="lumi-v1"]) {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+}
+html[data-theme="night"] .appShell[data-design-system="lumi-v1"] {
+  --navigation-active-background: color-mix(in srgb, var(--v2-scope-line-color, var(--accent)) 24%, transparent);
+}

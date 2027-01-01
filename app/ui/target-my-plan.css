@@ -13,9 +13,9 @@
   .stagingMyPlanEmbedded .stagingMyPlanToolbar{gap:10px;display:flex;flex-wrap:wrap;min-width:0;align-items:stretch;}
   .stagingMyPlanEmbedded .stagingMyPlanToolbar > label{flex:1 1 12rem;min-width:0;max-width:100%;font-size:0.8125rem;}
   .stagingMyPlanEmbedded .stagingMyPlanToolbar > button{flex:1 1 10rem;min-width:0;max-width:100%;font-size:0.9375rem;white-space:normal;overflow-wrap:anywhere;}
-  /* 82px FAB offset + 56px FAB height + 16px clearance, including the PWA inset. */
-  .appShell:has(.stagingMyPlanEmbedded) .appPane .content{padding-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
-  .stagingMyPlanEmbedded .stagingMyPlanToolbar :is(button,input,select){scroll-margin-block-end:calc(154px + env(safe-area-inset-bottom,0px));}
+  /* Floating navigation, FAB and clearance above the shared bottom gap. */
+  .appShell:has(.stagingMyPlanEmbedded) .appPane .content{padding-block-end:calc(154px + var(--mobile-shell-gap,14px));}
+  .stagingMyPlanEmbedded .stagingMyPlanToolbar :is(button,input,select){scroll-margin-block-end:calc(154px + var(--mobile-shell-gap,14px));}
 }
 
 /* V2: real embedded server-backed My Plan, not the standalone staging page.
@@ -73,9 +73,8 @@
   color: var(--warning); border-color: var(--v1-attention-orange); background: var(--surface-raised);
 }
 .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1 { font-size: 2rem; font-weight: 600; }
-/* The legacy star is decorative, not a deadline or status indicator. Keep
-   its shape, but inherit the approved title ink in both themes. */
-.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { color: currentColor; }
+/* The approved canvas has no star beside the title; navigation carries it. */
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow h1::before { content: none; }
 /* Keep the scope switcher anchored while the newly selected scope is verified.
    The title count itself is still rendered only for the current authorized slice. */
 .v2PlanAccentHost:empty { display: none; }
@@ -114,12 +113,21 @@
   min-height: 44px;
   max-width: 100%;
   padding: 4px 10px;
-  border: 1px solid var(--control-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-xs);
-  color: var(--text);
-  background: var(--surface);
+  color: var(--muted);
+  background: transparent;
   font-size: 0.9375rem;
   line-height: 1.4;
+}
+.appShell .targetPlanDateEditor button { margin-inline-end: -10px; white-space: nowrap; }
+.appShell:has(.stagingMyPlanEmbedded) .pageTitleRow { max-width: 720px; }
+.targetPlanDateHost { flex: none; margin-inline-start: auto; }
+.appShell .targetPlanDateEditor button:hover { background: var(--hover); color: var(--text); }
+.appShell .targetPlanDateEditor input:not(.targetPlanNativePicker) {
+  border-color: var(--control-border);
+  color: var(--text);
+  background: var(--surface);
 }
 .targetPlanDateEditor .targetPlanNativePicker {
   position: absolute;
@@ -156,3 +164,62 @@
 @media (max-width: 700px) {
   .appShell:has(.stagingMyPlanEmbedded) .pageTitleRow { flex-wrap: wrap; align-items: center; }
 }
+
+/* "Shoda s plátnem", PR 1: approved row layout of the main-app My Plan.
+   One line per task, borderless Area tints, the deciding date at the end. */
+.stagingMyPlanPreview.stagingMyPlanEmbedded { max-width: 720px; }
+.stagingMyPlanEmbedded .stagingMyPlanDay { gap: 10px; }
+.stagingMyPlanEmbedded .stagingMyPlanDay h2 { margin: 0; align-items: baseline; }
+.stagingMyPlanEmbedded .stagingMyPlanDayDate {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.stagingMyPlanEmbedded .stagingMyPlanGroups { gap: 8px; }
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea { padding: 2px 0; border: 0; }
+.stagingMyPlanEmbedded .stagingMyPlanArea li {
+  position: relative;
+  align-items: center;
+  gap: 2px;
+  min-height: 46px;
+  padding: 0 12px 0 0;
+}
+.stagingMyPlanEmbedded .stagingMyPlanArea li + li { border-top: 0; }
+.stagingMyPlanEmbedded .stagingMyPlanArea li > .stagingMyPlanSquare { margin: 0 12px; }
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea li > button.stagingMyPlanComplete { margin: 0; }
+.stagingMyPlanEmbedded .stagingMyPlanTask strong { font-size: 1rem; line-height: 1.35; }
+.stagingMyPlanPreview.stagingMyPlanEmbedded button.stagingMyPlanOpen { width: 100%; font-size: 1rem; }
+.stagingMyPlanEmbedded .stagingMyPlanRowMeta {
+  flex: none;
+  max-width: 45%;
+  padding-inline-start: 10px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.stagingMyPlanEmbedded .stagingMyPlanRowMeta:is([data-row-meta="overdue"],[data-row-meta="today"],[data-row-meta="tomorrow"]) { font-weight: 600; }
+.stagingMyPlanEmbedded .stagingMyPlanRowMeta[data-row-meta="overdue"] { color: var(--danger); }
+html[data-theme="night"] .stagingMyPlanEmbedded .stagingMyPlanRowMeta:is([data-row-meta="today"],[data-row-meta="tomorrow"]) { color: var(--v1-attention-orange); }
+html[data-theme="light"] .stagingMyPlanEmbedded .stagingMyPlanRowMeta:is([data-row-meta="today"],[data-row-meta="tomorrow"]) { color: var(--warning); }
+/* With a mouse the When trigger takes the place of the date it changes; on touch it stays beside it. */
+@media (hover: hover) {
+  .stagingMyPlanEmbedded .stagingMyPlanArea li > .targetRowWhen {
+    position: absolute;
+    inset-block-start: calc(50% - 22px);
+    inset-inline-end: 4px;
+  }
+  .stagingMyPlanEmbedded .stagingMyPlanArea li:is(:hover, :focus-within):has(> .targetRowWhen) > .stagingMyPlanRowMeta { visibility: hidden; }
+}
+/* Rows are as high as the trigger, so its frame and focus ring must stay inside its own box:
+   a ring drawn outside would touch the trigger revealed in the neighbouring row. */
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:not(.stagingMyPlanOpen) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:not(.stagingMyPlanOpen):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.stagingMyPlanPreview.stagingMyPlanEmbedded .stagingMyPlanArea .targetRowWhen > button.targetWhenTrigger:focus-visible { outline-offset: -3px; }

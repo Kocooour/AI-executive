@@ -50,7 +50,7 @@ Duhový přechod se nikdy nepoužívá jako výplň plochy ani tlačítka a v te
 
 ## Vzorové obrazovky
 
-Můj plán (iPhone, výchozí), Domů / Denní brief, Kalendář (jeden den, bublinky), Projekty, Detail úkolu (celostránkový), Schválení Návrhu Lumi (sheet), Můj plán s inspektorem (počítač). Plátno je soukromé; při rozporu mezi plátnem a textem platí tento dokument, [UX-UI.md](../UX-UI.md) a cílové tokeny.
+Můj plán (iPhone, výchozí), Domů / Denní brief, Kalendář (jeden den, bublinky), Projekty, Detail úkolu (celostránkový), Schválení Návrhu Lumi (sheet), Můj plán s inspektorem (počítač). Plátno je soukromé; při rozporu mezi plátnem a textem platí tento dokument, [UX-UI.md](../UX-UI.md) a cílové tokeny. **Změněno 2026-12-31:** pro rozvržení je závazné plátno, viz [Shoda s plátnem](2026-12-31-shoda-s-platnem.md).
 
 ## Hranice
 

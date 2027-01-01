@@ -2,6 +2,7 @@
  * mail that show everything connected whatever older workspace is remembered in the browser or chosen in
  * Settings. Synthetic rows in the throwaway legacy store; Gmail is the local mock. Every row is removed
  * again, because the #501 scenario of the same run compares the protected tables. */
+import {pickScope} from "./target-scope-helpers";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -95,23 +96,23 @@ for (const width of [390, 1280]) {
       const tint = () => page.locator(".appShell").evaluate((shell) => getComputedStyle(shell).getPropertyValue("--workspace-color").trim());
       await expect(page.locator(".appShell")).not.toHaveAttribute("data-workspace-tone", /.*/);
       const tints: string[] = [];
-      for (const scope of ["all", "personal", "shared"]) {
-        await page.locator(`[data-scope-option="${scope}"]`).click();
+      for (const scope of ["all", "personal", "shared"] as const) {
+        await pickScope(page, scope);
         await expect(page.locator(".v2ReadScope")).toHaveAttribute("data-read-scope", scope);
         tints.push(await tint());
       }
       expect(new Set(tints).size).toBe(3);
 
-      // The header has no hole where the button was: search starts at the left edge of the bar on a phone.
+      // The header has no hole where the button was: the scope switcher starts at the left edge of the bar on a phone.
       if (width === 390) {
         const field = (await page.locator(".topbar .mobileSearchButton").boundingBox())!;
         const chat = (await page.locator(".topbar .aiButton").boundingBox())!;
         expect(Math.min(field.width, field.height, chat.width, chat.height)).toBeGreaterThanOrEqual(44);
         expect(Math.abs(field.y - chat.y)).toBeLessThan(3);
         await page.goto("/?view=MyPlanPreview");
-        const inline = (await page.locator(".topbar .searchField").boundingBox())!;
+        const scope = (await page.locator(".topbar").getByTestId("target-scope-switcher").boundingBox())!;
         const bar = (await page.locator(".topbar").boundingBox())!;
-        expect(inline.x).toBeLessThan(24);
+        expect(scope.x).toBeLessThan(24);
         expect(bar.height).toBeLessThan(80);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
       }
