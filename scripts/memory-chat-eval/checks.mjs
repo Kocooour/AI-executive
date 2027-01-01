@@ -34,7 +34,7 @@ export function readCheck(name, output, statementCount) {
     const verdict = /^(ANO|NE)[.!]?$/.exec(text)?.[1];
     return {result: verdict ? verdict === "ANO" ? "passed" : "rejected" : "malformed"};
   }
-  const match = /^VETY:\s*([^\n]+?)\.?\s*\n\s*VERDIKT:\s*(ANO|NE)[.!]?$/.exec(text);
+  const match = /^VETY:\s*([^\n]+?)\.?\s*\n\s*VERDI[KC]T:\s*(ANO|NE)[.!]?$/.exec(text);
   if (!match) return {result: "malformed"};
   const evidence = match[1].split(/\s*,\s*/);
   const none = evidence.length === 1 && /^(?:ZADNE|ZADNA)$/.test(evidence[0]);

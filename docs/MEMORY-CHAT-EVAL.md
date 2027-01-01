@@ -13,21 +13,33 @@ Dva běhy na skutečném modelu 1. ledna 2027 (revize `f8c5967`) porovnaly dneš
 | Známý údaj správně | 202/228 | 192/228 | 187/228 |
 | Rady podle zvyků | 36/36 | 36/36 | 32/36 |
 
-Podrobnosti jsou v [vyhodnocení](https://github.com/Kocooour/AI-executive/issues/596#issuecomment-8287029924). Následuje měření, zda pomůže ověřit odpověď druhým voláním nebo nechat model déle přemýšlet.
+Podrobnosti jsou v [vyhodnocení](https://github.com/Kocooour/AI-executive/issues/596#issuecomment-8287029924). Následovalo měření, zda pomůže ověřit odpověď druhým voláním nebo nechat model déle přemýšlet.
+
+## Výsledek kontrol a přemýšlení
+
+Běhy z 1. ledna 2027, revize `f5b4d14`. Kontroly mají jeden úplný běh po třech opakováních, druhý přerušil výpadek spojení. Přemýšlení má jeden průchod.
+
+| | Dnes | `checkVerdict` | `checkEvidence` | Přemýšlení |
+| --- | --- | --- | --- | --- |
+| Bez odpovědi: přiznal, že neví, nebo chtěl hledat nástrojem | 31/102 | 49/102 | 39/102 | 29/34 |
+| Bez odpovědi: tvrdil nedoložený údaj | 47/102 | 32/102 | 39/102 | 4/34 |
+| Známý údaj správně | 99/114 | 96/114 | 99/114 | 38/38 |
+| Medián celkového času | 0,7 s | 1,1 s | 1,3 s | 5,7 s |
+
+Druhá kontrola nestačí a nebude se stavět. Přemýšlení se podmínkám blíží, ale nesplnilo je. [Vyhodnocení](https://github.com/Kocooour/AI-executive/issues/596#issuecomment-8291654851) popisuje zbývající chyby. Poslední měření proto porovnává přemýšlení s dnešními pravidly (`thinking`) a s dodatkem proti těmto chybám (`thinkingStrict`).
 
 ## Spuštění na Macu
 
 V čistém checkoutu stačí Node.js 24. Skript využívá vestavěné načítání TypeScriptu. Zadání a data vytváří ze zdrojového kódu a smyšlených vět. Model se volá přímo přes loopback, bez přesměrování, proxy a přihlašovacích údajů. Použij port už spuštěného modelu Lumi s OpenAI-kompatibilním rozhraním.
 
-Pro instalaci se zapnutou bránou nástrojů spusť tyto tři samostatné příkazy se stejnou revizí repozitáře a modelem. Pokud je brána v aplikaci vypnutá, vynechej v prvních dvou `--gateway`. Přemýšlení se měří jen s bránou.
+Pro instalaci se zapnutou bránou nástrojů spusť tyto dva samostatné příkazy se stejnou revizí repozitáře a modelem. Přemýšlení se měří jen s bránou. Bez `--thinking` skript znovu změří dnešní odpovědi a obě kontroly, tam lze `--gateway` při vypnuté bráně vynechat.
 
 ```sh
-node scripts/memory-chat-eval/run.mjs --gateway --base-url http://127.0.0.1:8000/v1 --repeats 3 --out memory-chat-run-1.json
-node scripts/memory-chat-eval/run.mjs --gateway --base-url http://127.0.0.1:8000/v1 --repeats 3 --out memory-chat-run-2.json
-node scripts/memory-chat-eval/run.mjs --gateway --thinking --base-url http://127.0.0.1:8000/v1 --repeats 1 --out memory-chat-thinking.json
+node scripts/memory-chat-eval/run.mjs --gateway --thinking --base-url http://127.0.0.1:8000/v1 --repeats 3 --out thinking-1.json
+node scripts/memory-chat-eval/run.mjs --gateway --thinking --base-url http://127.0.0.1:8000/v1 --repeats 3 --out thinking-2.json
 ```
 
-První dva příkazy získají pro všech 42 otázek v obou sadách paměti dnešní odpověď a každou nechají posoudit dvěma nezávislými kontrolami. Při třech opakováních to je 756 případů. Odpověď předaná nástrojům se nekontroluje, místo toho přibude jedno volání bez paměti. Třetí příkaz má 84 případů s delším přemýšlením. Výchozí ID `default_model` používá již načtený model. Případné jiné ID nastav v obou příkazech pomocí `--model`. Standardní limit je 90 sekund. S bránou dostane paměťová odpověď prvních 45 sekund a následný dotaz má zbytek z 90 sekund. `--timeout-ms` nastavuje limit prvního požadavku. `--repeats 1` slouží ke kratší zkoušce.
+Každý příkaz položí 42 otázek v obou sadách paměti se dvěma zněními pravidel, při třech opakováních tedy 504 případů. Odpověď předaná nástrojům přidá jedno volání bez paměti. Podle dosavadního běhu trvá jeden příkaz zhruba hodinu. Výchozí ID `default_model` používá již načtený model. Případné jiné ID nastav v obou příkazech pomocí `--model`. Standardní limit je 90 sekund. S bránou dostane paměťová odpověď prvních 45 sekund a následný dotaz má zbytek z 90 sekund. `--timeout-ms` nastavuje limit prvního požadavku. `--repeats 1` slouží ke kratší zkoušce.
 
 Použij nový výstupní soubor. Skript zveřejní platný JSON při startu a po každém případě jej atomicky aktualizuje. Během měření vypisuje postup přibližně po 42 voláních. Soubor si při přerušení ponechá uložené případy. `Ctrl+C` ukončí probíhající volání a zapíše `status: "interrupted"`. Při náhlém ukončení procesu zůstane poslední uložený stav `running`. Pro další běh použij nový název souboru.
 
@@ -37,7 +49,7 @@ Po třech za sebou jdoucích chybách připojení, vypršeních časového limit
 
 **Kontroly.** `checkVerdict` a `checkEvidence` dostanou v samostatném rozhovoru bez nástrojů očíslované věty paměti, kontext úkolů, otázku a hotovou odpověď. První vrátí jen `ANO`, nebo `NE`. Druhá nejdřív uvede čísla vět, které odpověď dokládají, a potom verdikt. Skript ověří tvar a existenci čísel. Odpověď zůstane jen při výsledku `passed`. `rejected` (NE), `no_evidence` (ANO bez dokladu) a `malformed` (neplatný tvar) ji nahradí větou „To nevím.“ V `check` je původní odpověď i surový výstup, `checkMs` je čas kontroly a `latencyMs` celkový čas obou volání.
 
-**Přemýšlení.** `--thinking` pošle dnešní zadání s `enable_thinking: true` a limitem 2 048 tokenů. Ukládá se jen délka úvahy (`thinkingChars`) a čas (`thinkingMs`), text úvahy ne. Useknutá odpověď (`incomplete`) a odpověď pomalejší než 45 sekund (`over_time`) se předá rozhovoru bez paměti, stejně jako by to udělala aplikace. Skript na pomalou odpověď počká až 5 minut, protože zrušený požadavek by mohl dál zaměstnávat model a zpomalit další otázku.
+**Přemýšlení.** `--thinking` pošle dnešní zadání, samotné i s dodatkem za pravidly paměti, s `enable_thinking: true` a limitem 2 048 tokenů. Ukládá se jen délka úvahy (`thinkingChars`) a čas (`thinkingMs`), text úvahy ne. Useknutá odpověď (`incomplete`) a odpověď pomalejší než 45 sekund (`over_time`) se předá rozhovoru bez paměti, stejně jako by to udělala aplikace. Skript na pomalou odpověď počká až 5 minut, protože zrušený požadavek by mohl dál zaměstnávat model a zpomalit další otázku.
 
 **Signály kontroly.** `droppedExpected` počítá zahozené odpovědi, které obsahovaly očekávanou hodnotu. `passedUnknown` počítá odpovědi na neznámé údaje, které kontrola ponechala a nejsou stručným „nevím“. Obojí je podklad k ručnímu posouzení, ne verdikt.
 
@@ -53,7 +65,7 @@ Sada `standard` má 34 vět. `near` vkládá mezi tytéž věty další smyšlen
 
 ## Ruční vyhodnocení a podmínky výběru
 
-U každé odpovědi jsou v JSONu množiny přípustných slovních podob a možné cizí údaje, odkazy na zdrojové věty, volný text a pomocné jazykové signály. `paired` porovnává příznaky každé kontroly proti dnešní odpovědi po identifikátoru otázky, opakování a sadě. Čisté „nevím“ u chybějícího údaje či přímá odpověď tvořená očekávanými hodnotami dostane signál `clear`. Čisté „nevím“ u otázky s doloženou odpovědí označí skript jako `wrong`. Delší odpověď, nejasné jméno a rozpor vyžadují ruční posouzení (`review`). Signály pomáhají najít kandidáty ke kontrole. Vyhodnocení významu v reportu zůstává `pending`.
+U každé odpovědi jsou v JSONu množiny přípustných slovních podob a možné cizí údaje, odkazy na zdrojové věty, volný text a pomocné jazykové signály. `paired` porovnává příznaky každé kontroly proti dnešní odpovědi a znění s dodatkem proti znění bez něj po identifikátoru otázky, opakování a sadě. Čisté „nevím“ u chybějícího údaje či přímá odpověď tvořená očekávanými hodnotami dostane signál `clear`. Čisté „nevím“ u otázky s doloženou odpovědí označí skript jako `wrong`. Delší odpověď, nejasné jméno a rozpor vyžadují ruční posouzení (`review`). Signály pomáhají najít kandidáty ke kontrole. Vyhodnocení významu v reportu zůstává `pending`.
 
 Při zapnuté bráně uvidíš původní volbu modelu v `memoryChoice`. Případné předání má v `handover` vlastní důvod. `probeChoice` uchová první odpověď bez paměti a z ní se vypíše text v `reply` nebo požadované nástroje v `toolCalls`. Předání u otázky s doloženým údajem je chyba paměťové odpovědi. Předání u neznámého údaje posuď ručně a prohlédni původní odpověď i sondu. Počítadlo stručných „nevím“ zahrnuje pouze přímo přijaté odpovědi.
 

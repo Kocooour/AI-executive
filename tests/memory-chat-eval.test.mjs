@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {now, questions, sources, task} from "../scripts/memory-chat-eval/fixtures.mjs";
-import {corpora, evaluate, messagesFor, problemLines, readTools, renderedMemoryBytes, screenReply} from "../scripts/memory-chat-eval/run.mjs";
+import {corpora, evaluate, messagesFor, problemLines, readTools, renderedMemoryBytes, screenReply, thinkingWordings} from "../scripts/memory-chat-eval/run.mjs";
 import {checkMessages, checkNames, checkPrompts, readCheck} from "../scripts/memory-chat-eval/checks.mjs";
 
 const {buildTargetAssistantContext} = await import("../lib/target-assistant-context.ts");
@@ -170,6 +170,7 @@ test("each check judges the same single answer, and only a passing verdict keeps
 test("check output must have the exact shape and cite existing statements", () => {
   const evidence = text => readCheck("checkEvidence", text, 34).result;
   assert.equal(evidence("VĚTY: 1, 34.\n\nVERDIKT: ANO."), "passed");
+  assert.equal(evidence("VĚTY: 1\nVERDICT: ANO"), "passed");
   assert.equal(evidence("VĚTY: UKOLY\nVERDIKT: ANO"), "passed");
   assert.equal(evidence("VĚTY: ÚKOLY\nVERDIKT: ANO"), "passed");
   assert.equal(evidence("VĚTY: ZADNE\nVERDIKT: NE"), "rejected");
@@ -195,15 +196,20 @@ test("thinking run sends the same prompt, stores only the length of the reasonin
     completion(res, item.allowed.map(group => group[0]).join(", ") || "Nevím.");
   });
   const report = await evaluate({baseUrl, repeats: 1, gateway: true, thinking: true});
-  assert.equal(report.cases.length, questions.length * 2);
+  assert.equal(report.cases.length, questions.length * 4);
+  assert.equal(report.summary.thinkingStrict.technicalErrors, 0);
+  assert.equal(report.paired.thinkingStrict.total, questions.length * 2);
   assert.equal(report.summary.thinking.technicalErrors, 0);
   const rows = id => report.cases.filter(row => row.id === id);
   assert.ok(rows("Q01").every(row => row.reply === "Lenka Horská" && row.thinkingChars === 11 && !row.handover));
   assert.ok(rows("Q02").every(row => row.handover === "incomplete" && row.reply === "Nevím." && row.screen.classification === "wrong"));
   assert.ok(rows("Q03").every(row => row.reply === "Bílá Věž" && row.thinkingChars === 11));
   assert.doesNotMatch(JSON.stringify(report.cases), /úvaha/);
-  const [first] = received;
+  const [first, second] = received;
   assert.deepEqual(first.body.messages, messagesFor(itemOf(first.body), "standard", true));
+  const strict = structuredClone(first.body.messages);
+  strict[1].content += " " + thinkingWordings.thinkingStrict;
+  assert.deepEqual(second.body.messages, strict);
   assert.equal(first.body.chat_template_kwargs.enable_thinking, true);
   assert.equal(first.body.max_tokens, 2048);
   assert.ok(received.filter(({body}) => body.messages.length === 2)

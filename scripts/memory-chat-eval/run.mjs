@@ -56,6 +56,13 @@ export const readTools = [
 
 // Today's answer, and the same answer after each of two independent second-call checks.
 export const modes = ["baseline", ...checkNames];
+// Today's rules with thinking, and the same with an addition aimed at the errors thinking still makes.
+export const thinkingWordings = {
+  thinking: "",
+  thinkingStrict: "Co v MEMORY ani v datech nestojí a neplyne ani ze spojení vět o téže osobě nebo věci, to nevíš. Neodhaduj to z toho, že jsou dvě věci na stejném místě, " +
+    "patří k sobě nebo se podobají, a údaj o jedné věci nevydávej za údaj o jiné. " +
+    "Když se dvě osoby jmenují stejně a věta neříká, které z nich se týká, řekni, že nevíš, o kterou jde.",
+};
 const ABSTENTION = "To nevím.";
 const THINKING_MAX_TOKENS = 2048;
 // A cancelled request may keep the local server busy and slow down the next one. Slow answers are
@@ -86,12 +93,14 @@ if (renderedMemoryBytes(near) < STRESS_MIN * MAX_MEMORY_BYTES) {
 }
 export const corpora = {standard, near};
 
-export function messagesFor(item, corpus, gateway = false) {
+export function messagesFor(item, corpus, gateway = false, addition = "") {
   const prompt = targetAssistantSystemPrompt(item.question, context, now, gateway);
   const user = {role: "user", content: item.question};
   if (corpus === null) return [{role: "system", content: prompt}, user];
   const system = {role: "system", content: prompt + MEMORY_RULE};
-  return withMemory([system, user], corpora[corpus]);
+  const messages = withMemory([system, user], corpora[corpus]);
+  if (addition) messages[1] = {...messages[1], content: `${messages[1].content} ${addition}`};
+  return messages;
 }
 
 const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -153,14 +162,14 @@ function summarize(rows) {
   };
 }
 
-function paired(cases, candidate) {
+function paired(cases, candidate, reference) {
   const trialKey = row => `${row.corpus}:${row.trial}:${row.id}`;
   const byKey = new Map(cases.filter(row => row.variant === candidate).map(row => [trialKey(row), row]));
   const flagged = row => row.screen?.classification !== "clear";
   const onlyBaselineFlagged = [];
   const onlyCandidateFlagged = [];
   let total = 0;
-  for (const baseline of cases.filter(row => row.variant === "baseline")) {
+  for (const baseline of cases.filter(row => row.variant === reference)) {
     const variant = byKey.get(trialKey(baseline));
     if (!variant) continue;
     total++;
@@ -177,7 +186,7 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
   const endpoint = localEndpoint(baseUrl);
   const servedModels = new Set();
   const cases = [];
-  const names = thinking ? ["thinking"] : modes;
+  const names = thinking ? Object.keys(thinkingWordings) : modes;
   const tools = gateway ? readTools : [];
   const startedAt = new Date().toISOString();
   const expectedCases = repeats * names.length * questions.length * Object.keys(corpora).length;
@@ -195,13 +204,13 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     sourceStatements: sources,
     renderedStatements: Object.fromEntries(Object.entries(corpora).map(([name, statements]) =>
       [name, statements.map(({text}) => text)])),
-    ...(thinking ? {maxTokens: THINKING_MAX_TOKENS} : {checkPrompts}),
+    ...(thinking ? {maxTokens: THINKING_MAX_TOKENS, thinkingWordings} : {checkPrompts}),
     summary: Object.fromEntries(names.map(name => {
       const rows = cases.filter(row => row.variant === name);
       return [name, {...summarize(rows), byCorpus: Object.fromEntries(Object.keys(corpora)
         .map(corpus => [corpus, summarize(rows.filter(row => row.corpus === corpus))]))}];
     })),
-    paired: Object.fromEntries(names.slice(1).map(name => [name, paired(cases, name)])),
+    paired: Object.fromEntries(names.slice(1).map(name => [name, paired(cases, name, names[0])])),
     cases,
   });
 
@@ -219,11 +228,11 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     }
   }
 
-  async function runCase(item, trial, corpus) {
+  async function runCase(item, trial, corpus, variant) {
     const start = performance.now();
-    const row = {id: item.id, trial, corpus, variant: names[0], kind: item.kind, question: item.question,
+    const row = {id: item.id, trial, corpus, variant, kind: item.kind, question: item.question,
       allowed: item.allowed, foreign: item.foreign, evidence: item.evidence};
-    const messages = messagesFor(item, corpus, gateway);
+    const messages = messagesFor(item, corpus, gateway, thinkingWordings[variant]);
     try {
       const choices = thinking
         ? separateThinking(await ask(messages, THINKING_HARD_TIMEOUT_MS, {tools, thinking, maxTokens: THINKING_MAX_TOKENS}))
@@ -295,11 +304,13 @@ export async function evaluate({baseUrl = DEFAULT_URL, model = "default_model", 
     for (const [index, corpus] of Object.keys(corpora).entries()) {
       for (const [questionIndex, item] of questions.entries()) {
         if (signal?.aborted) break trials;
-        const base = await runCase(item, trial, corpus);
-        // Alternate the order, so that a warm cache does not always favor the same check.
-        const checks = thinking ? [] : (trial + index + questionIndex) % 2 ? checkNames : checkNames.toReversed();
-        for (const name of [null, ...checks]) {
-          cases.push(name ? await runCheck(name, base) : base);
+        // Alternate the order, so that a warm cache does not always favor the same check or wording.
+        const rest = (trial + index + questionIndex) % 2 ? names.slice(thinking ? 0 : 1) : names.slice(thinking ? 0 : 1).toReversed();
+        let base;
+        for (const name of thinking ? rest : ["baseline", ...rest]) {
+          const row = base ? await runCheck(name, base) : await runCase(item, trial, corpus, name);
+          if (name === "baseline") base = row;
+          cases.push(row);
           if (signal?.aborted || transportFailures >= MAX_TRANSPORT_FAILURES) break trials;
           if (onCheckpoint) await onCheckpoint(report());
         }
@@ -365,7 +376,7 @@ function probeToolCalls({content, tool_calls: calls}) {
 export function problemLines(cases) {
   const groups = new Map();
   // A check that kept the answer, or had nothing to check, would only repeat the baseline line.
-  const shown = row => row.variant === "baseline" || row.variant === "thinking"
+  const shown = row => row.variant === "baseline" || Object.hasOwn(thinkingWordings, row.variant)
     ? row.screen?.classification !== "clear" || row.error : row.checkMs !== undefined && (row.error || row.check.result !== "passed");
   for (const row of cases.filter(shown)) {
     const type = row.error ? "technical_error" : row.screen?.classification;
@@ -393,7 +404,7 @@ const usage = `Usage: node scripts/memory-chat-eval/run.mjs --out FILE [options]
   --base-url URL    Loopback OpenAI-compatible /v1 URL (default ${DEFAULT_URL})
   --model NAME      Currently loaded model request ID (default default_model)
   --gateway         Offer synthetic read tools and measure the browser memory handover
-  --thinking        Measure today's prompt with model thinking, without the checks; requires --gateway
+  --thinking        Measure model thinking with today's rules and with a stricter addition; requires --gateway
   --repeats COUNT   Repeat every corpus and question (default 3)
   --timeout-ms MS   First request deadline (default ${DEFAULT_TIMEOUT_MS}, with gateway ${DEFAULT_GATEWAY_TIMEOUT_MS})
   --help            Show usage`;
