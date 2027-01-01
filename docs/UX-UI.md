@@ -271,3 +271,10 @@ V **Nastavení** je přepínač `AI návrhy pro Inbox` s jasným rozlišením lo
 - **Výsledek** se ohlásí na místě se **Zpět**. Úkol mezitím změněný se nesmaže. Změněná událost se nezapíše a ukáže se její aktuální podoba. Nejistý výsledek nabídne „Ověřit znovu“ se stejným příkazem, do té doby jsou ostatní tlačítka vypnutá.
 - Návrhy vycházejí jen z kalendáře načteného v poslední hodině. Že je kalendář zastaralý, říká pohled Kalendář; Můj plán v tom případě nové návrhy jen nenabízí.
 - V `personal-v1` tím přestává platit otázka „Je to úkol?“ u každé události ([PRODUCT](PRODUCT.md)).
+
+## #601: úkoly v Kalendáři (2027-01-01)
+
+- Kalendář ukazuje otevřené úkoly vlastníka u jejich dne: nad osou dne v části **Bez času** (pod osou by na telefonu nebyly bez posunu vidět), na počítači také v seznamu **Příštích 7 dní** za událostmi téhož dne. Den je dřívější z Kdy a termínu, stejně jako v Nadcházejících; úkol, který je u dne jen kvůli termínu, má popisek „Úkol · termín“.
+- Řádek otevře detail úkolu. Dokončení ani odložení v Kalendáři zatím není. Úkoly po dni z minulosti jsou v Mém plánu, u dneška se neopakují.
+- Úkol vytvořený z události se v jejím dni podruhé neukáže; vede k němu událost. Po změně Kdy je u nového dne.
+- Úkoly nezabírají čas a jsou vidět i bez připojeného kalendáře. Když je nelze načíst, Kalendář to řekne a nabídne nový pokus.
